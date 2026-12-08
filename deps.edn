@@ -1,21 +1,20 @@
 {:deps {clj-ulid/clj-ulid           {:mvn/version "1.0.0"}
-        metosin/jsonista            {:mvn/version "0.3.13"}
-        metosin/malli               {:mvn/version "0.16.1"}
-        org.clojure/clojure         {:mvn/version "1.12.1"}
-        org.clojure/tools.cli       {:mvn/version "1.0.219"}
-        org.clojure/tools.namespace {:mvn/version "1.4.4"}}
+        metosin/jsonista            {:mvn/version "1.0.2"}
+        metosin/malli               {:mvn/version "0.20.4"}
+        org.clojure/clojure         {:mvn/version "1.12.8"}
+        org.clojure/tools.cli       {:mvn/version "1.4.256"}
+        org.clojure/tools.namespace {:mvn/version "1.5.1"}}
 
  :paths ["src"]
 
  :aliases
  {:dev
-  {:extra-paths ["tutorial"]
-   :extra-deps {nrepl/nrepl       {:mvn/version "1.7.0"}
-                cider/cider-nrepl {:mvn/version "0.59.0"}}}
+  {:extra-deps {nrepl/nrepl       {:mvn/version "1.8.0"}
+                cider/cider-nrepl {:mvn/version "0.64.1"}}}
 
   :nrepl
-  {:extra-deps {nrepl/nrepl       {:mvn/version "1.7.0"}
-                cider/cider-nrepl {:mvn/version "0.59.0"}}
+  {:extra-deps {nrepl/nrepl       {:mvn/version "1.8.0"}
+                cider/cider-nrepl {:mvn/version "0.64.1"}}
    :main-opts ["-m" "nrepl.cmdline"
                "--middleware" "[cider.nrepl/cider-middleware]"]}
 
@@ -23,7 +22,7 @@
   ;; :replace-deps mirrors `clojure -T` so its deps never mix with ours; it
   ;; reaches the project through the running nREPL (.nrepl-port).
   :mcp
-  {:replace-deps {io.github.bhauman/clojure-mcp {:git/tag "v0.3.1" :git/sha "81005ce"}}
+  {:replace-deps {io.github.bhauman/clojure-mcp {:git/tag "v0.7.0" :git/sha "bbb0a9f"}}
    :replace-paths []
    :exec-fn clojure-mcp.main/start
    :exec-args {:config-profile :cli-assist}}
