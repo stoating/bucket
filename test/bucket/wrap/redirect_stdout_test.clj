@@ -8,7 +8,7 @@
 (defn bucket-view
   "Select the core fields we care about when asserting bucket structure."
   [bucket]
-  (select-keys bucket [:id :name :meta :value :logs :error]))
+  (select-keys bucket [:id :name :meta :value :logs :errors]))
 
 ;; Test functions that use various output methods
 
@@ -121,10 +121,9 @@
           resp (f {:logs []})
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :println-result
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "Line 1 from println" :level :info)
                            (assoc log2 :value "Line 2 from println" :level :info)]}]
       (is (= expected (bucket-view resp))))))
@@ -135,10 +134,9 @@
           resp (f {:logs []})
           [log] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :pr-result
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log :level :info)]}]
       (is (= expected (bucket-view resp)))
       (is (re-find #"\{:type \"pr output\"" (:value log))))))
@@ -149,10 +147,9 @@
           resp (f {:logs []})
           [log] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :print-result
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log :value "First part second part third part"
                                    :level :info)]}]
       (is (= expected resp)))))
@@ -168,10 +165,9 @@
                                       (assoc log4 :level :info)]
                                      remainder))
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :mixed-result
-                    :error [nil nil]
+                    :errors []
                     :logs adjusted-logs}]
       (is (= expected resp)))))
 
@@ -181,10 +177,9 @@
           resp (f {:logs []})
           [log] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :printf-result
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log :value "Formatted: 42 items, 98.50% complete"
                                    :level :info)]}]
       (is (= expected (bucket-view resp))))))
@@ -194,10 +189,9 @@
     (let [f (wrap/redirect-stdout test-fn-no-output)
           resp (f {:logs []})
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :silent-result
-                    :error [nil nil]
+                    :errors []
                     :logs []}]
       (is (= expected (bucket-view resp))))))
 
@@ -211,10 +205,9 @@
           resp (f {:logs [existing-log]})
           [log1 log2 log3] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :println-result
-                    :error [nil nil]
+                    :errors []
                     :logs [log1
                            (assoc log2 :value "Line 1 from println" :level :info)
                            (assoc log3 :value "Line 2 from println" :level :info)]}]
@@ -226,10 +219,9 @@
           resp (f {:logs []})
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :mixed-logs-result
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "Captured output" :level :info)
                            (assoc log2 :value "Function's own log" :level :warning)]}]
       (is (= expected (bucket-view resp))))))
@@ -244,10 +236,9 @@
           resp (f {:logs [indented-log]})
           [log1 log2 log3] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :println-result
-                    :error [nil nil]
+                    :errors []
                     :logs [log1
                            (assoc log2 :value "Line 1 from println" :level :info :indent 4)
                            (assoc log3 :value "Line 2 from println" :level :info :indent 4)]}]
@@ -265,10 +256,9 @@
           resp (f {:logs []})
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :filtered-result
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "Line 1" :level :info)
                            (assoc log2 :value "Line 2" :level :info)]}]
       (is (= expected (bucket-view resp))))))
@@ -283,10 +273,9 @@
           resp (f {:logs []})
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :no-redaction
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "password=secret123" :level :info)
                            (assoc log2 :value "api_key=abc123" :level :info)]}]
       (is (= expected (bucket-view resp)))
@@ -306,11 +295,10 @@
     (let [f (wrap/redirect-stdout test-fn-println)
           resp (f {:logs []})
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value :println-result
                     :logs (:logs resp)
-                    :error [nil nil]}]
+                    :errors []}]
       (is (= expected (bucket-view resp))))))
 
 ;; Tests for redirect-stdout-lifted
@@ -337,10 +325,9 @@
           resp (f (bucket/grab 5 :logs []))
           [log] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 10
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log :value "Simple processing: 5" :level :info)]}]
       (is (= expected (bucket-view resp))))))
 
@@ -351,10 +338,9 @@
           resp (f (bucket/grab 3))
           [log] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 13
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log :level :info)]}]
       (is (= expected (bucket-view resp)))
       (is (re-find #"\{:input 3\}" (:value log))))))
@@ -366,10 +352,9 @@
           resp (f (bucket/grab "test"))
           [log1 log2 log3 log4] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value "Result: test"
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "Start" :level :info :indent 0)
                            (assoc log2 :level :info)
                            (assoc log3 :level :info)
@@ -387,10 +372,9 @@
           resp (f (bucket/grab 5 :logs [existing-log]))
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 10
-                    :error [nil nil]
+                    :errors []
                     :logs [log1
                            (assoc log2 :value "Simple processing: 5" :level :info)]}]
       (is (= expected (bucket-view resp))))))
@@ -406,10 +390,9 @@
           resp (f (bucket/grab 5 :logs [indented-log]))
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 10
-                    :error [nil nil]
+                    :errors []
                     :logs [log1
                            (assoc log2 :value "Simple processing: 5" :level :info :indent 2)]}]
       (is (= expected (bucket-view resp))))))
@@ -421,10 +404,9 @@
           f (wrap/redirect-stdout lifted)
           resp (f (bucket/grab 4))
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 12
-                    :error [nil nil]
+                    :errors []
                     :logs []}]
       (is (= expected (bucket-view resp))))))
 
@@ -435,10 +417,9 @@
           resp (bucket/stir-in inc (captured (bucket/grab 5)))
           [log] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 11
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log :value "Simple processing: 5" :level :info)]}]
       (is (= expected (bucket-view resp))))))
 
@@ -457,10 +438,9 @@
           resp (f (bucket/grab [10 20]))
           [log1 log2 log3] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 30
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "Computing sum of 10 and 20" :level :info)
                            (assoc log2 :level :info)
                            (assoc log3 :value "Done computing" :level :info)]}]
@@ -480,10 +460,9 @@
           resp (f (bucket/grab [1 2 3]))
           [log1 log2] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value 6
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :value "Values: 1 2 3" :level :info)
                            (assoc log2 :level :info)]}]
       (is (= expected (bucket-view resp))))))
@@ -514,10 +493,9 @@
           result-bucket (f input-bucket)]
       ;; Verify the complete bucket structure
       (is (= {:id (:id input-bucket)
-              :name (str (:id input-bucket) "-bucket")
               :meta {}
               :value 50
-              :error [nil nil]
+              :errors []
               :logs [{:indent 0
                       :time (:time (nth (:logs result-bucket) 0))
                       :level :info
@@ -552,10 +530,9 @@
           resp (f (bucket/grab 5 :logs []))
           [log1 log2 log3 log4 log5 log6] (:logs resp)
           expected {:id (:id resp)
-                    :name (:name resp)
                     :meta (:meta resp)
                     :value (:value resp)
-                    :error [nil nil]
+                    :errors []
                     :logs [(assoc log1 :indent 0)
                            (assoc log2 :indent 6)
                            (assoc log3 :indent 12)

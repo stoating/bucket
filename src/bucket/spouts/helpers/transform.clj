@@ -1,41 +1,51 @@
 (ns bucket.spouts.helpers.transform
   "Helpers for transforming buckets into serialized forms or summaries."
   (:require [bin.format :as fmt]
+            [bucket.error.entry :as error-entry]
+            [bucket.log.secret :as secret]
             [clojure.java.io :as io]
             [jsonista.core :as json]))
 
+(defn- error->json [{:keys [exception message data bucket] :as e}]
+  (cond-> {:message message}
+    exception (assoc :exception (.getName (class exception))
+                     :stacktrace (error-entry/stacktrace e))
+    (some? data) (assoc :data (pr-str data))
+    bucket (assoc :bucket bucket)))
+
 (defn prepare-bucket-for-json
-  "Prepare bucket for JSON serialization by converting non-JSON-safe values."
+  "Prepare bucket for JSON serialization: errors become plain maps (exceptions
+   as class name, message and stacktrace) and secrets are redacted."
   [bucket]
-  (let [{:keys [id name error logs value meta]} bucket
-        [exception stacktrace] error]
-    {:id (str id)
-     :name name
-     :error (if exception
-              {:exception (str exception)
-               :message (ex-message exception)
-               :stacktrace stacktrace}
-              {:exception nil
-               :message stacktrace
-               :stacktrace nil})
-     :logs (mapv (fn [log]
-                   (update log :time #(if (instance? java.time.Instant %)
-                                        (str %)
-                                        %)))
-                 logs)
-     :value value
-     :meta meta}))
+  ;; errors first: redact would hide the strings an entry needs to scrub its exception
+  (-> bucket
+      (update :errors #(mapv error->json %))
+      secret/redact
+      (update :logs (fn [logs]
+                      (mapv (fn [log]
+                              (update log :time #(if (instance? java.time.Instant %) (str %) %)))
+                            logs)))))
+
+(defn- error->edn [{:keys [exception] :as e}]
+  (cond-> (dissoc e ::error-entry/scrub)
+    exception (assoc :exception {:class (.getName (class exception))
+                                 :message (error-entry/exception-message e exception)
+                                 :data (error-entry/exception-data e exception)
+                                 :stacktrace (error-entry/stacktrace e)})))
 
 (defn prepare-bucket-for-edn
-  "Prepare bucket for EDN serialization by ensuring timestamps are longs."
+  "Prepare bucket for EDN serialization: timestamps become longs, exceptions
+   become readable maps (so the result can be read back) and secrets are
+   redacted."
   [bucket]
   (let [time->long (fn [time]
                      (if (instance? Long time)
                        time
                        (inst-ms time)))]
-    (update bucket :logs
-            (fn [logs]
-              (mapv #(update % :time time->long) logs)))))
+    (-> bucket
+        (update :errors #(mapv error->edn %))
+        secret/redact
+        (update :logs (fn [logs] (mapv #(update % :time time->long) logs))))))
 
 (defn serialize-to-edn
   "Serialize bucket to EDN string."

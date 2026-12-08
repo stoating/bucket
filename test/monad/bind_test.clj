@@ -1,25 +1,27 @@
 (ns monad.bind-test
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [monad :as monad])
   (:import [java.time Instant]))
+
+;; The monad laws hold up to skip logs; these tests check the bare operations.
+(use-fixtures :each (fn [t] (binding [core/*log-skips?* false] (t))))
 
 (deftest bind-basic
   (testing "single monadic step"
     (let [monad-one (monad/pure 5)
           res (monad/bind monad-one (fn [x] (monad/pure (* x 2))))]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 5
-              :error [nil nil]
+              :errors []
               :logs []}
              monad-one))
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 10
-              :error [nil nil]
+              :errors []
               :logs []}
              res)
           "bind chains monadic computation")))
@@ -30,17 +32,15 @@
                   (monad/bind (fn [s] (monad/pure (str s " there"))))
                   (monad/bind (fn [s] (monad/pure (.toUpperCase s)))))]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value "hi"
-              :error [nil nil]
+              :errors []
               :logs []}
              monad-one))
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value "HI THERE"
-              :error [nil nil]
+              :errors []
               :logs []}
              res)
           "bind supports sequential monadic operations"))))
@@ -52,17 +52,16 @@
           res (-> (monad/pure 5 :logs [l1])
                   (monad/bind (fn [x] (monad/pure (+ x 7) :logs [l2]))))]
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value 12
-              :error [nil nil]
+              :errors []
               :logs [l1 l2]}
              res)
           "bind concatenates logs from both steps"))))
 
 (deftest bind-errors
   (testing "error stops computation"
-    (let [err (bucket/grab :error ["bad"])
+    (let [err (bucket/grab :errors [{:message "bad"}])
           res (monad/bind err (fn [_] (monad/pure :never)))]
       (is (= err res)
           "bind short-circuits on error without calling function")))
@@ -70,12 +69,11 @@
   (testing "error with prior logs retained"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "pre"}
           res (-> (monad/pure 1 :logs [l])
-                  (monad/bind (fn [_] (bucket/grab :error ["boom"]))))]
+                  (monad/bind (fn [_] (bucket/grab :errors [{:message "boom"}]))))]
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value nil
-              :error ["boom"]
+              :errors [{:message "boom"}]
               :logs [l]}
              res)
           "bind preserves logs from steps before error"))))

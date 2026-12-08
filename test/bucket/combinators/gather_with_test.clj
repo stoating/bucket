@@ -1,82 +1,42 @@
 (ns bucket.combinators.gather-with-test
-  "Bucket/gather-with - map a Bucket function over items, then gather results."
+  "Bucket/gather-with - call a step on each item, then gather the results."
   (:require [bucket :as bucket]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
 (deftest gather-with-success
   (testing "double numbers"
-    (let [times-two-bucket (fn [x] (bucket/grab (* x 2)))
-          result (bucket/gather-with times-two-bucket [1 2 3 4 5])]
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value [2 4 6 8 10]
-              :error [nil nil]
-              :logs []}
-             result)
-          "gather-with maps function over items and collects results")))
+    (let [result (bucket/gather-with (fn [x] (bucket/grab (* x 2))) [1 2 3 4 5])]
+      (is (= {:id (:id result) :meta {} :value [2 4 6 8 10] :errors [] :logs []} result))))
 
-  (testing "with logging per item"
-    (let [log-for (fn [s]
-                    {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value (str "Do " s)})
-          add-exclamation-bucket (fn [s] (bucket/grab (str s "!") :logs [(log-for s)]))
-          result (bucket/gather-with add-exclamation-bucket ["a" "b"])]
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value ["a!" "b!"]
-              :error [nil nil]
-              :logs [(log-for "a") (log-for "b")]}
-             result)
-          "gather-with accumulates logs from each mapped operation"))))
+  (testing "logs from each call are gathered, tagged with the call's bucket"
+    (let [log-for (fn [s] {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value (str "Do " s)})
+          result (bucket/gather-with (fn [s] (bucket/grab (str s "!") :logs [(log-for s)])) ["a" "b"])]
+      (is (= ["a!" "b!"] (:value result)))
+      (is (= ["Do a" "Do b"] (map :value (:logs result))))
+      (is (every? string? (map :bucket (:logs result))))
+      (is (apply not= (map :bucket (:logs result)))))))
 
 (deftest gather-with-errors
-  (testing "stop on first error"
-    (let [ensure-positive-bucket (fn [n] (if (pos? n)
-                                           (bucket/grab n)
-                                           (bucket/grab :error ["Must be positive"])))
-          result (bucket/gather-with ensure-positive-bucket [1 2 0 3])]
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value nil
-              :error ["Must be positive"]
-              :logs []}
-             result)
-          "gather-with fails fast on first error")))
+  (testing "every failing item contributes its errors"
+    (let [ensure-positive (fn [n] (if (pos? n)
+                                    (bucket/grab n)
+                                    (bucket/grab nil :errors [(str n " must be positive")])))
+          result (bucket/gather-with ensure-positive [1 0 3 -1])]
+      (is (bucket/failed? result))
+      (is (= ["0 must be positive" "-1 must be positive"] (map :message (:errors result))))))
 
-  (testing "error preserves prior logs"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "done1"}
-          with-log-or-error-bucket (fn [i] (if (= i 2)
-                                             (bucket/grab :error ["err"])
-                                             (bucket/grab i :logs [l])))
-          result (bucket/gather-with with-log-or-error-bucket [1 2 3])]
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value nil
-              :error ["err"]
-              :logs [l]}
-             result)
-          "gather-with preserves logs from operations before error"))))
+  (testing "a step that throws or forgets to grab fails only that item"
+    (let [step (fn [x] (case x 1 (bucket/grab :ok) 2 (throw (ex-info "kaboom" {})) 3 :plain))
+          result (bucket/gather-with step [1 2 3])]
+      (is (= [:ok nil nil] (:value result)))
+      (is (= "kaboom" (:message (first (:errors result)))))
+      (is (re-find #"must return a bucket" (:message (second (:errors result))))))))
 
-(deftest gather-with-metadata-behavior
-  (testing "gather-with creates new bucket with empty metadata"
-    (let [times-two-with-meta (fn [x] (bucket/grab (* x 2) :meta {:computed true :value x}))
-          result (bucket/gather-with times-two-with-meta [1 2 3])]
-      (is (= [2 4 6]
-             (:value result)))
-      (is (= {}
-             (:meta result))
-          "gather-with creates new bucket with empty metadata, ignoring metadata from mapped buckets")))
-
-  (testing "gather-with with complex metadata in each mapped bucket"
-    (let [log-for (fn [s] {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value (str "Process " s)})
-          process-with-meta (fn [s] (bucket/grab (str s "!") :logs [(log-for s)] :meta {:item s :stage :processed}))
-          result (bucket/gather-with process-with-meta ["a" "b" "c"])]
-      (is (= ["a!" "b!" "c!"]
-             (:value result)))
-      (is (= {}
-             (:meta result))
-          "metadata from each mapped bucket is not accumulated in final result"))))
+(deftest gather-with-options
+  (testing "meta is merged by default and accepts strategies"
+    (let [step (fn [x] (bucket/grab (* x 2) :meta {:last-input x}))]
+      (is (= {:last-input 3} (:meta (bucket/gather-with step [1 2 3]))))
+      (is (= {:last-input 1} (:meta (bucket/gather-with step [1 2 3] :meta :take-first))))))
+  (testing "unknown options throw"
+    (is (thrown? clojure.lang.ExceptionInfo (bucket/gather-with bucket/grab [1] :log :none)))))

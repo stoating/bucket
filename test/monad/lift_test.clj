@@ -1,23 +1,26 @@
 (ns monad.lift-test
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [monad :as monad]))
+
+;; The monad laws hold up to skip logs; these tests check the bare operations.
+(use-fixtures :each (fn [t] (binding [core/*log-skips?* false] (t))))
 
 (deftest lift-basic
   (testing "lifted function applied"
     (let [f (monad/lift (fn [x] (str x "!")))
           r (f (monad/pure "A"))]
       (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
               :meta {}
               :value "A!"
-              :error [nil nil]
+              :errors []
               :logs []}
              r)
           "lift creates a monadic function from a regular function")))
 
   (testing "lifted function on error"
-    (let [err (bucket/grab :error ["nope"])
+    (let [err (bucket/grab :errors [{:message "nope"}])
           f (monad/lift inc)
           r (f err)]
       (is (= err r)

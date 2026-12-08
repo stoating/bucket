@@ -26,11 +26,11 @@
 (deftest spill-handles-error-without-exit-when-nil
   (testing "spill handles errors gracefully when :require-value is false"
     (let [e (ex-info "boom" {})
-          resp (bucket/grab :error [e nil])
+          resp (bucket/grab :errors [{:exception e :message (ex-message e)}])
           out-str (with-out-str
                     (let [ret (spouts/spill resp :log-out :stdout :meta-out :none :out-dir th/test-temp-root :exit :continue :require-value false)]
                       (is (nil? ret))))]
-      (is (re-find #"error class" out-str)
+      (is (re-find #"error 1/1: ExceptionInfo: boom" out-str)
           "spill prints error information and returns nil without exiting"))))
 
 (deftest pour-into-combines-logs-purely
@@ -41,9 +41,9 @@
           combined (spouts/pour-into new-bucket old-bucket {:pour-type :gather})]
       (is (= [:res :new-value] (:value combined)))
       (is (= (:id new-bucket) (:id combined)))
-      (is (= [{:indent 0 :time ts :level :info :value "child"}]
+      (is (= [{:indent 0 :time ts :level :info :value "child" :bucket (:id old-bucket)}]
              (:logs combined))
-          "pour-into gathers values, uses new bucket id, and combines logs"))))
+          "pour-into gathers values, uses new bucket id, and tags poured-in logs with their origin"))))
 
 (deftest pour-into-respects-base-indent
   (testing "pour-into preserves log order by timestamp with base indent"
@@ -51,12 +51,12 @@
           ts2 (.plusSeconds ts1 1)
           old-bucket (monad/pure :ok :logs [{:indent 0 :time ts2 :level :info :value "child"}])
           new-bucket (monad/pure :new-value :logs [{:indent 2 :time ts1 :level :info :value "base"}])
-          combined (spouts/pour-into new-bucket old-bucket {:pour-type :gather})]
+          combined (spouts/pour-into new-bucket old-bucket {:pour-type :gather :logs :chronological})]
       (is (= [:ok :new-value] (:value combined)))
       (is (= 2 (count (:logs combined))))
       (is (= "base" (:value (first (:logs combined)))))
       (is (= "child" (:value (second (:logs combined))))
-          "pour-into sorts combined logs by timestamp, base log first"))))
+          ":chronological sorts combined logs by timestamp, base log first"))))
 
 (deftest pour-into-metadata-behavior
   (testing "metadata from new bucket with merge (default)"

@@ -1,25 +1,27 @@
 (ns monad.fmap-test
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [monad :as monad])
   (:import [java.time Instant]))
+
+;; The monad laws hold up to skip logs; these tests check the bare operations.
+(use-fixtures :each (fn [t] (binding [core/*log-skips?* false] (t))))
 
 (deftest fmap-basic
   (testing "value transformed"
     (let [monad-one (monad/pure 10)
           result (monad/fmap #(* % 2) monad-one)]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 10
-              :error [nil nil]
+              :errors []
               :logs []}
              monad-one))
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 20
-              :error [nil nil]
+              :errors []
               :logs []}
              result)
           "fmap applies function to wrapped value")))
@@ -29,24 +31,22 @@
           monad-one (monad/pure "abc" :logs [l])
           result (monad/fmap count monad-one)]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value "abc"
-              :error [nil nil]
+              :errors []
               :logs [l]}
              monad-one))
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 3
-              :error [nil nil]
+              :errors []
               :logs [l]}
              result)
           "fmap preserves logs while transforming value"))))
 
 (deftest fmap-errors
   (testing "error bypasses function"
-    (let [err (bucket/grab :error ["bad"])]
+    (let [err (bucket/grab :errors [{:message "bad"}])]
       (is (= err (monad/fmap inc err))
           "fmap short-circuits on error without applying function"))))
 

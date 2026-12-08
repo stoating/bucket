@@ -10,24 +10,21 @@
           bucket-two (bucket/grab bucket-one)
           consolidated (bucket/consolidate bucket-two)]
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value 42
-              :error [nil nil]
+              :errors []
               :logs []}
              bucket-one))
       (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
               :meta {}
               :value bucket-one
-              :error [nil nil]
+              :errors []
               :logs []}
              bucket-two))
       (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
               :meta {}
               :value 42
-              :error [nil nil]
+              :errors []
               :logs []}
              consolidated)
           "consolidate flattens nested bucket to extract inner value"))))
@@ -40,24 +37,21 @@
           bucket-two (bucket/grab bucket-one :logs [outer])
           consolidated (bucket/consolidate bucket-two)]
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value :ok
-              :error [nil nil]
+              :errors []
               :logs [inner]}
              bucket-one))
       (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
               :meta {}
               :value bucket-one
-              :error [nil nil]
+              :errors []
               :logs [outer]}
              bucket-two))
       (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
               :meta {}
               :value :ok
-              :error [nil nil]
+              :errors []
               :logs [outer inner]}
              consolidated)
           "consolidate merges logs from outer and inner buckets"))))
@@ -65,14 +59,13 @@
 (deftest consolidate-propagates-errors
   (testing "consolidate propagates inner bucket errors"
     (let [ex (RuntimeException. "err")
-          bucket-one (bucket/grab :error [ex "ctx"])
+          bucket-one (bucket/grab :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
           bucket-two (bucket/grab bucket-one)
           consolidated (bucket/consolidate bucket-two)]
       (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
               :meta {}
               :value nil
-              :error [ex "ctx"]
+              :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}]
               :logs []}
              consolidated)
           "consolidate extracts and propagates error from inner bucket"))))
@@ -102,6 +95,19 @@
       (is (= {:outer :data :source :api}
              (:meta bucket-two))
           "outer bucket has different metadata")
-      (is (= {:outer :data :source :api}
+      (is (= {:outer :data :inner :data :source :db}
              (:meta consolidated))
-          "consolidate uses outer bucket metadata, ignoring inner metadata"))))
+          "by default meta is merged, the inner bucket winning on conflicts")
+      (is (= {:outer :data :source :api}
+             (:meta (bucket/consolidate bucket-two :meta :take-first)))
+          ":meta :take-first keeps the outer meta"))))
+
+(deftest consolidate-non-bucket-value
+  (testing "a value that is not a bucket fails the result instead of producing a malformed bucket"
+    (let [b (bucket/grab {:a 1} :name "n")
+          res (bucket/consolidate b)]
+      (is (bucket/failed? res))
+      (is (re-find #"must be a bucket" (:message (first (:errors res)))))
+      (is (= (:id b) (:id res)))
+      (is (= "n" (:name res)))
+      (is (nil? (:value res))))))

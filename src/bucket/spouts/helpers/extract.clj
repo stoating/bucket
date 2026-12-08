@@ -27,20 +27,22 @@
   - error-formatter: function (error-tuple -> nil or string) to handle error tuples
   - bucket-formatter: function (bucket -> nil or string) to handle full bucket dumps
   - require-value: boolean, when true checks if :value is nil (default false)
+  - op: name of the public function, used in the error message (default \"spill\")
 
-  Returns the :value (may throw if nil and require-value is true)"
-  [bucket & {:keys [out log-formatter meta-formatter error-formatter bucket-formatter require-value]
+  Returns the :value (throws if nil and require-value is true)"
+  [bucket & {:keys [out log-formatter meta-formatter error-formatter bucket-formatter require-value op]
              :or {out *out*
-                  require-value false}}]
+                  require-value false
+                  op "spill"}}]
   (apply-formatter log-formatter bucket out)
   (apply-formatter meta-formatter bucket out)
   (apply-formatter error-formatter bucket out)
   (apply-formatter bucket-formatter bucket out)
   (let [value (:value bucket)]
     (when (and require-value (nil? value))
-      (binding [*out* out]
-        (println "value is nil. panic. perhaps you want to call spill-formatted with :require-value false")
-        (throw (ex-info "value is nil" {:op :spill-formatted :require-value true}))))
+      (throw (ex-info (str op ": the bucket's value is nil, but :require-value is true. "
+                           "Pass :require-value false to allow a nil value.")
+                      {:op (keyword op) :require-value true :id (:id bucket)})))
     value))
 
 (defn output-formatter

@@ -11,10 +11,10 @@
   (testing "formats logs and errors with custom formatters"
     (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}]
           ex (ex-info "Test error" {})
-          bucket (bucket/grab "value" :logs logs :error [ex "context"])
+          bucket (bucket/grab "value" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "context"}])
           output (StringWriter.)
           log-formatter (fn [bucket] (str/join "\n" (map #(str "LOG: " (:value %)) (:logs bucket))))
-          error-formatter (fn [bucket] (str "ERROR: " (second (:error bucket))))
+          error-formatter (fn [bucket] (str "ERROR: " (:message (second (:errors bucket)))))
           value (extract-spouts/spill-formatted bucket
                                          :out output
                                          :log-formatter log-formatter
@@ -32,7 +32,7 @@
           output (StringWriter.)
           log-formatter (fn [bucket] (str/join "\n" (map #(str "CUSTOM: " (:value %)) (:logs bucket))))
           error-formatter (fn [bucket]
-                            (when (or (first (:error bucket)) (second (:error bucket)))
+                            (when (or (first (:errors bucket)) (second (:errors bucket)))
                               "ERROR DETECTED"))
           value (extract-spouts/spill-formatted bucket
                                                 :out output

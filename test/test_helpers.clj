@@ -7,14 +7,13 @@
   "Assert that a bucket response has no error. If there is an error,
    print error."
   [bucket]
-  (let [err (first (spouts/drain-error bucket))]
-    (is (nil? err))))
+  (is (empty? (spouts/drain-errors bucket))
+      (str "Expected no errors but got " (pr-str (mapv :message (spouts/drain-errors bucket))))))
 
 (defn assert-error
   "Assert that a bucket response has an error."
   ([bucket]
-   (let [err (first (spouts/drain-error bucket))]
-     (is (some? err) "Expected an error but got none"))))
+   (is (seq (spouts/drain-errors bucket)) "Expected an error but got none")))
 
 (def test-temp-root "test_temp")
 

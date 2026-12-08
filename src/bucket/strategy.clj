@@ -1,0 +1,99 @@
+(ns bucket.strategy
+  "How :meta, :logs and :errors from several buckets are combined.
+
+   Every strategy option accepts a keyword or a function that receives the
+   collection of inputs (in order) and returns the combined result.
+
+   Meta (inputs: the buckets' :meta maps)
+   - :merge       (default) merge all, later buckets win on conflicting keys
+   - :take-first  meta of the first bucket
+   - :take-last   meta of the last bucket
+   - [:take-if p] meta of the first bucket whose meta satisfies predicate p
+   - (fn [metas] ...)
+
+   Logs (inputs: each bucket's log vector, entries tagged with :bucket)
+   - :concat        (default) every bucket's full logs, in bucket order. History
+                    shared by buckets derived from one another (the same
+                    entries, as a common prefix) is included once
+   - :chronological :concat, then sorted by :time (stable)
+   - :take-first    logs of the first bucket only
+   - :take-last     logs of the last bucket only
+   - :drop          no logs
+   - [:keep-if p]   :concat, keeping only entries that satisfy predicate p,
+                    e.g. [:keep-if #(= :error (:level %))]
+   - (fn [log-vectors] ...)
+
+   Errors (inputs: each bucket's error vector, entries tagged with :bucket)
+   - :collect     (default) every error from every bucket
+   - :take-first  errors of the first failing bucket only
+   - (fn [error-vectors] ...)"
+  (:require [bin.opts :as opts]))
+
+(def meta-choices [:merge :take-first :take-last :take-if])
+(def log-choices [:concat :chronological :take-first :take-last :drop :keep-if])
+(def error-choices [:collect :take-first])
+
+(defn- tagged-pred? [tag s]
+  (and (vector? s) (= tag (first s)) (ifn? (second s)) (= 2 (count s))))
+
+(defn- take-if? [s] (tagged-pred? :take-if s))
+
+(defn- keep-if? [s] (tagged-pred? :keep-if s))
+
+(defn check-meta! [fn-name s]
+  (opts/check-choice! fn-name :meta (remove #{:take-if} meta-choices) s
+                      #(or (fn? %) (take-if? %)) "[:take-if pred], or a function"))
+
+(defn check-logs! [fn-name s]
+  (opts/check-choice! fn-name :logs (remove #{:keep-if} log-choices) s
+                      #(or (fn? %) (keep-if? %)) "[:keep-if pred], or a function"))
+
+(defn check-errors! [fn-name s]
+  (opts/check-choice! fn-name :errors error-choices s fn? "a function"))
+
+(defn combine-meta
+  [strategy metas]
+  (let [metas (vec metas)]
+    (cond
+      (fn? strategy) (strategy metas)
+      (take-if? strategy) (or (first (filter (second strategy) metas)) {})
+      :else (case strategy
+              :merge (apply merge {} metas)
+              :take-first (or (first metas) {})
+              :take-last (or (peek metas) {})))))
+
+(defn append-logs
+  "Append `logs` to `acc`, skipping a prefix that `acc` already holds. Buckets
+   derived from one another (b2 = (pass b1 ...)) share their early history."
+  [acc logs]
+  (let [logs (vec logs)
+        n (count acc)
+        m (count logs)]
+    (cond
+      (and (>= m n) (= acc (subvec logs 0 n))) logs
+      (and (< m n) (= logs (subvec acc 0 m))) acc
+      :else (into acc logs))))
+
+(defn combine-logs
+  [strategy log-vecs]
+  (let [log-vecs (vec log-vecs)]
+    (vec
+     (cond
+       (fn? strategy) (strategy log-vecs)
+       (keep-if? strategy) (filter (second strategy) (reduce append-logs [] log-vecs))
+       :else (case strategy
+               :concat (reduce append-logs [] log-vecs)
+               :chronological (sort-by :time (reduce append-logs [] log-vecs))
+               :take-first (first log-vecs)
+               :take-last (peek log-vecs)
+               :drop [])))))
+
+(defn combine-errors
+  [strategy error-vecs]
+  (let [error-vecs (vec error-vecs)]
+    (vec
+     (if (fn? strategy)
+       (strategy error-vecs)
+       (case strategy
+         :collect (apply concat error-vecs)
+         :take-first (first (filter seq error-vecs)))))))

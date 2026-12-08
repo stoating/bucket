@@ -5,47 +5,35 @@
             [clojure.test :refer [deftest is testing]]))
 
 (deftest collect-errors-from-multiple-buckets-test
-  (testing "collects errors from multiple buckets"
+  (testing "collects every error entry, tagged with the bucket it came from"
     (let [ex1 (ex-info "Error 1" {})
           ex2 (ex-info "Error 2" {})
-          buckets [(bucket/grab "success")
-                   (bucket/grab :error [ex1 "context1"])
-                   (bucket/grab :error [nil "message-only"])
-                   (bucket/grab "another-success")
-                   (bucket/grab :error [ex2 nil])]
-          errors (spouts/collect-errors buckets)]
-      (is (= 3 (count errors)))
-      (is (= [ex1 "context1"] (first errors)))
-      (is (= [nil "message-only"] (second errors)))
-      (is (= [ex2 nil] (nth errors 2))
-          "collect-errors extracts error tuples from failed buckets while ignoring successful ones"))))
+          b1 (bucket/grab :errors [{:exception ex1 :message (ex-message ex1)} {:message "context1"}])
+          b2 (bucket/grab :errors [{:message "message-only"}])
+          b3 (bucket/grab :errors [ex2])
+          errors (spouts/collect-errors [(bucket/grab "success") b1 b2 (bucket/grab "ok") b3])]
+      (is (= [{:exception ex1 :message "Error 1" :bucket (:id b1)}
+              {:message "context1" :bucket (:id b1)}
+              {:message "message-only" :bucket (:id b2)}
+              {:exception ex2 :message "Error 2" :bucket (:id b3)}]
+             errors)))))
+
+(deftest collect-errors-keeps-existing-origin-test
+  (testing "entries that already record a :bucket keep it"
+    (let [inner (bucket/grab :errors [{:message "inner"}])
+          g (bucket/gather [inner])
+          errors (spouts/collect-errors [g])]
+      (is (= [(:id inner)] (map :bucket errors))))))
 
 (deftest collect-errors-no-errors-test
   (testing "handles buckets with no errors"
-    (let [buckets [(bucket/grab "success1")
-                   (bucket/grab "success2")
-                   (bucket/grab {:status "ok"})]
-          errors (spouts/collect-errors buckets)]
-      (is (= [] errors)
-          "collect-errors returns empty list when all buckets are successful"))))
+    (is (= [] (spouts/collect-errors [(bucket/grab "success1") (bucket/grab {:status "ok"})])))))
 
 (deftest collect-errors-empty-sequence-test
   (testing "handles empty bucket sequence"
-    (let [errors (spouts/collect-errors [])]
-      (is (= [] errors)
-          "collect-errors returns empty list when given empty bucket sequence"))))
+    (is (= [] (spouts/collect-errors [])))))
 
-(deftest collect-errors-mixed-error-types-test
-  (testing "collects different types of errors"
-    (let [runtime-ex (RuntimeException. "Runtime error")
-          illegal-ex (IllegalArgumentException. "Bad argument")
-          buckets [(bucket/grab :error [runtime-ex "runtime context"])
-                   (bucket/grab "success")
-                   (bucket/grab :error [nil "validation failed"])
-                   (bucket/grab :error [illegal-ex nil])]
-          errors (spouts/collect-errors buckets)]
-      (is (= 3 (count errors)))
-      (is (instance? RuntimeException (first (first errors))))
-      (is (= "validation failed" (second (second errors))))
-      (is (instance? IllegalArgumentException (first (nth errors 2)))
-          "collect-errors handles different exception types and message-only errors"))))
+(deftest collect-errors-nil-entry-test
+  (testing "an error with no details still counts"
+    (let [b (bucket/grab :errors [nil])]
+      (is (= [{:bucket (:id b)}] (spouts/collect-errors [b]))))))

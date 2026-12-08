@@ -1,17 +1,13 @@
 (ns bucket.wraps.wrapper.log-function
   (:require [bin.defaults :as default]
+            [bin.format :as format]
             [bucket.log :as log]
             [bucket.log.entry :as entry]
             [clojure.string :as str]))
 
-(defn fn-name
-  "Readable name for `f`: its :name metadata, else the demunged class name
-   (\"my.ns/my-fn\"), with compiler suffixes such as \"--1234\" removed."
-  [f]
-  (or (some-> f meta :name str)
-      (-> (.getName (class f))
-          (clojure.lang.Compiler/demunge)
-          (str/replace #"--\d+" ""))))
+(def fn-name
+  "Readable name for a function; see `bin.format/fn-name`."
+  format/fn-name)
 
 (defn log-function
   "Wrap a function to add entry/exit logging using indentation.

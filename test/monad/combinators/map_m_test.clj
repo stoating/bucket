@@ -1,63 +1,38 @@
 (ns monad.combinators.map-m-test
-  (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
             [monad :as monad])
   (:import [java.time Instant]))
 
+(defn- untag [entries] (mapv #(dissoc % :bucket) entries))
+
+(def l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"})
+
 (deftest map-m-success
-  (testing "function applied to numbers"
-    (let [log (fn [x] {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value (str "* " x)})
-          f (fn [x] (monad/pure (* x 2) :logs [(log x)]))
-          res (monad/map-m f [1 2 3])]
-      (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
-              :meta {}
-              :value [2 4 6]
-              :error [nil nil]
-              :logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value "* 1"}
-                     {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value "* 2"}
-                     {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value "* 3"}]}
-             res)
-          "map-m applies function to each element and collects values with logs")))
+  (testing "function applied to each element, logs gathered"
+    (let [res (monad/map-m (fn [x] (monad/pure (* x 2) :logs [(assoc l :value (str "* " x))])) [1 2 3])]
+      (is (= [2 4 6] (:value res)))
+      (is (= [] (:errors res)))
+      (is (= ["* 1" "* 2" "* 3"] (map :value (:logs res))))))
 
   (testing "empty list handled"
-    (let [res (monad/map-m (fn [x] (monad/pure x)) [])]
-      (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
-              :meta {}
-              :value []
-              :error [nil nil]
-              :logs []}
-             res)
-          "map-m returns empty value for empty input"))))
+    (let [res (monad/map-m monad/pure [])]
+      (is (= {:id (:id res) :meta {} :value [] :errors [] :logs []} res)))))
 
-(deftest map-m-fails-fast
-  (testing "error on first element"
-    (let [f (fn [n] (if (pos? n)
-                      (monad/pure n)
-                      (bucket/grab :error ["must be positive"])))
-          res (monad/map-m f [-1 2 3])]
-      (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
-              :meta {}
-              :value nil
-              :error ["must be positive"]
-              :logs []}
-             res)
-          "map-m stops at first error")))
-
-  (testing "error after successful elements preserves prior logs"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"}
-          f (fn [s]
+(deftest map-m-collects-errors
+  (testing "every failing element contributes, logs of all elements are kept"
+    (let [f (fn [s]
               (if (= s "bad")
-                (bucket/grab nil :logs [l] :error ["boom"])
+                (monad/pure nil :logs [l] :errors [{:message "boom"}])
                 (monad/pure (str s "!") :logs [l])))
           res (monad/map-m f ["a" "bad" "c"])]
-      (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
-              :meta {}
-              :value nil
-              :error ["boom"]
-              :logs [l l]}
-             res)
-          "map-m preserves logs from successful elements before error"))))
+      (is (core/failed? res))
+      (is (= [{:message "boom"}] (untag (:errors res))))
+      (is (= ["a!" nil "c!"] (:value res)))
+      (is (= [l l l] (untag (:logs res))))))
+
+  (testing "exceptions and non-bucket returns become errors of their element"
+    (let [res (monad/map-m (fn [x] (if (= x 2) (throw (ex-info "two" {})) x)) [1 2])]
+      (is (= 2 (count (:errors res))))
+      (is (re-find #"must return a bucket" (:message (first (:errors res)))))
+      (is (= "two" (:message (second (:errors res))))))))

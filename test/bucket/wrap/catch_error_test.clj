@@ -20,10 +20,9 @@
           f (wrap/catch-error test-fn-ok)
           resp (f {:logs [l]})]
       (is (= {:id (:id resp)
-              :name (str (:id resp) "-bucket")
               :meta {}
               :value :ok
-              :error [nil nil]
+              :errors []
               :logs [l]}
              resp)
           "catch-error passes through successful values"))))
@@ -35,8 +34,8 @@
           resp (f {:logs [l]})]
       (is (= nil (:value resp)))
       (is (= [l] (:logs resp)))
-      (is (instance? Exception (first (:error resp))))
-      (is (= "boom" (.getMessage ^Exception (first (:error resp))))
+      (is (instance? Exception (:exception (first (:errors resp)))))
+      (is (= "boom" (:message (first (:errors resp))))
           "catch-error converts exceptions to error buckets preserving logs"))))
 
 (deftest catch-error-keeps-bucket-identity
@@ -53,10 +52,9 @@
     (let [f (wrap/catch-error test-fn-ok)
           resp (f {})]
       (is (= {:id (:id resp)
-              :name (str (:id resp) "-bucket")
               :meta {}
               :value :ok
-              :error [nil nil]
+              :errors []
               :logs []}
              resp)
           "catch-error uses empty logs by default"))))

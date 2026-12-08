@@ -44,6 +44,9 @@
      (make-entry :value \"Hello\" :level :warning)       ; keyword: value + level
      (make-entry :value \"Hello\" :level :warning :indent 2)  ; keyword: all three
 
+   A string value has any revealed secrets hidden (see
+   bucket.log.secret/*revealed*).
+
    Returns: {:indent int :time Long :level keyword :value string}"
   ([value]
    (make :value value))
@@ -55,7 +58,7 @@
      {:indent (or indent 0)
       :time (inst-ms (Instant/now))
       :level (or level :info)
-      :value value})))
+      :value (if (and (string? value) (seq secret/*revealed*)) (secret/scrub value) value)})))
 
 (defn append
   "Internal shared implementation for appending a log entry to a sink."

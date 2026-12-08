@@ -1,7 +1,11 @@
 (ns monad.combinators.kleisli-composition-test
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [monad :as monad]))
+
+;; The monad laws hold up to skip logs; these tests check the bare operations.
+(use-fixtures :each (fn [t] (binding [core/*log-skips?* false] (t))))
 
 (deftest kleisli-basic
   (testing "two functions composed"
@@ -10,10 +14,9 @@
           h (monad/>> f g)
           r (h 3)]
       (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
               :meta {}
               :value 16
-              :error [nil nil]
+              :errors []
               :logs []}
              r)
           ">> composes monadic functions left-to-right")))
@@ -23,21 +26,20 @@
           h (monad/>> f monad/pure)
           r1 (f 10)
           r2 (h 10)]
-      (is (= (select-keys r1 [:value :error :logs :meta])
-             (select-keys r2 [:value :error :logs :meta]))
+      (is (= (select-keys r1 [:value :errors :logs :meta])
+             (select-keys r2 [:value :errors :logs :meta]))
           ">> f pure behaves the same as f alone"))))
 
 (deftest kleisli-errors
   (testing "first function error stops composition"
-    (let [bad (fn [_] (bucket/grab :error ["bad"]))
+    (let [bad (fn [_] (bucket/grab :errors [{:message "bad"}]))
           never (fn [_] (monad/pure :never))
           h (monad/>> bad never)
           r (h :x)]
       (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
               :meta {}
               :value nil
-              :error ["bad"]
+              :errors [{:message "bad"}]
               :logs []}
              r)
           ">> short-circuits on first error without calling subsequent functions"))))

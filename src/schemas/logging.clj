@@ -12,18 +12,25 @@
 (def LogEntry
   "Schema for a single log entry
 
+  :bucket is the id of the bucket the entry came from; it is set when entries
+  move into a different bucket (e.g. by gather).
+
   ```clojure
   [:map
    [:indent [:int {:min 0}]]
    [:time :int]
    [:level LogLevel]
-   [:value :string]]
+   [:value :string]
+   [:indent-next {:optional true} [:int {:min 0}]]
+   [:bucket {:optional true} :string]]
   ```"
   [:map
    [:indent [:int {:min 0}]]
    [:time :int]
    [:level LogLevel]
-   [:value :string]])
+   [:value :string]
+   [:indent-next {:optional true} [:int {:min 0}]]
+   [:bucket {:optional true} :string]])
 
 (def Logs
   "Schema for a vector of log entries

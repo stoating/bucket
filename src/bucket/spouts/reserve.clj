@@ -32,25 +32,21 @@
 (defn summarize
   "Create a condensed summary of a bucket, keeping basic identifiers alongside derived stats."
   [bucket]
-  (let [{:keys [id name meta error logs value]} bucket
-        [exception message] error]
-    {:id id
-     :name name
-     :meta meta
-     :log-count (count logs)
-     :error-type (cond
-                   exception :exception
-                   message :message
-                   :else nil)
-     :value-type (cond
-                   (nil? value) :nil
-                   (string? value) :string
-                   (number? value) :number
-                   (boolean? value) :boolean
-                   (map? value) :map
-                   (vector? value) :vector
-                   (seq? value) :seq
-                   :else :unknown)}))
+  (let [{:keys [id meta errors logs value]} bucket]
+    (cond-> {:id id
+             :meta meta
+             :log-count (count logs)
+             :error-count (count errors)
+             :value-type (cond
+                           (nil? value) :nil
+                           (string? value) :string
+                           (number? value) :number
+                           (boolean? value) :boolean
+                           (map? value) :map
+                           (vector? value) :vector
+                           (seq? value) :seq
+                           :else :unknown)}
+      (contains? bucket :name) (assoc :name (:name bucket)))))
 
 (defn collect-metrics
   "Extract timing and performance metrics from bucket logs."
@@ -66,12 +62,12 @@
                   (- (last times) (first times)))}))
 
 (defn collect-errors
-  "Accumulate errors from multiple buckets."
+  "All error entries of `buckets`, each tagged with :bucket (the id of the
+   bucket it came from) unless it already records one."
   [buckets]
-  (->> buckets
-       (map :error)
-       (filter (fn [[exception message]] (or exception message)))
-       vec))
+  (vec (for [b buckets
+             e (:errors b)]
+         (if (contains? e :bucket) e (assoc e :bucket (:id b))))))
 
 (defn merge-into
   "Merge multiple buckets' logs into a single destination atom."

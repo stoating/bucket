@@ -1,153 +1,101 @@
 (ns bucket.combinators.gather-test
-  "Bucket/gather - collect sequence of Buckets into one Bucket containing values."
+  "Bucket/gather - combine Buckets into a new Bucket of their values."
   (:require [bucket :as bucket]
+            [bucket.log :as log]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
+(defn- at [s] (Instant/parse s))
+
+(def l1 {:indent 0 :time (at "2024-01-15T10:30:00Z") :level :info :value "A"})
+(def l2 {:indent 0 :time (at "2024-01-15T10:30:01Z") :level :info :value "B"})
+
 (deftest gather-success-cases
-  (testing "simple numbers"
-    (let [bucket-one (bucket/grab 1)
-          bucket-two (bucket/grab 2)
-          bucket-three (bucket/grab 3)
-          result (bucket/gather [bucket-one bucket-two bucket-three])]
-      (is (not= (:id bucket-one) (:id bucket-two) (:id bucket-three) (:id result)))
-      (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
-              :meta {}
-              :value 1
-              :error [nil nil]
-              :logs []}
-             bucket-one))
-      (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
-              :meta {}
-              :value 2
-              :error [nil nil]
-              :logs []}
-             bucket-two))
-      (is (= {:id (:id bucket-three)
-              :name (str (:id bucket-three) "-bucket")
-              :meta {}
-              :value 3
-              :error [nil nil]
-              :logs []}
-             bucket-three))
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value [1 2 3]
-              :error [nil nil]
-              :logs []}
-             result)
-          "gather collects results into vector with unique IDs")))
+  (testing "values are collected into a new bucket"
+    (let [bs [(bucket/grab 1) (bucket/grab 2) (bucket/grab 3)]
+          result (bucket/gather bs)]
+      (is (not-any? #{(:id result)} (map :id bs)) "gather makes a new bucket")
+      (is (= {:id (:id result) :meta {} :value [1 2 3] :errors [] :logs []} result))))
 
-  (testing "order preserved and logs accumulated"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "A"}
-          l2 {:indent 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "B"}
-          bucket-one (bucket/grab "x" :logs [l1])
-          bucket-two (bucket/grab "y" :logs [l2])
-          result (bucket/gather [bucket-one bucket-two])]
-      (is (not= (:id bucket-one) (:id bucket-two) (:id result)))
-      (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
-              :meta {}
-              :value "x"
-              :error [nil nil]
-              :logs [l1]}
-             bucket-one))
-      (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
-              :meta {}
-              :value "y"
-              :error [nil nil]
-              :logs [l2]}
-             bucket-two))
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value ["x" "y"]
-              :error [nil nil]
-              :logs [l1 l2]}
-             result)
-          "gather preserves order and accumulates logs from all buckets"))))
+  (testing "logs keep their order and record their bucket of origin"
+    (let [b1 (bucket/grab "x" :logs [l1])
+          b2 (bucket/grab "y" :logs [l2])
+          result (bucket/gather [b1 b2])]
+      (is (= ["x" "y"] (:value result)))
+      (is (= [(assoc l1 :bucket (:id b1)) (assoc l2 :bucket (:id b2))] (:logs result)))))
 
-(deftest gather-error-cases
-  (testing "fails fast on first error"
-    (let [err (bucket/grab :error ["boom"])
-          bucket-one (bucket/grab 1)
-          bucket-two (bucket/grab 3)
-          result (bucket/gather [bucket-one err bucket-two])]
-      (is (not= (:id bucket-one) (:id bucket-two) (:id err) (:id result)))
-      (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
-              :meta {}
-              :value 1
-              :error [nil nil]
-              :logs []}
-             bucket-one))
-      (is (= {:id (:id bucket-two)
-              :name (str (:id bucket-two) "-bucket")
-              :meta {}
-              :value 3
-              :error [nil nil]
-              :logs []}
-             bucket-two))
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value nil
-              :error ["boom"]
-              :logs []}
-             result)
-          "gather fails fast on first error without processing remaining buckets")))
+  (testing "a name is not invented"
+    (is (not (contains? (bucket/gather [(bucket/grab 1 :name "a")]) :name))))
 
-  (testing "error with prior logs preserved"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "first"}
-          ex (RuntimeException. "bad")
-          err (bucket/grab :error [ex "ctx"])
-          bucket-one (bucket/grab :ok :logs [l])
-          result (bucket/gather [bucket-one err])]
-      (is (not= (:id bucket-one) (:id err) (:id result)))
-      (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
-              :meta {}
-              :value :ok
-              :error [nil nil]
-              :logs [l]}
-             bucket-one))
-      (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
-              :meta {}
-              :value nil
-              :error [ex "ctx"]
-              :logs [l]}
-             result)
-          "gather preserves logs from successful buckets before error"))))
+  (testing "empty input"
+    (is (= [] (:value (bucket/gather []))))))
 
-(deftest gather-metadata-behavior
-  (testing "gather creates new bucket with empty metadata when input buckets have metadata"
-    (let [bucket-one (bucket/grab 1 :meta {:source :db})
-          bucket-two (bucket/grab 2 :meta {:validated true})
-          bucket-three (bucket/grab 3 :meta {:processed true})
-          result (bucket/gather [bucket-one bucket-two bucket-three])]
-      (is (= {:source :db}
-             (:meta bucket-one)))
-      (is (= {:validated true}
-             (:meta bucket-two)))
-      (is (= {:processed true}
-             (:meta bucket-three)))
-      (is (= {}
-             (:meta result))
-          "gather creates new bucket with empty metadata, does not accumulate from inputs")))
+(deftest gather-errors
+  (testing "by default every input's errors are collected, tagged with their origin"
+    (let [ok (bucket/grab 1 :logs [l1])
+          e1 (bucket/grab nil :errors [{:message "boom"}])
+          e2 (bucket/grab nil :errors [(RuntimeException. "bad") "ctx"])
+          result (bucket/gather [ok e1 e2])]
+      (is (bucket/failed? result))
+      (is (= [["boom" (:id e1)] ["bad" (:id e2)] ["ctx" (:id e2)]]
+             (map (juxt :message :bucket) (:errors result))))
+      (is (= [1 nil nil] (:value result)) "values of the inputs are still collected")
+      (is (= [(assoc l1 :bucket (:id ok))] (:logs result)) "logs of all inputs are kept")))
 
-  (testing "gather with different metadata in each bucket"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "A"}
-          l2 {:indent 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "B"}
-          bucket-one (bucket/grab "x" :logs [l1] :meta {:id 1 :stage :first})
-          bucket-two (bucket/grab "y" :logs [l2] :meta {:id 2 :stage :second})
-          result (bucket/gather [bucket-one bucket-two])]
-      (is (= ["x" "y"]
-             (:value result)))
-      (is (= {}
-             (:meta result))
-          "metadata is not preserved or merged in gather, new bucket has empty meta"))))
+  (testing ":errors :take-first keeps only the first failing bucket's errors"
+    (let [result (bucket/gather [(bucket/grab 1)
+                                 (bucket/grab nil :errors ["first" "first-b"])
+                                 (bucket/grab nil :errors [{:message "second"}])]
+                                :errors :take-first)]
+      (is (= ["first" "first-b"] (map :message (:errors result))))))
+
+  (testing ":errors as a function"
+    (let [result (bucket/gather [(bucket/grab nil :errors [{:message "a"}]) (bucket/grab nil :errors [{:message "b"}])]
+                                :errors (fn [error-vecs] (take 1 (apply concat error-vecs))))]
+      (is (= ["a"] (map :message (:errors result)))))))
+
+(deftest gather-meta
+  (testing "meta is merged by default, later buckets win"
+    (let [result (bucket/gather [(bucket/grab 1 :meta {:source :db :stage 1})
+                                 (bucket/grab 2 :meta {:validated true :stage 2})])]
+      (is (= {:source :db :validated true :stage 2} (:meta result)))))
+
+  (testing "other meta strategies"
+    (let [bs [(bucket/grab 1 :meta {:a 1}) (bucket/grab 2 :meta {:b 2}) (bucket/grab 3 :meta {:c 3})]]
+      (is (= {:a 1} (:meta (bucket/gather bs :meta :take-first))))
+      (is (= {:c 3} (:meta (bucket/gather bs :meta :take-last))))
+      (is (= {:b 2} (:meta (bucket/gather bs :meta [:take-if :b]))))
+      (is (= {} (:meta (bucket/gather bs :meta [:take-if :zzz]))))
+      (is (= {:count 3} (:meta (bucket/gather bs :meta (fn [metas] {:count (count metas)}))))))))
+
+(deftest gather-logs
+  (let [b1 (bucket/grab 1 :logs [l2])
+        b2 (bucket/grab 2 :logs [l1])
+        tagged (fn [l b] (assoc l :bucket (:id b)))]
+    (testing ":gather (default) keeps bucket order"
+      (is (= [(tagged l2 b1) (tagged l1 b2)] (:logs (bucket/gather [b1 b2])))))
+    (testing ":chronological sorts by time"
+      (is (= [(tagged l1 b2) (tagged l2 b1)] (:logs (bucket/gather [b1 b2] :logs :chronological)))))
+    (testing ":take-first / :take-last / :drop"
+      (is (= [(tagged l2 b1)] (:logs (bucket/gather [b1 b2] :logs :take-first))))
+      (is (= [(tagged l1 b2)] (:logs (bucket/gather [b1 b2] :logs :take-last))))
+      (is (= [] (:logs (bucket/gather [b1 b2] :logs :drop)))))
+    (testing "a function receives the tagged log vectors"
+      (is (= 2 (count (:logs (bucket/gather [b1 b2] :logs (fn [vs] (apply concat vs))))))))))
+
+(deftest gather-shared-history
+  (testing "history shared by derived buckets is kept once"
+    (let [base (bucket/grab 10 :logs (log/log [] "start"))
+          result (bucket/gather [(bucket/stir-in inc base) (bucket/stir-in dec base)])]
+      (is (= [11 9] (:value result)))
+      (is (= ["start"] (map :value (:logs result)))))))
+
+(deftest gather-rejects-bad-input
+  (testing "unknown options and strategies throw"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :meta"
+                          (bucket/gather [] :mta :merge)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :logs :sorted"
+                          (bucket/gather [] :logs :sorted))))
+  (testing "non-bucket inputs throw"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 1 is not a bucket"
+                          (bucket/gather [(bucket/grab 1) 2])))))

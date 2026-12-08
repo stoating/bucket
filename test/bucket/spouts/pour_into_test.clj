@@ -1,5 +1,7 @@
 (ns bucket.spouts.pour-into-test
   (:require [bucket :as bucket]
+            [bucket.log :as log]
+            [bucket.pour]
             [bucket.spouts :as spouts]
             [clojure.string :as string]
             [clojure.test :refer [deftest is testing]])
@@ -107,7 +109,7 @@
           new-bucket (bucket/grab :new
                                   :logs [{:indent 0 :time ts2 :level :info :value "second"}
                                          {:indent 2 :time ts4 :level :warn :value "fourth"}])
-          result (spouts/pour-into new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-into new-bucket old-bucket {:pour-type :gather :logs :chronological})]
       (is (= 4 (count (:logs result))))
       (is (= ["first" "second" "third" "fourth"]
              (mapv :value (:logs result)))
@@ -119,9 +121,9 @@
           ts2 (Instant/parse "2024-01-15T10:29:00Z")
           old-bucket (bucket/grab :old :logs [{:indent 5 :time ts1 :level :error :value "later"}])
           new-bucket (bucket/grab :new :logs [{:indent 2 :time ts2 :level :debug :value "earlier"}])
-          result (spouts/pour-into new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-into new-bucket old-bucket {:pour-type :gather :logs :chronological})]
       (is (= [{:indent 2 :time ts2 :level :debug :value "earlier"}
-              {:indent 5 :time ts1 :level :error :value "later"}]
+              {:indent 5 :time ts1 :level :error :value "later" :bucket (:id old-bucket)}]
              (:logs result))
           "all log fields should be preserved during sorting"))))
 
@@ -178,15 +180,21 @@
              (:meta result))
           "snapshot should append to existing :previous-buckets vector"))))
 
-(deftest pour-into-error-from-new-bucket
-  (testing "error field comes from new bucket"
+(deftest pour-into-collects-errors
+  (testing "errors from both buckets are collected, older first, the poured-in ones tagged"
     (let [old-error (ex-info "old error" {})
           new-error (ex-info "new error" {})
-          old-bucket (bucket/grab :old  :error [old-error "old msg"])
-          new-bucket (bucket/grab :new  :error [new-error "new msg"])
+          old-bucket (bucket/grab :old  :errors [{:exception old-error :message (ex-message old-error)} {:message "old msg"}])
+          new-bucket (bucket/grab :new  :errors [{:exception new-error :message (ex-message new-error)} {:message "new msg"}])
           result (spouts/pour-into new-bucket old-bucket {:pour-type :gather})]
-      (is (= [new-error "new msg"] (:error result))
-          "error should come from new bucket"))))
+      (is (= [{:exception old-error :message "old error" :bucket (:id old-bucket)}
+              {:message "old msg" :bucket (:id old-bucket)}
+              {:exception new-error :message "new error"}
+              {:message "new msg"}]
+             (:errors result)))
+      (is (nil? (:value result)) "the values are not combined when a bucket failed")
+      (is (= [{:message "new msg"} ]
+             (rest (:errors (spouts/pour-into new-bucket (bucket/grab :old) :errors :take-first))))))))
 
 (deftest pour-into-empty-logs
   (testing "handles buckets with no logs"
@@ -195,3 +203,47 @@
           result (spouts/pour-into new-bucket old-bucket {:pour-type :gather})]
       (is (= [] (:logs result))
           "should handle empty logs gracefully"))))
+
+(deftest pour-into-auto
+  (testing ":auto (the default) combines by type"
+    (let [pour (fn [to from] (:value (spouts/pour-into (bucket/grab to) (bucket/grab from))))]
+      (is (= 43 (pour 42 inc)) "a function is applied to the to-value")
+      (is (= {:a 1 :b 3 :c 4} (pour {:b 3 :c 4} {:a 1 :b 2})) "maps merge, to wins")
+      (is (= [1 2 3 4] (pour [3 4] [1 2])) "sequences concatenate, from first")
+      (is (= #{1 2 3} (pour #{2 3} #{1 2})) "sets union")
+      (is (= 5 (pour 5 nil)))
+      (is (= 5 (pour nil 5)))
+      (is (= [1 2] (pour 2 1)) "anything else gathers [from to]")
+      (is (= [{:a 1} [2]] (pour [2] {:a 1})) "mismatched types gather")))
+  (testing "Pour can be extended for new types"
+    (extend-protocol bucket.pour/Pour
+      java.lang.String
+      (pour-value [from to] (if (string? to) (str from " " to) [from to])))
+    (is (= "hello world" (:value (spouts/pour-into (bucket/grab "world") (bucket/grab "hello"))))))
+  (testing ":pour-type accepts a function of [from to]"
+    (is (= 1 (:value (spouts/pour-into (bucket/grab 3) (bucket/grab 4) :pour-type -)))))
+  (testing "an exception while combining becomes an error"
+    (let [res (spouts/pour-into (bucket/grab 1) (bucket/grab (fn [_] (throw (ex-info "nope" {})))))]
+      (is (bucket/failed? res))
+      (is (= "nope" (:message (first (:errors res)))))))
+  (testing "invalid pour types and options throw"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :pour-type :drop-old"
+                          (spouts/pour-into (bucket/grab 1) (bucket/grab 2) :pour-type :drop-old)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :pour-type"
+                          (spouts/pour-into (bucket/grab 1) (bucket/grab 2) :pourtype :drop)))))
+
+(deftest pour-into-log-strategies
+  (let [base (bucket/grab 1 :logs (log/log [] "shared"))
+        derived (bucket/pass base (fn [x] (bucket/grab (inc x) :logs (log/log [] "step"))))
+        other (bucket/grab 0 :logs (log/log [] "other"))]
+    (testing ":concat (default) includes history shared with a derived bucket once"
+      (is (= ["shared" "step"] (map :value (:logs (spouts/pour-into derived base))))))
+    (testing "poured-in logs record their origin; the to-bucket's own logs don't"
+      (is (= [[(:id other) "other"] [nil "shared"]]
+             (map (juxt :bucket :value) (:logs (spouts/pour-into base other)))))) 
+    (testing "other strategies"
+      (is (= ["other"] (map :value (:logs (spouts/pour-into base other :logs :take-first)))))
+      (is (= ["shared"] (map :value (:logs (spouts/pour-into base other :logs :take-last)))))
+      (is (= [] (:logs (spouts/pour-into base other :logs :drop))))
+      (is (= ["shared"] (map :value (:logs (spouts/pour-into base other :logs [:keep-if #(nil? (:bucket %))])))))
+      (is (= ["other"] (map :value (:logs (spouts/pour-into base other :logs [:keep-if #(= "other" (:value %))])))))))) 

@@ -1,220 +1,262 @@
 (ns bucket
   "A Bucket contains:
    - :id     - a unique identifier string (ULID)
-   - :name   - a name string (default: \"<id>-bucket\")
+   - :name   - a name string, only present when one was given
    - :meta   - a metadata map (default: {})
-   - :error  - a tuple/vector [exception-or-nil string-or-nil]
-   - :logs   - a vector of log entries [indent timestamp level message]
-   - :value - any value or nil
+   - :value  - any value or nil
+   - :logs   - a vector of log entries (see bucket.log.entry)
+   - :errors - a vector of error entries (see bucket.error.entry); the bucket
+               has failed when this vector is non-empty
 
    Main helpers:
-   - pass       - chain Bucket computations (delegates to monad/bind)
-   - pass->     - compose monadic functions (delegates to monad/>>)
-   - stir-in    - apply a pure transform to :value (delegates to monad/fmap)
-   - consolidate- flatten nested Bucket one level (delegates to monad/join)
-   - gather     - collect [Bucket a] into Bucket [a] (delegates to monad/sequence-m)
-   - gather-with- map a monadic fn over items and gather (delegates to monad/map-m)
-   - bucketize  - lift a plain function to operate on Buckets (delegates to monad/lift)
-   - grab       - construct a fresh Bucket with optional initial values (delegates to monad/pure)
+   - grab        - construct a Bucket (monad/pure)
+   - pass        - chain a step that returns a Bucket (monad/bind)
+   - pass->      - compose steps (monad/>>)
+   - stir-in     - apply a plain function to the value (monad/fmap)
+   - consolidate - flatten a Bucket of a Bucket (monad/join)
+   - gather      - combine Buckets into a Bucket of a vector (monad/sequence-m)
+   - gather-with - call a step on each item and gather (monad/map-m)
+   - bucketize   - turn a plain function of N args into one on N Buckets (monad/lift)
 
-   Output helpers:
-   - spill      (fb.core.bucket.spouts) - prints logs, handles error, returns :value; optionally fails on nil
-   - pour-into  (fb.core.bucket.spouts) - appends logs to external log vector; optionally fails if :value is nil"
+   Failures never escape as exceptions from these helpers: they become :errors.
+   Misuse that can be detected up front (unknown options, invalid strategies,
+   non-bucket arguments) throws immediately.
+
+   Output helpers live in bucket.spouts (spill, pour-into, drain-*)."
   (:refer-clojure :exclude [print])
-  (:require [bucket.print :as print]
+  (:require [bin.format :as format]
+            [bin.opts :as opts]
+            [bucket.core :as core]
+            [bucket.log.secret :as secret]
+            [bucket.wrap :as wrap]
+            [bucket.print :as print]
+            [bucket.trace :as trace]
             [monad :as monad]
             [schemas.bucket :as bs]))
 
 (defn bucket?
-  "True when `x` looks like a Bucket: a map carrying :id, :logs and :error.
-
-   A cheap structural check (no schema validation), used to tell buckets apart
-   from plain maps such as option maps."
+  "True when `x` is a Bucket: a map carrying :id, :logs and :errors."
   [x]
-  (and (map? x)
-       (contains? x :id)
-       (contains? x :logs)
-       (contains? x :error)))
+  (core/bucket? x))
+
+(defn failed?
+  "True when the bucket has errors (its :errors vector is non-empty)."
+  [bucket]
+  (core/failed? bucket))
+
+(defn fail
+  "Return `bucket` failed with the given errors appended and :value nil.
+   Each error may be an exception, a message string, a map, or nil."
+  [bucket & errors]
+  (apply core/fail bucket errors))
 
 (defn pass
-  "Pass the bucket to the next stage (alias of monad/bind).
+  "Pass the bucket's value to the next step (monadic bind).
+
+   `f` takes the value and must return a Bucket. Its value and errors are taken,
+   its logs appended. A failed bucket skips the step. If `f` throws, or returns
+   something that is not a bucket, the result fails with an explanatory error.
+
+   Options:
+   - :meta        combine this bucket's meta with the step's:
+                  :merge (default) | :take-first | :take-last | [:take-if pred] | (fn [metas] ...)
+   - :on-failure  when the bucket already failed:
+                  :skip (default) don't call f
+                  :continue call f on the current value anyway, keeping the errors
+                  [:continue-if pred] continue when (pred errors) is truthy
+   - :log-skip?   log a :warning when the step is skipped (default true; see
+                  bucket.core/*log-skips?* to turn it off everywhere)
 
    Schema:
    ```clojure
-   [:=> [:cat Bucket BucketFunction] Bucket]
+   [:=> [:cat Bucket BucketFunction [:* :any]] Bucket]
    ```
 
-   Chains computations that return Bucket values while accumulating logs and
-   short-circuiting on error.
-
-   Args:
-   - bucket: Bucket map
-   - f: function (value -> Bucket)
-
-   Returns: Bucket"
-  {:malli/schema [:=> [:cat bs/Bucket bs/BucketFunction] bs/Bucket]}
-  [bucket f]
-  (monad/bind bucket f))
+   Example:
+   ```clojure
+   (-> (grab 5)
+       (pass (fn [x] (grab (* x 2))))
+       (pass (fn [x] (grab (inc x) :meta {:step 2})) :meta :take-first))
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket bs/BucketFunction [:* :any]] bs/Bucket]}
+  [bucket f & {:as options}]
+  (monad/bind bucket f (or options {})))
 
 (defn stir-in
-  "Stir a function into the bucket contents (alias of monad/fmap).
+  "Apply a plain function to the bucket's value (monadic fmap).
+
+   A failed bucket skips `f` (with a :warning log, see bucket.core/*log-skips?*).
+   If `f` throws, the exception is added to the bucket's :errors instead of
+   escaping.
 
    Schema:
    ```clojure
    [:=> [:cat PureFunction Bucket] Bucket]
-   ```
-
-   Applies a pure function to the :value value when no error is present.
-   Preserves logs unchanged and short-circuits on error.
-
-   Args:
-   - f: (value -> new-value)
-   - bucket: Bucket map
-
-   Returns: Bucket with transformed :value"
+   ```"
   {:malli/schema [:=> [:cat bs/PureFunction bs/Bucket] bs/Bucket]}
   [f bucket]
   (monad/fmap f bucket))
 
 (defn consolidate
-  "Flatten a nested Bucket one level (alias of monad/join).
+  "Flatten a Bucket whose value is a Bucket (monadic join).
+
+   The inner bucket's value and errors are taken and its logs appended. If the
+   value is not a Bucket, the result fails with an explanatory error.
+
+   Options:
+   - :meta  combine outer and inner meta (default :merge)
 
    Schema:
    ```clojure
-   [:=> [:cat Bucket] Bucket]
-   ```
+   [:=> [:cat Bucket [:* :any]] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket [:* :any]] bs/Bucket]}
+  [bucket & {:as options}]
+  (monad/join bucket (or options {})))
 
-   Takes a Bucket whose :value is itself a Bucket, merges logs from both
-   levels, and returns a single-level Bucket. Short-circuits on outer error.
-
-   Args:
-   - bucket: Bucket map, possibly nested in :value
-
-   Returns: flattened Bucket"
-  {:malli/schema [:=> [:cat bs/Bucket] bs/Bucket]}
-  [bucket]
-  (monad/join bucket))
+(defn- revealing
+  "`f` taking marked arguments unwrapped. Exceptions are caught while the
+   secrets are still known, so they are hidden in the error entry."
+  [f fname]
+  (with-meta
+    (fn [& args]
+      (let [[plain revealed] (secret/reveal-all (vec args))]
+        (if (empty? revealed)
+          (apply f args)
+          (secret/with-revealed revealed
+            (core/try-catching core/failure (apply f plain))))))
+    {:name fname}))
 
 (defn bucketize
-  "Lift a plain function to operate on Buckets (alias of monad/lift).
+  "Turn a plain function of any number of arguments into one that takes Buckets
+   (or plain values, which are grabbed).
+
+   ((bucketize f) b1 b2 ...) calls (f v1 v2 ...) and returns a Bucket that
+   continues b1. If any argument failed, f is not called. Exceptions thrown by
+   f become :errors. f may return a plain value or a Bucket.
+
+   This is `bucket.wrap/wrap` without tracing, argument logging or stdout
+   capture. grab, by contrast, turns a *value* into a Bucket.
+
+   Marked arguments (bucket.log.secret/mark) are passed to f unwrapped, as in
+   `wrap`, and hidden from logs and errors made while f runs.
+
+   Options:
+   - :meta        combine the arguments' meta (default :merge)
+   - :log-skip?   log a :warning when f is skipped (default true)
+   - :grab-args   :auto (default) grab each argument that isn't a bucket |
+                  :never arguments must be buckets | :always grab every one
+   - :unmark-args :auto (default) pass marked arguments unwrapped |
+                  :never pass them marked
+   - :fn-name     the name shown in skip warnings (default: from f, see
+                  bin.format/fn-name)
 
    Schema:
    ```clojure
-   [:=> [:cat PureFunction] [:=> [:cat Bucket] Bucket]]
-   ```
+   [:=> [:cat PureFunction [:* :any]] ifn?]
+   ```"
+  {:malli/schema [:=> [:cat ifn? [:* :any]] ifn?]}
+  [f & {:keys [unmark-args fn-name] :or {unmark-args :auto} :as options}]
+  (opts/check-choice! "bucketize" :unmark-args [:auto :never] unmark-args)
+  (when (contains? options :fn-name) (wrap/check-fn-name! "bucketize" fn-name))
+  (let [fname (or fn-name (format/fn-name f))
+        g (cond
+            (not= :never unmark-args) (revealing f fname)
+            fn-name (with-meta (fn [& args] (apply f args)) {:name fname})
+            :else f)]
+    (monad/lift g (merge {:grab-args :auto} (dissoc options :unmark-args :fn-name)))))
 
-   Takes a function f: (a -> b) and returns a function g: (Bucket a -> Bucket b)
-   that applies f to the :value when no error is present, preserving logs.
+(defn recover
+  "Handle a failed bucket. If `bucket` has errors, (f errors) is called with
+   its errors vector and must return a bucket that replaces the failure: a
+   successful one clears the errors, a failed one replaces them. Logs are kept
+   and an :info entry records what was recovered from. A bucket without errors
+   is returned unchanged.
 
-   Args:
-   - f: plain function
+   If `f` throws or returns a non-bucket, the original errors are kept and the
+   new one is added.
 
-   Returns: lifted function that accepts/returns Bucket values"
-  {:malli/schema [:=> [:cat bs/PureFunction] [:=> [:cat bs/Bucket] bs/Bucket]]}
-  [f]
-  (monad/lift f))
+   Options:
+   - :meta  combine the bucket's meta with the returned bucket's (default :merge)
+
+   Example:
+   ```clojure
+   (-> (fetch-user id)
+       (recover (fn [errors] (grab guest-user)))
+       (pass greet))
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}
+  [bucket f & {:as options}]
+  (monad/recover bucket f (or options {})))
 
 (defn pass->
-  "Compose two monadic functions (alias of monad/>>).
+  "Compose two steps (Kleisli composition).
+
+   Given f: a -> Bucket b and g: b -> Bucket c, returns a -> Bucket c.
 
    Schema:
    ```clojure
    [:=> [:cat BucketFunction BucketFunction] BucketFunction]
-   ```
-
-   Given f: a -> Bucket b and g: b -> Bucket c, returns h: a -> Bucket c that
-   runs f then passes its result to g, preserving error short-circuiting and logs.
-
-   Args:
-   - f: monadic function (a -> Bucket b)
-   - g: monadic function (b -> Bucket c)
-
-   Returns: composed monadic function (a -> Bucket c)"
+   ```"
   {:malli/schema [:=> [:cat bs/BucketFunction bs/BucketFunction] bs/BucketFunction]}
   [f g]
   (monad/>> f g))
 
 (defn gather
-  "Collect a sequence of Bucket values into a single Bucket of a vector of values.
+  "Combine buckets into a new Bucket whose :value is the vector of their values.
+
+   Every input is looked at: by default the result carries all their errors
+   (so it fails if any input failed), all their logs, and their merged meta.
+   Each log and error entry records the id of its input under :bucket.
+
+   Options:
+   - :logs    :concat (default) | :chronological | :take-first | :take-last | :drop | [:keep-if pred] | fn
+   - :meta    :merge (default) | :take-first | :take-last | [:take-if pred] | fn
+   - :errors  :collect (default) | :take-first | fn
 
    Schema:
    ```clojure
-   [:=> [:cat BucketSequence] Bucket]
-   ```
-
-   Alias of monad/sequence-m. Accumulates logs and short-circuits on the first error.
-
-   Args:
-   - buckets: sequence of Bucket values
-
-   Returns: Bucket with :value vector or the first error encountered"
-  {:malli/schema [:=> [:cat bs/BucketSequence] bs/Bucket]}
-  [buckets]
-  (monad/sequence-m buckets))
+   [:=> [:cat BucketSequence [:* :any]] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/BucketSequence [:* :any]] bs/Bucket]}
+  [buckets & {:as options}]
+  (monad/sequence-m buckets (or options {})))
 
 (defn gather-with
-  "Map a monadic function over a sequence and gather values (alias of monad/map-m).
+  "Call a step (value -> Bucket) on each item and gather the results.
+
+   Each call is protected like a `pass` step. Takes the same options as `gather`.
 
    Schema:
    ```clojure
-   [:=> [:cat BucketFunction [:sequential :any]] Bucket]
-   ```
-
-   Equivalent to (gather (map f xs)). Accumulates logs and short-circuits on first error.
-
-   Args:
-   - f: function (a -> Bucket b)
-   - xs: sequence of input values
-
-   Returns: Bucket with :value vector of transformed values"
-  {:malli/schema [:=> [:cat bs/BucketFunction [:sequential :any]] bs/Bucket]}
-  [f xs]
-  (monad/map-m f xs))
+   [:=> [:cat BucketFunction [:sequential :any] [:* :any]] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/BucketFunction [:sequential :any] [:* :any]] bs/Bucket]}
+  [f xs & {:as options}]
+  (monad/map-m f xs (or options {})))
 
 (defn grab
-  "Grabs a fresh Bucket. Optionally put stuff in the Bucket. (alias of monad/pure).
-   Supports optional metadata and custom naming via keyword arguments.
+  "Grab a fresh Bucket, optionally with something in it (monadic pure).
+
+   Forms:
+   - (grab)                       empty bucket
+   - (grab 42)                    bucket holding 42
+   - (grab 42 :meta {...} ...)    value first, then options
+   - (grab :value 42 :meta {...}) options only
+
+   Options:
+   - :value  - the value (default nil)
+   - :logs   - vector of log entries (default [])
+   - :errors - vector of errors (default []); each may be an exception, a
+               message string, a map or nil, and any entry marks the bucket failed
+   - :meta   - metadata map (default {})
+   - :name   - name string; when omitted the bucket has no :name key
+
+   Unknown options throw (\"grab: unknown option :nmae (did you mean :name?)\").
 
    Schema:
    ```clojure
    [:=> [:cat [:* [:cat :keyword :any]]] Bucket]
-   ```
-
-   Args (all keyword arguments):
-   - :value - the value to wrap (any type, default nil)
-   - :logs - optional vector of log entries (default [])
-   - :error - optional error tuple [exception-or-nil string-or-nil] (default [nil nil])
-   - :meta - optional metadata map to attach to the bucket (default {})
-   - :name - optional custom name string for the bucket (default \"<uuid>-bucket\")
-
-   Returns: Bucket map. Delegates to monad/pure.
-
-   Examples:
-   ```clojure
-   ;; Basic usage
-   (grab)
-   (grab 42)
-   (grab :value :my-keyword)
-   (grab :value 42 :logs [log1 log2])
-
-   ;; With metadata only
-   (grab :value 42 :meta {:source :api})
-
-   ;; With name only
-   (grab 42 :name \"api-result\")
-
-   ;; With both metadata and name
-   (grab 42 :meta {:source :api} :name \"api-result\")
-
-   ;; With logs and options
-   (grab 42 :logs [log1] :meta {:source :api})
-   (grab 42 :logs [log1] :name \"api-result\")
-   (grab 42 :logs [log1] :meta {:source :api} :name \"api-result\")
-
-   ;; With logs, error, and options
-   (grab 42 :logs [log1] :error [ex \"error\"] :meta {:source :api})
-   (grab 42 :logs [log1] :error [ex \"error\"] :name \"api-result\")
-   (grab 42 :logs [log1] :error [ex \"error\"] :meta {:source :api} :name \"api-result\")
    ```"
   {:malli/schema [:=> [:cat [:* [:cat :keyword :any]]] bs/Bucket]}
   [& args]
@@ -223,11 +265,13 @@
 (defn print
   "Print full bucket contents according to the requested output mode."
   [bucket & {:keys [out dir name timestamp?]
-             :or {out :both}}]
+             :or {out :both}
+             :as options}]
   (let [file-opts (cond-> {}
                     dir (assoc :dir dir)
                     name (assoc :name name)
                     (some? timestamp?) (assoc :timestamp? timestamp?))]
+    (opts/check! "bucket/print" #{:out :dir :name :timestamp?} (or options {}))
     (case out
       :none nil
       :stdout (print/->stdout bucket)
@@ -235,3 +279,29 @@
       :both (do
               (print/->stdout bucket)
               (apply print/->file bucket (apply concat file-opts))))))
+
+;;; tracing existing code (see bucket.trace)
+
+(defn instrument!
+  "Instrument vars or whole namespaces so their calls are recorded inside
+   `traced`, without changing what they take, return or throw. See
+   `bucket.trace/instrument!`."
+  [& targets]
+  (apply trace/instrument! targets))
+
+(defn unstrument!
+  "Undo `instrument!` for `targets`, or for everything when called without
+   arguments. See `bucket.trace/unstrument!`."
+  [& targets]
+  (apply trace/unstrument! targets))
+
+(defmacro traced
+  "Run `body` and return a Bucket with its value (or error) and a trace of
+   every instrumented call it made. See `bucket.trace/traced`."
+  [& body]
+  `(trace/traced ~@body))
+
+(defmacro with-instrumented
+  "Instrument `targets` while `body` runs. See `bucket.trace/with-instrumented`."
+  [targets & body]
+  `(trace/with-instrumented ~targets ~@body))

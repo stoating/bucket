@@ -1,5 +1,7 @@
 (ns bucket.meta.print
   (:require [bin.format :as format]
+            [bucket.log.limit :as limit]
+            [bucket.log.secret :as secret]
             [clojure.pprint :as pp]
             [clojure.java.io :as io]))
 
@@ -7,7 +9,7 @@
   "Print bucket metadata to stdout with a header."
   [bucket]
   (println "\n=== Bucket Metadata ===")
-  (pp/pprint (:meta bucket)))
+  (pp/pprint (secret/redact (limit/printable (:meta bucket)))))
 
 (defn ->file
   "Write bucket metadata to a file and notify path.
@@ -30,8 +32,8 @@
         chosen-dir (or dir default-dir)
         dir-file (io/file chosen-dir)]
     (.mkdirs dir-file)
-    (let [filename (format/filename (str name "-meta") :timestamp? timestamp? :type "meta" :ext "edn")
+    (let [filename (format/filename (str (or name bucket-name (:id bucket)) "-meta") :timestamp? timestamp? :type "meta" :ext "edn")
           filepath (str chosen-dir "/" filename)]
-      (spit filepath (with-out-str (pp/pprint (:meta bucket))))
+      (spit filepath (with-out-str (pp/pprint (secret/redact (limit/printable (:meta bucket))))))
       (println (str "Metadata written to: " filepath))))
   bucket)

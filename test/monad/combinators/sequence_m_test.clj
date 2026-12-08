@@ -1,68 +1,30 @@
 (ns monad.combinators.sequence-m-test
-  (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
             [monad :as monad])
   (:import [java.time Instant]))
 
 (deftest sequence-m-success-and-logs
-  (testing "values collected in order"
-    (let [monad-one (monad/pure 1)
-          monad-two (monad/pure 2)
-          monad-three (monad/pure 3)
-          r (monad/sequence-m [monad-one monad-two monad-three])]
-      (is (not= (:id monad-one) (:id monad-two) (:id monad-three) (:id r)))
-      (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
-              :meta {}
-              :value 1
-              :error [nil nil]
-              :logs []}
-             monad-one))
-      (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
-              :meta {}
-              :value 2
-              :error [nil nil]
-              :logs []}
-             monad-two))
-      (is (= {:id (:id monad-three)
-              :name (str (:id monad-three) "-bucket")
-              :meta {}
-              :value 3
-              :error [nil nil]
-              :logs []}
-             monad-three))
-      (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
-              :meta {}
-              :value [1 2 3]
-              :error [nil nil]
-              :logs []}
-             r)
-          "sequence-m combines monadic values preserving order")))
+  (testing "values collected in order into a new bucket"
+    (let [ms [(monad/pure 1) (monad/pure 2) (monad/pure 3)]
+          r (monad/sequence-m ms)]
+      (is (not-any? #{(:id r)} (map :id ms)))
+      (is (= {:id (:id r) :meta {} :value [1 2 3] :errors [] :logs []} r))))
 
-  (testing "logs accumulated from each item"
+  (testing "logs accumulated from each item and tagged with its id"
     (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "a"}
           l2 {:indent 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "b"}
-          r (monad/sequence-m [(monad/pure :x :logs [l1]) (monad/pure :y :logs [l2])])]
-      (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
-              :meta {}
-              :value [:x :y]
-              :error [nil nil]
-              :logs [l1 l2]}
-             r)
-          "sequence-m concatenates logs from all items"))))
+          m1 (monad/pure :x :logs [l1])
+          m2 (monad/pure :y :logs [l2])
+          r (monad/sequence-m [m1 m2])]
+      (is (= [:x :y] (:value r)))
+      (is (= [(assoc l1 :bucket (:id m1)) (assoc l2 :bucket (:id m2))] (:logs r))))))
 
-(deftest sequence-m-fails-fast
-  (testing "first error encountered"
-    (let [err (bucket/grab :error ["bad"])
-          r (monad/sequence-m [(monad/pure 1) err (monad/pure 3)])]
-      (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
-              :meta {}
-              :value nil
-              :error ["bad"]
-              :logs []}
-             r)
-          "sequence-m stops at the first error without processing remaining items"))))
+(deftest sequence-m-collects-errors
+  (testing "all errors are collected and the result fails"
+    (let [e1 (monad/pure nil :errors [{:message "bad"}])
+          e2 (monad/pure nil :errors [{:message "worse"}])
+          r (monad/sequence-m [(monad/pure 1) e1 (monad/pure 3) e2])]
+      (is (core/failed? r))
+      (is (= [{:message "bad" :bucket (:id e1)} {:message "worse" :bucket (:id e2)}] (:errors r)))
+      (is (= [1 nil 3 nil] (:value r))))))

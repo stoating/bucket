@@ -10,29 +10,25 @@
           monad-two (monad/pure monad-one)
           res (monad/join monad-two)]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 42
-              :error [nil nil]
+              :errors []
               :logs []}
              monad-one))
       (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
               :meta {}
               :value {:id (:id monad-one)
-                       :name (str (:id monad-one) "-bucket")
                        :meta {}
                        :value 42
-                       :error [nil nil]
+                       :errors []
                        :logs []}
-              :error [nil nil]
+              :errors []
               :logs []}
              monad-two))
       (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
               :meta {}
               :value 42
-              :error [nil nil]
+              :errors []
               :logs []}
              res)
           "join extracts inner value from nested monad")))
@@ -44,49 +40,44 @@
           monad-two (monad/pure monad-one :logs [l1])
           res (monad/join monad-two)]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value :ok
-              :error [nil nil]
+              :errors []
               :logs [l2]}
              monad-one))
       (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
               :meta {}
               :value {:id (:id monad-one)
-                       :name (str (:id monad-one) "-bucket")
                        :meta {}
                        :value :ok
-                       :error [nil nil]
+                       :errors []
                        :logs [l2]}
-              :error [nil nil]
+              :errors []
               :logs [l1]}
              monad-two))
       (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
               :meta {}
               :value :ok
-              :error [nil nil]
+              :errors []
               :logs [l1 l2]}
              res)
           "join concatenates outer logs before inner logs"))))
 
 (deftest join-errors
   (testing "outer error returned as-is"
-    (let [err (bucket/grab :error ["boom"])
+    (let [err (bucket/grab :errors [{:message "boom"}])
           r (monad/join err)]
       (is (= err r)
           "join returns outer error without unwrapping")))
 
   (testing "inner error surfaces with outer logs"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
-          inner (bucket/grab :error ["bad"])
+          inner (bucket/grab :errors [{:message "bad"}])
           res (monad/join (monad/pure inner :logs [l]))]
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value nil
-              :error ["bad"]
+              :errors [{:message "bad"}]
               :logs [l]}
              res)
           "join surfaces inner error while preserving outer logs"))))

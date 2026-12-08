@@ -26,6 +26,6 @@
 (deftest drain-result-from-error-bucket-test
   (testing "extracts result from error bucket"
     (let [ex (ex-info "Error occurred" {})
-          bucket (bucket/grab "partial-result" :error [ex "context"])]
+          bucket (bucket/grab "partial-result" :errors [{:exception ex :message (ex-message ex)} {:message "context"}])]
       (is (= "partial-result" (spouts/drain-value bucket))
           "drain-result extracts partial result from error bucket"))))

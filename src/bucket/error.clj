@@ -1,55 +1,41 @@
 (ns bucket.error
   "Error handling helpers for Bucket processing.
 
-   Error format: [exception-or-nil stacktrace-string-or-nil]"
-  (:require [bucket.error.print :as print]
+   A bucket's :errors is a vector of entries (see bucket.error.entry); the
+   bucket has failed when it is non-empty."
+  (:require [bin.opts :as opts]
+            [bucket.error.print :as print]
             [bucket.error.protocol :as protocol]))
 
 (defn handle
-  "Handle an error tuple by printing/logging details and optionally exiting.
+  "Report the errors of a sink (error vector or bucket) and optionally exit.
 
    Args:
-   - sink: error vector or bucket map (must contain :error vector)
-   - out: output mode - :none, :stdout, :file, or :both (default :both)
-   - dir: optional output directory for :file or :both modes (default: ./errors)
-   - name: optional base filename (without extension) for :file or :both modes
-   - timestamp?: boolean, whether to prepend timestamp to filename (default: true)
-   - exit: exit behavior - :success, :fail, or :continue (default :fail)
-
-   Output modes:
-   - :none   - Don't output error anywhere
-   - :stdout - Print error to stdout only
-   - :file   - Write error to .log file only
-   - :both   - Print to stdout AND write to .log file
-
-   Filename generation:
-   - If both name and timestamp: <timestamp>-<name>.log
-   - If only timestamp: <timestamp>.log
-   - If only name: <name>.log
-   - If neither: error.log
-
-   Exit behavior:
-   - :success  - Exit with status 0 if error exists
-   - :fail     - Exit with status 1 if error exists (default)
-   - :continue - Don't exit, just log/print"
+   - sink: error vector or bucket
+   - out: :none, :stdout, :file, or :both (default :both)
+   - dir, name, timestamp?: file options, see bucket.error.print/->file
+   - exit: :continue (default), :success or :fail - what to do when there
+     are errors. :success and :fail end the process with System/exit (status
+     0 or 1); only use them in scripts, never in a REPL"
   [sink & {:keys [out dir name timestamp? exit]
-           :or {out :both exit :fail}}]
-  (let [[err _ :as normalized-error] (protocol/-current-error sink)
+           :or {out :both exit :continue}
+           :as options}]
+  (opts/check! "error/handle" #{:out :dir :name :timestamp? :exit} (or options {}))
+  (opts/check-choice! "error/handle" :exit [:continue :success :fail] exit)
+  (opts/check-choice! "error/handle" :out [:none :stdout :file :both] out)
+  (let [errors (protocol/-current-errors sink)
         file-opts (cond-> {}
                     dir (assoc :dir dir)
                     name (assoc :name name)
                     (some? timestamp?) (assoc :timestamp? timestamp?))]
-
-    (when err
+    (when (seq errors)
       (case out
         :none nil
-        :stdout (print/->stdout normalized-error)
+        :stdout (print/->stdout errors)
         :file (apply print/->file sink (apply concat file-opts))
         :both (do
-                (print/->stdout normalized-error)
-                (apply print/->file sink (apply concat file-opts)))))
-
-    (when err
+                (print/->stdout errors)
+                (apply print/->file sink (apply concat file-opts))))
       (case exit
         :success (do
                    (println "exit with status success")
@@ -57,15 +43,9 @@
         :fail (do
                 (println "exit with status fail")
                 (System/exit 1))
-        :continue))))
+        nil))))
 
 (defn ?
-  "Check if an error tuple represents an actual error.
-
-   Args:
-   - sink: error vector or bucket map
-
-   Returns: true if error contains an exception"
+  "True when the sink (error vector or bucket) has any errors."
   [sink]
-  (let [[err _] (protocol/-current-error sink)]
-    (some? err)))
+  (boolean (seq (protocol/-current-errors sink))))

@@ -92,11 +92,11 @@
                       (let [parsed (json/read-value serialized)]
                         (is (map? parsed))
                         (is (contains? parsed "id"))
-                        (is (contains? parsed "name"))
+                        (is (not (contains? parsed "name")) "unnamed buckets have no name")
                         (is (contains? parsed "value"))
                         (is (contains? parsed "logs"))
                         (is (contains? parsed "meta"))
-                        (is (contains? parsed "error"))
+                        (is (= [] (get parsed "errors")))
                         (is (= {"user" "alice"} (get parsed "value")))
                         (is (= {"version" 1} (get parsed "meta"))))))]
       (is (.contains out-str "alice")
@@ -106,13 +106,14 @@
   (testing "serializes bucket with error to JSON"
     (let [ex (ex-info "Test error" {:code 500})
           logs [(log-entry/make "Error occurred" :error 0)]
-          bucket (bucket/grab "partial-result" :logs logs :error [ex "Error context"])
+          bucket (bucket/grab "partial-result" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "Error context"}])
           serialized (spouts/serialize-bucket bucket :format :json :out :none)
           parsed (json/read-value serialized)]
-      (is (map? (get parsed "error")))
-      (is (string? (get-in parsed ["error" "exception"])))
-      (is (.contains (get-in parsed ["error" "exception"]) "Test error"))
-      (is (= "Error context" (get-in parsed ["error" "stacktrace"])))
+      (is (= 2 (count (get parsed "errors"))))
+      (is (= "clojure.lang.ExceptionInfo" (get-in parsed ["errors" 0 "exception"])))
+      (is (= "Test error" (get-in parsed ["errors" 0 "message"])))
+      (is (.contains (get-in parsed ["errors" 0 "stacktrace"]) "Test error"))
+      (is (= {"message" "Error context"} (get-in parsed ["errors" 1])))
       (is (= "partial-result" (get parsed "value"))
           "serialize-bucket handles errors in JSON format"))))
 
@@ -263,5 +264,5 @@
       (is (= (:value original) (:value deserialized)))
       (is (= (:logs original) (:logs deserialized)))
       (is (= (:meta original) (:meta deserialized)))
-      (is (= (:error original) (:error deserialized))
+      (is (= (:errors original) (:errors deserialized))
           "EDN roundtrip preserves all bucket data"))))

@@ -10,18 +10,17 @@
       (.withZone (ZoneId/systemDefault))))
 
 (defn error-text
-  "Format an error tuple as a string for logging.
-
-   Args:
-   - error: [exception-or-nil stacktrace-or-nil]
-
-   Returns: formatted error string or nil"
-  [error]
-  (let [[err stacktrace] error]
-    (when err
-      (str "Error: " (ex-message err)
-           (when stacktrace
-             (str "\n" stacktrace))))))
+  "Format a vector of error entries (see bucket.error.entry) as one string, or
+   nil when there are none. Each entry becomes \"Error: <message>\"."
+  [errors]
+  (when (seq errors)
+    (str/join "\n"
+              (for [{:keys [exception message data]} errors]
+                (str "Error: "
+                     (or message
+                         (some-> exception ex-message)
+                         (when (some? data) (pr-str data))
+                         "(no details)"))))))
 
 (defn log-text
   "Format a log entry for output.
@@ -36,8 +35,11 @@
                   time)
         timestamp (.format date-text instant)
         log-level (str/upper-case (name level))
-        spaces (str/join (repeat indent " "))]
-    (format "%s - %-8s:%s%s" timestamp log-level spaces value)))
+        spaces (str/join (repeat indent " "))
+        prefix (format "%s - %-8s:%s" timestamp log-level spaces)
+        ;; continuation lines of a multi-line message line up under its start
+        continuation (str "\n" (str/join (repeat (count prefix) " ")))]
+    (str prefix (str/replace (str value) #"\r?\n" continuation))))
 
 (def file-date
   (-> (DateTimeFormatter/ofPattern "yyMMddHHmmssSSS")
@@ -74,3 +76,42 @@
       ts (str ts "." ext)
       name (str name "." ext)
       :else (str type "." ext))))
+
+(def ^:private java-method-piece
+  ;; Clojure 1.12 compiles a method value like Math/abs or String/.toUpperCase
+  ;; to a fn class named invoke__Math_abs or invoke__String__DOT_toUpperCase
+  #"^invoke__([^_]+)_(_DOT_)?(.+)$")
+
+(defn- java-method-name [piece]
+  (when-let [[_ cls dot method] (re-matches java-method-piece piece)]
+    (str cls "/" (when dot ".") (clojure.lang.Compiler/demunge method))))
+
+(defn fn-name
+  "Readable name for `f`: its :name metadata, else a name rebuilt from the
+   class the compiler generated for it:
+   - a var's function: \"clojure.core/inc\", \"clojure.core//\"
+   - a named local (letfn, (fn name [...]), a let-bound fn): \"my.ns/name\"
+   - an anonymous fn: \"my.ns/fn\", or \"my.ns/outer/fn\" when made inside the
+     named function outer, e.g. \"clojure.core/comp/fn\" for (comp f g)
+   - a Java method value (Clojure 1.12): \"Math/abs\", \"String/.toUpperCase\",
+     \"ArrayList/new\" (the package isn't recorded, so it isn't shown)
+   The compiler's eval123 and __456 parts are dropped. Anything else (a
+   keyword, a set, a Java object) is named by its class."
+  [f]
+  (or (some-> f meta :name str)
+      (let [[ns-raw & pieces] (str/split (.getName (class f)) #"\$")
+            ns-part (if (seq pieces) (clojure.lang.Compiler/demunge ns-raw) ns-raw)
+            pieces (->> pieces
+                        (map #(str/replace % #"__\d+$" ""))
+                        (remove #(re-matches #"eval\d+" %)))
+            innermost (last pieces)]
+        (cond
+          (nil? innermost) ns-part
+          (java-method-name innermost) (java-method-name innermost)
+          :else
+          (let [names (map #(clojure.lang.Compiler/demunge %) pieces)
+                local (last names)
+                parent (last (remove #{"fn"} (butlast names)))]
+            (str ns-part "/" (if (and (= "fn" local) parent)
+                               (str parent "/fn")
+                               local)))))))

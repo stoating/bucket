@@ -14,10 +14,9 @@
           result (pipeline input-val)]
       (is (not= (:id intermediate) (:id result)))
       (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
               :meta {}
               :value 16
-              :error [nil nil]
+              :errors []
               :logs []}
              result)
           "pass-> pipes result through composed functions with unique IDs"))))
@@ -34,27 +33,26 @@
           result (pipeline input-val)]
       (is (not= (:id intermediate) (:id result)))
       (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
               :meta {}
               :value 9
-              :error [nil nil]
+              :errors []
               :logs [l1 l2]}
              result)
           "pass-> accumulates logs from each step in the pipeline"))))
 
 (deftest pass-thread-error-short-circuit
   (testing "pass-> short-circuits on error"
-    (let [fail (fn [_] (bucket/grab :error ["fail"]))
+    (let [fail (fn [_] (bucket/grab :errors [{:message "fail"}]))
           next (fn [x] (bucket/grab (inc x)))
           pipeline (bucket/pass-> fail next)
           err (fail :any)
-          result (pipeline :any)]
+          result (update (pipeline :any) :logs #(vec (remove (fn [e] (= :warning (:level e))) %)))]
+      (is (= 1 (count (:logs (pipeline :any)))) "the skipped step is logged")
       (is (not= (:id err) (:id result)))
       (is (= {:id (:id result)
-              :name (str (:id result) "-bucket")
               :meta {}
               :value nil
-              :error ["fail"]
+              :errors [{:message "fail"}]
               :logs []}
              result)
           "pass-> stops at first error without executing remaining functions"))))
@@ -67,9 +65,9 @@
           result (pipeline 3)]
       (is (= 16
              (:value result)))
-      (is (= {:step :add :value 5}
+      (is (= {:step :multiply :value 2}
              (:meta result))
-          "pass-> preserves metadata from first function, ignoring subsequent functions' metadata")))
+          "pass-> merges meta; the later step wins on conflicting keys")))
 
   (testing "pass-> metadata behavior with multiple steps"
     (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
@@ -83,6 +81,6 @@
       (is (= [l1 l2]
              (:logs result))
           "logs are accumulated")
-      (is (= {:stage :first :input 2}
+      (is (= {:stage :second :input 2 :factor 3}
              (:meta result))
-          "metadata from first function in pipeline is preserved, second function's metadata is ignored"))))
+          "meta from both steps is merged"))))

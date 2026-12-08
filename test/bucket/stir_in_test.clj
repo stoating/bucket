@@ -1,6 +1,7 @@
 (ns bucket.stir-in-test
   "Bucket/stir-in - apply pure function to value."
   (:require [bucket :as bucket]
+            [bucket.core]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
@@ -10,17 +11,15 @@
           times-2 (fn [x] (* x 2))
           stirred-bucket (bucket/stir-in times-2 bucket-one)]
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value 10
-              :error [nil nil]
+              :errors []
               :logs []}
              bucket-one))
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value 20
-              :error [nil nil]
+              :errors []
               :logs []}
              stirred-bucket))))
 
@@ -28,17 +27,15 @@
     (let [bucket-one (bucket/grab "hello world")
           stirred-bucket (bucket/stir-in count bucket-one)]
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value "hello world"
-              :error [nil nil]
+              :errors []
               :logs []}
              bucket-one))
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value 11
-              :error [nil nil]
+              :errors []
               :logs []}
              stirred-bucket))))
 
@@ -47,25 +44,25 @@
           bucket-one (bucket/grab "hi" :logs logs)
           stirred-bucket (bucket/stir-in count bucket-one)]
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value "hi"
-              :error [nil nil]
+              :errors []
               :logs logs}
              bucket-one))
       (is (= {:id (:id bucket-one)
-              :name (str (:id bucket-one) "-bucket")
               :meta {}
               :value 2
-              :error [nil nil]
+              :errors []
               :logs logs}
              stirred-bucket))))
 
   (testing "error short-circuit"
     (let [ioe (java.io.IOException. "fail")
-          err (bucket/grab :error [ioe "Failed"])
+          err (bucket/grab :errors [{:exception ioe :message (ex-message ioe)} {:message "Failed"}])
           result (bucket/stir-in inc err)]
-      (is (= err result)))))
+      (is (= err (assoc result :logs [])))
+      (is (= ["skipped stir-in clojure.core/inc: the bucket has 2 errors"] (map :value (:logs result))))
+      (is (= err (binding [bucket.core/*log-skips?* false] (bucket/stir-in inc err)))))))
 
 (deftest stir-in-metadata-behavior
   (testing "metadata preserved from input bucket"
@@ -86,3 +83,13 @@
       (is (= {:user "alice" :session-id "xyz"}
              (:meta stirred-bucket))
           "metadata persists through stir-in with logs"))))
+
+(deftest stir-in-catches-exceptions-test
+  (testing "an exception becomes an error instead of escaping"
+    (let [b (bucket/grab "abc" :name "parse" :meta {:k 1})
+          res (->> b (bucket/stir-in parse-long) (bucket/stir-in inc))]
+      (is (bucket/failed? res))
+      (is (= 1 (count (:errors res))) "later steps are skipped, not run on nil")
+      (is (instance? Exception (:exception (first (:errors res)))))
+      (is (nil? (:value res)))
+      (is (= [(:id b) "parse" {:k 1}] [(:id res) (:name res) (:meta res)])))))

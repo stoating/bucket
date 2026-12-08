@@ -1,5 +1,7 @@
 (ns bucket.pass-test
   (:require [bucket :as bucket]
+            [bucket.core]
+            [bucket.log :as log]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
@@ -7,17 +9,15 @@
   (let [bucket-one (bucket/grab 5)
         result (bucket/pass bucket-one (fn [x] (bucket/grab (* x 2))))]
     (is (= {:id (:id bucket-one)
-            :name (str (:id bucket-one) "-bucket")
             :meta {}
             :value 5
-            :error [nil nil]
+            :errors []
             :logs []}
            bucket-one))
     (is (= {:id (:id bucket-one)
-            :name (str (:id bucket-one) "-bucket")
             :meta {}
             :value 10
-            :error [nil nil]
+            :errors []
             :logs []}
            result)))
 
@@ -28,17 +28,15 @@
                    (bucket/pass append-world)
                    (bucket/pass to-upper))]
     (is (= {:id (:id bucket-one)
-            :name (str (:id bucket-one) "-bucket")
             :meta {}
             :value "hello"
-            :error [nil nil]
+            :errors []
             :logs []}
            bucket-one))
     (is (= {:id (:id bucket-one)
-            :name (str (:id bucket-one) "-bucket")
             :meta {}
             :value "HELLO WORLD"
-            :error [nil nil]
+            :errors []
             :logs []}
            result))))
 
@@ -50,25 +48,26 @@
         result (-> bucket-one
                    (bucket/pass inc-with-log))]
     (is (= {:id (:id bucket-one)
-            :name (str (:id bucket-one) "-bucket")
             :meta {}
             :value 1
-            :error [nil nil]
+            :errors []
             :logs [l1]}
            bucket-one))
     (is (= {:id (:id bucket-one)
-            :name (str (:id bucket-one) "-bucket")
             :meta {}
             :value 2
-            :error [nil nil]
+            :errors []
             :logs [l1 l2]}
            result))))
 
 (deftest pass-errors
   (let [ex (ex-info "Invalid" {})
-        err (bucket/grab :error [ex "ctx"])
+        err (bucket/grab :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
         res (bucket/pass err (fn [_] (bucket/grab :never)))]
-    (is (= err res))))
+    (is (= err (assoc res :logs [])))
+    (is (= [[:warning "skipped pass bucket.pass-test/fn: the bucket has 2 errors"]]
+           (map (juxt :level :value) (:logs res))))
+    (is (= err (bucket/pass err (fn [_] (bucket/grab :never)) :log-skip? false)))))
 
 (deftest pass-metadata-behavior
   (testing "metadata preserved when only input bucket has metadata"
@@ -85,9 +84,18 @@
     (let [bucket-one (bucket/grab 10 :meta {:user "bob" :action "calculate"})
           with-meta-fn (fn [x] (bucket/grab (* x 2) :meta {:computed true :timestamp 9999}))
           result (bucket/pass bucket-one with-meta-fn)]
-      (is (= {:user "bob" :action "calculate"}
+      (is (= {:user "bob" :action "calculate" :computed true :timestamp 9999}
              (:meta result))
-          "pass uses input bucket metadata, ignoring function's output bucket metadata")))
+          "by default pass merges the step's meta into the bucket's")
+      (is (= {:user "bob" :action "calculate"}
+             (:meta (bucket/pass bucket-one with-meta-fn :meta :take-first)))
+          ":meta :take-first keeps the input bucket's meta")
+      (is (= {:computed true :timestamp 9999}
+             (:meta (bucket/pass bucket-one with-meta-fn :meta :take-last))))
+      (is (= {:user "bob" :action "calculate"}
+             (:meta (bucket/pass bucket-one with-meta-fn :meta [:take-if :user]))))
+      (is (= {:keys 4}
+             (:meta (bucket/pass bucket-one with-meta-fn :meta (fn [[a b]] {:keys (count (merge a b))})))))))
 
   (testing "metadata preserved through multiple passes"
     (let [bucket-one (bucket/grab 10 :meta {:session-id "xyz" :version 1})
@@ -96,6 +104,87 @@
           result (-> bucket-one
                      (bucket/pass add-five)
                      (bucket/pass times-two))]
-      (is (= {:session-id "xyz" :version 1}
+      (is (= {:session-id "xyz" :version 1 :step :multiply}
              (:meta result))
-          "metadata from original bucket persists through chain, ignoring intermediate metadata"))))
+          "meta accumulates through the chain, later steps winning"))))
+
+(deftest pass-graceful-failures
+  (testing "a step returning a plain value fails the bucket with an explanation"
+    (let [res (bucket/pass (bucket/grab 5 :name "job") (fn [x] (* x 2)))]
+      (is (bucket/failed? res))
+      (is (re-find #"must return a bucket.*java.lang.Long" (:message (first (:errors res)))))
+      (is (= "job" (:name res)))))
+  (testing "a step that throws fails the bucket with the exception"
+    (let [res (bucket/pass (bucket/grab 5) (fn [_] (throw (ex-info "step blew up" {:k 1}))))]
+      (is (= "step blew up" (:message (first (:errors res)))))
+      (is (instance? clojure.lang.ExceptionInfo (:exception (first (:errors res)))))))
+  (testing "a message-only error short-circuits"
+    (let [ran (atom false)]
+      (bucket/pass (bucket/grab nil :errors ["validation failed"]) (fn [_] (reset! ran true) (bucket/grab 1)))
+      (is (false? @ran))))
+  (testing "unknown options and bad strategies throw"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pass: unknown option :mta"
+                          (bucket/pass (bucket/grab 1) bucket/grab :mta :merge)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :meta :collect"
+                          (bucket/pass (bucket/grab 1) bucket/grab :meta :collect)))))
+
+(deftest pass-on-failure
+  (let [warned (bucket/grab 5 :errors [{:message "stale cache" :recoverable? true}])
+        broken (bucket/grab nil :errors [{:message "db down"}])
+        double (fn [x] (bucket/grab (* 2 (or x 0)) :logs (log/log [] "doubled")))]
+    (testing ":skip (default) doesn't call the step"
+      (is (= 5 (:value (bucket/pass warned double :log-skip? false :on-failure :skip))))
+      (is (= ["stale cache"] (map :message (:errors (bucket/pass warned double))))))
+    (testing ":continue runs the step on the current value, keeping the errors"
+      (let [res (bucket/pass warned double :on-failure :continue)]
+        (is (= 10 (:value res)))
+        (is (= ["stale cache"] (map :message (:errors res))))
+        (is (= ["doubled"] (map :value (:logs res)))))
+      (let [res (bucket/pass broken (fn [_] (bucket/grab nil :errors ["also failed"])) :on-failure :continue)]
+        (is (= ["db down" "also failed"] (map :message (:errors res))) "the step's errors are added")))
+    (testing "[:continue-if pred] continues only when (pred errors) is truthy"
+      (let [ok? [:continue-if #(every? :recoverable? %)]]
+        (is (= 10 (:value (bucket/pass warned double :on-failure ok?))))
+        (let [res (bucket/pass broken double :on-failure ok?)]
+          (is (nil? (:value res)))
+          (is (= ["skipped pass bucket.pass-test/double: the bucket has 1 error"] (map :value (:logs res)))))))
+    (testing "invalid strategies throw"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :on-failure :accept"
+                            (bucket/pass warned double :on-failure :accept)))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":log-skip\? must be true or false"
+                            (bucket/pass warned double :log-skip? :no))))))
+
+(deftest pass-skip-logging
+  (testing "every skipped step leaves a :warning, unless turned off"
+    (let [res (-> (bucket/grab nil :errors ["boom"])
+                  (bucket/pass (fn [x] (bucket/grab x)))
+                  (bucket/pass (fn [x] (bucket/grab x))))]
+      (is (= [:warning :warning] (map :level (:logs res)))))
+    (is (= [] (:logs (binding [bucket.core/*log-skips?* false]
+                       (bucket/pass (bucket/grab nil :errors ["boom"]) bucket/grab)))))))
+
+(deftest recover-test
+  (let [failed (-> (bucket/grab 1 :name "job" :meta {:a 1})
+                   (bucket/pass (fn [_] (bucket/grab nil :errors ["db down"]))))]
+    (testing "a successful bucket is returned unchanged; f isn't called"
+      (let [ok (bucket/grab 1)]
+        (is (= ok (bucket/recover ok (fn [_] (throw (Exception. "never")))))))) 
+    (testing "a successful recovery clears the errors and logs what was recovered"
+      (let [res (bucket/recover failed (fn [errors] (bucket/grab (count errors) :meta {:b 2})))]
+        (is (= 1 (:value res)))
+        (is (= [] (:errors res)))
+        (is (= [(:id failed) "job" {:a 1 :b 2}] [(:id res) (:name res) (:meta res)]))
+        (is (= "recovered from 1 error: db down" (:value (peek (:logs res)))))))
+    (testing "processing continues after recovery"
+      (is (= 42 (:value (-> failed
+                            (bucket/pass (fn [x] (bucket/grab x)))
+                            (bucket/recover (fn [_] (bucket/grab 41)))
+                            (bucket/pass (fn [x] (bucket/grab (inc x)))))))))
+    (testing "a failed recovery replaces the errors"
+      (let [res (bucket/recover failed (fn [_] (bucket/grab nil :errors ["still down"])))]
+        (is (= ["still down"] (map :message (:errors res))))))
+    (testing "a throwing or non-bucket handler keeps the original errors and adds its own"
+      (is (= ["db down" "handler broke"]
+             (map :message (:errors (bucket/recover failed (fn [_] (throw (ex-info "handler broke" {})))))))) 
+      (is (re-find #"recover: the handler must return a bucket"
+                   (:message (second (:errors (bucket/recover failed (fn [_] 7))))))))))

@@ -20,8 +20,8 @@ in {
   env.GREET = "bucket";
 
   # https://devenv.sh/packages/
+  # clojure itself comes from languages.clojure (built on the JDK below)
   packages = with pkgs; [
-    clojure
     bash
     curl
     git
@@ -33,6 +33,9 @@ in {
 
   # https://devenv.sh/languages/
   languages.clojure.enable = true;
+  languages.clojure.jdk.package = pkgs.jdk27;
+  languages.java.enable = true;
+  languages.java.jdk.package = pkgs.jdk27;
 
   # https://devenv.sh/processes/
   processes.nrepl.exec = "clojure -M:dev:test:nrepl";

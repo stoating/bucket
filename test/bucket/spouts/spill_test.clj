@@ -80,7 +80,7 @@
   (testing "spill handles error in bucket"
     (let [logs [(log-entry/make "Processing...")]
           ex (ex-info "Something went wrong" {:detail "bad data"})
-          bucket (bucket/grab "partial-value" :logs logs :error [ex "Error context"])
+          bucket (bucket/grab "partial-value" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "Error context"}])
           temp-dir th/test-temp-root
           out-str (with-out-str
                     (let [value (spouts/spill bucket :log-out :stdout :meta-out :none :out-dir temp-dir :exit :continue)]
@@ -205,7 +205,7 @@
           ex (ex-info "Partial failure" {:code 500})
           bucket (bucket/grab "partial-data"
                               :logs logs
-                              :error [ex "Partial error"]
+                              :errors [{:exception ex :message (ex-message ex)} {:message "Partial error"}]
                               :meta {:attempt 3 :max-retries 5}
                               :name "everything-bucket")
           temp-dir th/test-temp-root
@@ -238,7 +238,7 @@
 (deftest spill-require-value-true-test
   (testing "spill throws exception when value is nil and require-value is true"
     (let [bucket (bucket/grab nil)]
-      (is (thrown-with-msg? Exception #"value is nil"
+      (is (thrown-with-msg? Exception #"spill: the bucket's value is nil, but :require-value is true"
                             (spouts/spill bucket :log-out :none :meta-out :none :require-value true :out-dir th/test-temp-root))))))
 
 (deftest spill-require-value-false-test

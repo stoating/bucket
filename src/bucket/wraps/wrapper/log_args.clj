@@ -1,6 +1,8 @@
 (ns bucket.wraps.wrapper.log-args
-  (:require [bucket.log :as log]
+  (:require [bucket.core :as core]
+            [bucket.log :as log]
             [bucket.log.entry :as entry]
+            [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]))
 
 (defn log-args
@@ -16,24 +18,36 @@
    - :secret-keys (optional keyword arg) set of map keys whose values are always
      replaced with <redacted>, at any depth; combined with
      `bucket.log.secret/*secret-keys*` (default #{})
+   - :limits (optional keyword arg) overrides layered on
+     `bucket.log.limit/*limits*` at call time (each a map, false, or nil); see
+     bucket.log.limit
+
+   If logging the arguments throws (only possible when :realize makes it
+   realize a lazy argument), the call fails with that error and f is not called.
 
    Returns: wrapped function that logs arguments and delegates to f."
-  [f & {:keys [check-secrets secret-keys]
+  [f & {:keys [check-secrets secret-keys limits]
         :or {check-secrets true
-             secret-keys #{}}}]
+             secret-keys #{}
+             limits []}}]
   (let [wrapped (fn [bucket]
                   (let [logs (:logs bucket [])
                         base-indent (entry/next-indent logs)
-                        flagged (into secret/*secret-keys* secret-keys)
-                        args (secret/redact-keys (:value bucket) flagged)
-                        args-logs (log/log logs
-                                           (str "args: " (pr-str args))
-                                           :indent base-indent
-                                           :check-secrets check-secrets
-                                           :indent-next base-indent)
-                        response (f (assoc bucket :logs args-logs))]
-                    (if (and (map? response)
-                             (nil? (:logs response)))
-                      (assoc response :logs args-logs)
-                      response)))]
+                        args (core/try-catching (fn [t] {::failed t})
+                               (limit/render (:value bucket)
+                                             (apply limit/resolve-limits limits)
+                                             #(secret/redact % secret-keys)
+                                             pr-str))]
+                    (if (map? args)
+                      (core/fail bucket (::failed args))
+                      (let [args-logs (log/log logs
+                                               (str "args: " args)
+                                               :indent base-indent
+                                               :check-secrets check-secrets
+                                               :indent-next base-indent)
+                            response (f (assoc bucket :logs args-logs))]
+                        (if (and (map? response)
+                                 (nil? (:logs response)))
+                          (assoc response :logs args-logs)
+                          response)))))]
     (with-meta wrapped (meta f))))

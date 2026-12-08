@@ -1,8 +1,12 @@
 (ns monad-test
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]]
+            [bucket.core :as core]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [monad :as monad])
   (:import [java.time Instant]))
+
+;; The monad laws hold up to skip logs; these tests check the bare operations.
+(use-fixtures :each (fn [t] (binding [core/*log-skips?* false] (t))))
 
 (deftest pure-and-bind
   (testing "pure wraps values and optional logs"
@@ -10,17 +14,15 @@
           monad-one (monad/pure 42)
           monad-two (monad/pure "hi" :logs [log])]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 42
-              :error [nil nil]
+              :errors []
               :logs []}
              monad-one))
       (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
               :meta {}
               :value "hi"
-              :error [nil nil]
+              :errors []
               :logs [log]}
              monad-two)
           "pure creates bucket with value and optional logs")))
@@ -32,23 +34,21 @@
           res (-> monad-one
                   (monad/bind (fn [x] (monad/pure (* x 2) :logs [l2]))))]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 5
-              :error [nil nil]
+              :errors []
               :logs [l1]}
              monad-one))
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value 10
-              :error [nil nil]
+              :errors []
               :logs [l1 l2]}
              res)
           "bind chains computations and accumulates logs from all steps")))
 
   (testing "bind short-circuits on error"
-    (let [err (bucket/grab :error ["boom"])
+    (let [err (bucket/grab :errors [{:message "boom"}])
           res (monad/bind err (fn [_] (monad/pure :never)))]
       (is (= err res)
           "bind returns error immediately without executing function"))))
@@ -58,10 +58,9 @@
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
           res (monad/fmap inc (monad/pure 5 :logs [l]))]
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value 6
-              :error [nil nil]
+              :errors []
               :logs [l]}
              res)
           "fmap applies function to value while preserving logs")))
@@ -72,18 +71,17 @@
           res (-> (monad/pure 9) inc* str*)
           alt (monad/fmap (comp str inc) (monad/pure 9))]
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value "10"
-              :error [nil nil]
+              :errors []
               :logs []}
              res))
-      (is (= (select-keys res [:value :error :logs :meta])
-             (select-keys alt [:value :error :logs :meta]))
+      (is (= (select-keys res [:value :errors :logs :meta])
+             (select-keys alt [:value :errors :logs :meta]))
           "lift creates composable monadic functions equivalent to fmap")))
 
   (testing "fmap/lift short-circuit on error"
-    (let [err (bucket/grab :error ["bad"])
+    (let [err (bucket/grab :errors [{:message "bad"}])
           res1 (monad/fmap inc err)
           res2 ((monad/lift inc) err)]
       (is (= err res1))
@@ -98,69 +96,58 @@
           monad-two (monad/pure monad-one :logs [l1])
           res (monad/join monad-two)]
       (is (= {:id (:id monad-one)
-              :name (str (:id monad-one) "-bucket")
               :meta {}
               :value 7
-              :error [nil nil]
+              :errors []
               :logs [l2]}
              monad-one))
       (is (= {:id (:id monad-two)
-              :name (str (:id monad-two) "-bucket")
               :meta {}
               :value monad-one
-              :error [nil nil]
+              :errors []
               :logs [l1]}
              monad-two))
       (is (= {:id (:id res)
-              :name (str (:id res) "-bucket")
               :meta {}
               :value 7
-              :error [nil nil]
+              :errors []
               :logs [l1 l2]}
              res)
           "join flattens nested bucket and merges all logs")))
 
-  (testing "sequence-m collects values; fails fast"
+  (testing "sequence-m collects values and all errors"
     (let [ok (monad/pure 1)
-          err (bucket/grab :error ["oops"])
+          err (bucket/grab :errors [{:message "oops"}])
           r1 (monad/sequence-m [(monad/pure 1) (monad/pure 2) (monad/pure 3)])
           r2 (monad/sequence-m [ok err ok])]
       (is (= {:id (:id r1)
-              :name (str (:id r1) "-bucket")
               :meta {}
               :value [1 2 3]
-              :error [nil nil]
+              :errors []
               :logs []}
              r1))
       (is (= {:id (:id r2)
-              :name (str (:id r2) "-bucket")
               :meta {}
-              :value nil
-              :error ["oops"]
+              :value [1 nil 1]
+              :errors [{:message "oops" :bucket (:id err)}]
               :logs []}
              r2)
-          "sequence-m collects all values or fails fast on first error")))
+          "sequence-m collects every value and every error, tagged with its origin")))
 
   (testing "map-m applies monadic fn"
     (let [f (fn [x] (monad/pure (* x 2)))
-          g (fn [_] (bucket/grab :error ["x"]))
+          g (fn [_] (bucket/grab :errors [{:message "x"}]))
           r-ok (monad/map-m f [1 2])
           r-err (monad/map-m g [1 2])]
       (is (= {:id (:id r-ok)
-              :name (str (:id r-ok) "-bucket")
               :meta {}
               :value [2 4]
-              :error [nil nil]
+              :errors []
               :logs []}
              r-ok))
-      (is (= {:id (:id r-err)
-              :name (str (:id r-err) "-bucket")
-              :meta {}
-              :value nil
-              :error ["x"]
-              :logs []}
-             r-err)
-          "map-m applies monadic function to each element or fails fast"))))
+      (is (= [nil nil] (:value r-err)))
+      (is (= ["x" "x"] (map :message (:errors r-err)))
+          "map-m collects the errors of every element"))))
 
 (deftest kleisli-composition
   (testing ">> composes monadic fns"
@@ -169,24 +156,22 @@
           h (monad/>> f g)
           r (h 3)]
       (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
               :meta {}
               :value 12
-              :error [nil nil]
+              :errors []
               :logs []}
              r)
           ">> composes monadic functions left-to-right")))
 
   (testing ">> short-circuits on error"
-    (let [bad (fn [_] (bucket/grab :error ["bad"]))
+    (let [bad (fn [_] (bucket/grab :errors [{:message "bad"}]))
           never (fn [_] (monad/pure :never))
           h (monad/>> bad never)
           r (h :x)]
       (is (= {:id (:id r)
-              :name (str (:id r) "-bucket")
               :meta {}
               :value nil
-              :error ["bad"]
+              :errors [{:message "bad"}]
               :logs []}
              r)
           ">> stops at first error without executing remaining functions"))))

@@ -495,3 +495,10 @@
       (let [file (io/file (str test-dir "/both-meta.edn"))]
         (is (.exists file)
             "print with :out :both writes to both stdout and file")))))
+
+(deftest log-text-multiline
+  (testing "continuation lines of a multi-line message line up under its start"
+    (let [text (format/log-text {:indent 2 :time (java.time.Instant/now) :level :info :value "a\nb"})
+          [l1 l2] (clojure.string/split-lines text)]
+      (is (clojure.string/ends-with? l1 ":  a"))
+      (is (= (dec (count l1)) (clojure.string/index-of l2 "b"))))))

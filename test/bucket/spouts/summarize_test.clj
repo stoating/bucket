@@ -12,10 +12,9 @@
           bucket (bucket/grab {:user "alice"} :logs logs)
           summary (spouts/summarize bucket)]
       (is (= {:id (:id bucket)
-              :name (:name bucket)
               :meta (:meta bucket)
               :log-count 2
-              :error-type nil
+              :error-count 0
               :value-type :map}
              summary)
           "summarize extracts log count, error status, and value type for successful bucket"))))
@@ -23,29 +22,27 @@
 (deftest summarize-error-bucket-test
   (testing "summarizes bucket with exception"
     (let [ex (ex-info "Test error" {})
-          bucket (bucket/grab :error [ex nil])
+          bucket (bucket/grab :errors [ex])
           summary (spouts/summarize bucket)]
       (is (= {:id (:id bucket)
-              :name (:name bucket)
               :meta (:meta bucket)
               :log-count 0
-              :error-type :exception
+              :error-count 1
               :value-type :nil}
              summary)
-          "summarize identifies exception errors and nil values"))))
+          "summarize counts errors and identifies nil values"))))
 
 (deftest summarize-message-error-bucket-test
   (testing "summarizes bucket with message error"
-    (let [bucket (bucket/grab :error [nil "error message"])
+    (let [bucket (bucket/grab :errors ["error message" "another"])
           summary (spouts/summarize bucket)]
       (is (= {:id (:id bucket)
-              :name (:name bucket)
               :meta (:meta bucket)
               :log-count 0
-              :error-type :message
+              :error-count 2
               :value-type :nil}
              summary)
-          "summarize identifies message-only errors"))))
+          "summarize counts every error entry"))))
 
 (deftest summarize-value-types-test
   (testing "identifies different value types correctly"
@@ -55,3 +52,8 @@
     (is (= :vector (:value-type (spouts/summarize (bucket/grab [1 2 3])))))
     (is (= :seq (:value-type (spouts/summarize (bucket/grab '(1 2 3)))))
         "summarize correctly identifies string, number, boolean, vector, and seq value types")))
+
+(deftest summarize-name-only-when-present-test
+  (testing ":name appears in the summary only for named buckets"
+    (is (not (contains? (spouts/summarize (bucket/grab 1)) :name)))
+    (is (= "job" (:name (spouts/summarize (bucket/grab 1 :name "job")))))))

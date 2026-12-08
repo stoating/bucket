@@ -11,17 +11,17 @@
   ```clojure
   [:map
    [:id {:default (fn [] (ulid))} string?]
-   [:name {:default (fn [bucket] (str (:id bucket) \"-bucket\"))} string?]
+   [:name {:optional true} string?]
    [:meta {:default {}} map?]
-   [:error es/ErrorTuple]
+   [:errors es/Errors]
    [:logs ls/Logs]
    [:value :any]]
   ```"
   [:map
    [:id {:default (fn [] (ulid/ulid))} string?]
-   [:name {:default (fn [bucket] (str (:id bucket) "-bucket"))} string?]
+   [:name {:optional true} string?]
    [:meta {:default {}} map?]
-   [:error es/ErrorTuple]
+   [:errors es/Errors]
    [:logs ls/Logs]
    [:value :any]])
 
