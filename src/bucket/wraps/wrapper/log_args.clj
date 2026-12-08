@@ -1,35 +1,37 @@
 (ns bucket.wraps.wrapper.log-args
-  (:require [bucket.log :as log]))
+  (:require [bucket.log :as log]
+            [bucket.log.entry :as entry]
+            [bucket.log.secret :as secret]))
 
 (defn log-args
-  "Wrap a function to log invocation arguments before execution.
+  "Wrap a function to log its arguments before execution.
 
-   Captures the arguments (minus the :logs key), performs optional password
-   redaction, and ensures the response carries the updated log vector even
-   when the wrapped function omits it.
+   The incoming call bucket's :value is the argument vector (see `bucket.wrap/wrap`),
+   so this logs e.g. \"args: [1 2]\".
 
    Args:
-   - f: function to wrap (expects opts map containing optional :logs)
-   - :check-secrets (optional keyword arg) if true, redact password-like values
-     from logged arguments (default true)
+   - f: function (call-bucket -> Bucket)
+   - :check-secrets (optional keyword arg) if true, redact the whole line when it
+     looks password-like (default true)
+   - :secret-keys (optional keyword arg) set of map keys whose values are always
+     replaced with <redacted>, at any depth; combined with
+     `bucket.log.secret/*secret-keys*` (default #{})
 
    Returns: wrapped function that logs arguments and delegates to f."
-  [f & {:keys [check-secrets]
-        :or {check-secrets true}}]
-  (let [wrapped (fn [opts]
-                  (let [logs (:logs opts [])
-                        last-entry (peek logs)
-                        base-indent (cond
-                                      (nil? last-entry) 0
-                                      (contains? last-entry :indent-next) (:indent-next last-entry)
-                                      :else (:indent last-entry))
-                        args-text (str "args: " (pr-str (dissoc opts :logs)))
+  [f & {:keys [check-secrets secret-keys]
+        :or {check-secrets true
+             secret-keys #{}}}]
+  (let [wrapped (fn [bucket]
+                  (let [logs (:logs bucket [])
+                        base-indent (entry/next-indent logs)
+                        flagged (into secret/*secret-keys* secret-keys)
+                        args (secret/redact-keys (:value bucket) flagged)
                         args-logs (log/log logs
-                                           args-text
+                                           (str "args: " (pr-str args))
                                            :indent base-indent
                                            :check-secrets check-secrets
                                            :indent-next base-indent)
-                        response (f (assoc opts :logs args-logs))]
+                        response (f (assoc bucket :logs args-logs))]
                     (if (and (map? response)
                              (nil? (:logs response)))
                       (assoc response :logs args-logs)

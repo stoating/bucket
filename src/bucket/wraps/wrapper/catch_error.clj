@@ -1,24 +1,20 @@
 (ns bucket.wraps.wrapper.catch-error
-  (:require [bucket :as bucket]
-            [bucket.error.entry :as error-entry]))
+  (:require [bucket.error.entry :as error-entry]))
 
 (defn catch-error
-  "Wrap a function to catch exceptions and turn them into response errors.
-
-   Preserves any existing log vector from opts and reuses the wrapped
-   function's metadata.
+  "Wrap a function to catch exceptions and turn them into bucket errors.
 
    Args:
-   - f: function to wrap (expects opts map with optional :logs vector)
+   - f: function (call-bucket -> Bucket)
 
-   Returns: wrapped function that delegates to f and converts thrown
-            exceptions into {:error [...] :logs ...} maps via bucket/grab."
+   Returns: wrapped function. On exception it returns the incoming bucket with
+            :value nil and :error set, so :id, :name, :meta and :logs survive."
   [f]
-  (let [wrapped (fn [opts]
+  (let [wrapped (fn [bucket]
                   (try
-                    (f opts)
+                    (f bucket)
                     (catch Exception e
-                      (let [err (error-entry/make e)
-                            logs (:logs opts [])]
-                        (bucket/grab nil :logs logs :error err)))))]
+                      (assoc bucket
+                             :value nil
+                             :error (error-entry/make e)))))]
     (with-meta wrapped (meta f))))

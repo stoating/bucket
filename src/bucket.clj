@@ -25,6 +25,17 @@
             [monad :as monad]
             [schemas.bucket :as bs]))
 
+(defn bucket?
+  "True when `x` looks like a Bucket: a map carrying :id, :logs and :error.
+
+   A cheap structural check (no schema validation), used to tell buckets apart
+   from plain maps such as option maps."
+  [x]
+  (and (map? x)
+       (contains? x :id)
+       (contains? x :logs)
+       (contains? x :error)))
+
 (defn pass
   "Pass the bucket to the next stage (alias of monad/bind).
 

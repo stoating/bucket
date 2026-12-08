@@ -1,79 +1,130 @@
 (ns bucket.wrap
-  "Composable wrappers/decorators for action functions.
+  "Call plain functions on Buckets, with tracing, error capture and stdout capture.
 
-   - Convert thrown exceptions into Bucket-style response maps
-   - Log invocation arguments with optional sensitive redaction
-   - Emit entry/exit traces with controllable indentation
-   - Capture stdout output and merge it back into structured logs"
+   `(wrap f b1 b2 ...)` unpacks the buckets' values, calls `(f v1 v2 ...)` and
+   returns a Bucket. Along the way it:
+   - short-circuits if any input bucket already carries an error
+   - converts thrown exceptions into the bucket's :error
+   - logs the arguments (with optional secret redaction)
+   - emits --> / <-- trace lines, nested for wrapped calls made inside `f`
+   - captures anything `f` prints into the logs"
   (:require [bucket :as bucket]
-            [bucket.wraps.compose :as compose]))
+            [bucket.wraps.compose :as compose]
+            [bucket.wraps.wrapper.log-function :as log-function]))
+
+(defn- append-logs
+  "Append `logs` to `acc`, skipping entries `acc` already holds. Buckets derived
+   from one another (e.g. b2 = (pass b1 ...)) share a log prefix, so passing both
+   to one call must not duplicate it."
+  [acc logs]
+  (let [n (count acc)]
+    (cond
+      (and (>= (count logs) n) (= acc (subvec logs 0 n))) logs
+      (and (< (count logs) n) (= logs (subvec acc 0 (count logs)))) acc
+      :else (into acc logs))))
+
+(defn- combine-args
+  "Fold argument buckets into one call bucket whose :value is the vector of
+   their values. Identity (:id, :name) comes from the first bucket, :meta is
+   merged left to right, logs are concatenated without duplication. Stops at
+   the first bucket carrying an error and returns that error."
+  [buckets]
+  (if (empty? buckets)
+    (bucket/grab [])
+    (reduce (fn [acc b]
+              (let [acc (-> acc
+                            (update :value conj (:value b))
+                            (update :meta merge (:meta b))
+                            (update :logs append-logs (vec (:logs b))))]
+                (if (first (:error b))
+                  (reduced (assoc acc :value nil :error (:error b)))
+                  acc)))
+            (assoc (first buckets) :value [] :meta {} :logs [] :error [nil nil])
+            buckets)))
+
+(defn- ->action
+  "Adapt plain `f` to the wrapper pipeline: call-bucket in, Bucket out.
+
+   `f` may return a plain value (becomes :value) or a Bucket, whose :value,
+   :error and :meta are taken and whose logs are appended, like `pass`."
+  [f]
+  (with-meta
+    (fn [call]
+      (let [ret (apply f (:value call))]
+        (if (bucket/bucket? ret)
+          (-> call
+              (assoc :value (:value ret) :error (:error ret))
+              (update :meta merge (:meta ret))
+              (update :logs into (:logs ret)))
+          (assoc call :value ret))))
+    {:name (log-function/fn-name f)}))
+
+(defn- check-buckets!
+  [buckets]
+  (doseq [[i b] (map-indexed vector buckets)]
+    (when-not (bucket/bucket? b)
+      (throw (ex-info (str "wrap: argument " i " is not a bucket; wrap plain values with (bucket/grab x)")
+                      {:index i :arg b})))))
+
+(defn- wrapped-fn
+  [f opts]
+  (let [pipeline (compose/wrappers (->action f) opts)]
+    (with-meta
+      (fn [& buckets]
+        (check-buckets! buckets)
+        (let [call (combine-args buckets)]
+          (if (first (:error call))
+            call
+            (pipeline call))))
+      {:name (log-function/fn-name f)})))
 
 (defn wrap
-  "Composes wrappers and allows the caller to request bucketization of plain functions
-   and optionally preseed Bucket metadata.
+  "Call a plain function on the values inside buckets, returning a Bucket.
 
-   Forwarded options (same defaults and behavior as `wrap`):
-   - :catch-error?       boolean (default true)  — enable error-as-value wrapping
-   - :log-args?          boolean (default true)  — log sanitized arguments before invocation
-   - :args-check-secrets boolean (default true)  — when logging args, redact password-like values
-   - :log-function?      boolean (default true)  — enable entry/exit tracing
-   - :spacing            integer  (default 4)     — indentation spacing used by log-function
-   - :redirect-stdout?   boolean (default true)  — capture stdout output into logs
-   - :stack-exclude      map     (default {})    — forwarded to redirect-stdout; supports
-       :exclude vector/seq of namespace prefixes to omit from depth calculations
-       :mode    keyword (:append default, or :replace) to control how exclusions apply
-   - :redirect-mode      keyword (default :basic) — redirect-stdout strategy; either
-       :basic       capture lines verbatim using caller indentation
-       :depth-aware capture output with stack-depth-aware indentation
+   Forms:
+   - (wrap f b1 b2 ...)        call now with default options
+   - (wrap f opts b1 b2 ...)   call now with options
+   - (wrap f)                  return (fn [& buckets] ...) for later use
+   - (wrap f opts)             same, with options
+   A zero-argument `f` is called as ((wrap f)).
 
-   Additional options handled by `wrap`:
-   - :bucketize boolean (default false) — when true, `f` is passed through
-     `bucket/bucketize` before delegating to `wrap`.
-   - :bucket    map     (default {})    — optional partially-populated bucket returned by
-     `bucket/grab` that can provide initial `:logs` (vector), `:error` (pair), `:meta`
-     (map), and/or `:name` (keyword/string). When supplied with `:value`, the wrapped
-     function runs immediately with that value instead of waiting for external input.
+   `opts` is any map that is not a bucket. Arguments after `f`/`opts` must be
+   buckets; use (bucket/grab x) for plain values.
+
+   `f` receives the unwrapped values and may return either a plain value or a
+   Bucket (its logs, error and meta are merged in, as with `bucket/pass`).
+
+   The result keeps the first argument bucket's :id and :name, merges every
+   argument's :meta, and accumulates all logs. If any argument carries an error,
+   `f` is not called and that error is returned.
+
+   Options (forwarded to `bucket.wraps.compose/wrappers`):
+   - :catch-error?       (default true)   exceptions become the bucket's :error
+   - :log-args?          (default true)   log \"args: [v1 v2 ...]\"
+   - :args-check-secrets (default true)   redact password-like args
+   - :secret-keys        (default #{})    map keys whose values are always logged
+                                          as <redacted>, at any depth (see also
+                                          `bucket.log.secret/flag-keys!`)
+   - :log-function?      (default true)   --> / <-- trace lines
+   - :spacing            (default 4)      indent per nesting level
+   - :redirect-stdout?   (default true)   capture printed output into logs
+   - :redirect-mode      (default :basic) or :depth-aware
+   - :stack-exclude      (default {})     see redirect-stdout
 
    Examples:
    ```clojure
-   (wrap work-fn)                        ; identical to (wrap work-fn)
-   (wrap inc {:bucketize true})          ; bucketize plain inc before wrapping
-   (wrap inc {:bucketize true
-              :log-args? false
-              :log-function? false})
-  ```"
-  ([f]
-   (wrap f nil {}))
-  ([f opts]
-   (if (map? opts)
-     (wrap f nil opts)
-     (wrap f opts {})))
-  ([f input {:keys [bucketize bucket]
-             :or {bucketize false
-                  bucket {}}
-             :as opts}]
-   (let [wrap-opts (dissoc opts :bucketize :bucket)
-         f* (if bucketize
-              (bucket/bucketize f)
-              f)
-         wrapped (compose/wrappers f* wrap-opts)
-         bucket-map (or bucket {})
-         bucket-provided? (contains? opts :bucket)
-         bucket-has-value? (contains? bucket-map :value)
-         base-args (into [:logs (or (:logs bucket-map) [])
-                          :error (or (:error bucket-map) [nil nil])
-                          :meta (or (:meta bucket-map) {})]
-                         (when (contains? bucket-map :name)
-                           [:name (:name bucket-map)]))]
-     (cond
-       (or (some? input) bucket-has-value?)
-       (let [value (if bucket-has-value?
-                     (:value bucket-map)
-                     input)]
-         (wrapped (apply bucket/grab (into [:value value] base-args))))
-
-       bucket-provided?
-       (apply bucket/grab (into [:value wrapped] base-args))
-
-       :else
-       wrapped))))
+   (wrap + (grab 1) (grab 2))                           ; => Bucket :value 3
+   (wrap + {:log-args? false} (grab 1) (grab 2))
+   (def add (wrap +))
+   (add (grab 1) (grab 2))
+   (bucket/pass (grab 5) #(wrap * (grab %) (grab 2)))   ; inside a chain
+   ```"
+  [f & args]
+  (let [[opts buckets] (if (and (map? (first args))
+                                (not (bucket/bucket? (first args))))
+                         [(first args) (rest args)]
+                         [{} args])
+        g (wrapped-fn f opts)]
+    (if (empty? buckets)
+      g
+      (apply g buckets))))

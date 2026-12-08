@@ -1,6 +1,7 @@
 (ns bucket.wraps.wrapper.redirect-stdout
   (:require [bin.defaults :as default]
             [bucket.log :as log]
+            [bucket.log.entry :as entry]
             [clojure.math :as math]
             [clojure.string :as str]))
 
@@ -221,11 +222,7 @@
   (if (empty? chunks)
     result-logs
     (let [lines (chunks->lines chunks)
-          last-initial (peek initial-logs)
-          base-indent (cond
-                        (nil? last-initial) 0
-                        (contains? last-initial :indent-next) (:indent-next last-initial)
-                        :else (:indent last-initial))
+          base-indent (entry/next-indent initial-logs)
           output-logs (lines->logs lines initial-logs base-indent spacing)
           final-logs (if (identical? result-logs initial-logs)
                        output-logs
@@ -241,11 +238,7 @@
         non-empty-lines (remove str/blank? captured)]
     (if (empty? non-empty-lines)
       result-logs
-      (let [last-initial (peek initial-logs)
-            base-indent (cond
-                          (nil? last-initial) 0
-                          (contains? last-initial :indent-next) (:indent-next last-initial)
-                          :else (:indent last-initial))
+      (let [base-indent (entry/next-indent initial-logs)
             output-logs (reduce (fn [logs line]
                                   (log/log logs line :indent base-indent))
                                 initial-logs

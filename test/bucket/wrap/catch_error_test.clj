@@ -39,6 +39,15 @@
       (is (= "boom" (.getMessage ^Exception (first (:error resp))))
           "catch-error converts exceptions to error buckets preserving logs"))))
 
+(deftest catch-error-keeps-bucket-identity
+  (testing "the incoming bucket's id, name and meta survive an exception"
+    (let [in (bucket/grab [1] :name "job" :meta {:user "bob"})
+          resp ((wrap/catch-error test-fn-boom) in)]
+      (is (= (:id in) (:id resp)))
+      (is (= "job" (:name resp)))
+      (is (= {:user "bob"} (:meta resp)))
+      (is (nil? (:value resp))))))
+
 (deftest catch-error-default-logs
   (testing "empty logs when none provided"
     (let [f (wrap/catch-error test-fn-ok)

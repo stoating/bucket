@@ -15,6 +15,7 @@
      - :catch-error?       enable error-as-value wrapping (default true)
      - :log-args?          log sanitized arguments before invocation (default true)
      - :args-check-secrets  when logging args, redact password-like values (default true)
+     - :secret-keys        set of map keys whose values are always redacted in logged args
      - :log-function?      enable entry/exit tracing (default true)
      - :spacing            indentation spacing used by log-function (default 4)
      - :redirect-stdout?   capture stdout output into logs (default true)
@@ -24,13 +25,14 @@
   ([f]
    (wrappers f {}))
   ([f {:keys [catch-error? log-args? args-check-secrets log-function? spacing
-              redirect-stdout? stack-exclude redirect-mode]
+              redirect-stdout? stack-exclude redirect-mode secret-keys]
        :or {args-check-secrets true
             catch-error? true
             log-args? true
             log-function? true
             redirect-stdout? true
             redirect-mode :basic
+            secret-keys #{}
             spacing default/spacing
             stack-exclude {}}}]
    (cond-> f
@@ -39,5 +41,6 @@
                        :spacing (int (math/ceil (/ spacing 2.0)))
                        :stack-exclude stack-exclude
                        :mode redirect-mode)
-     log-args? (log-args :check-secrets args-check-secrets)
+     log-args? (log-args :check-secrets args-check-secrets
+                         :secret-keys (set secret-keys))
      log-function? (log-function :spacing spacing))))

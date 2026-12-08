@@ -324,43 +324,96 @@ Logs are typically added when creating buckets:
 
 When `:check-pass true` is enabled, the `log` function automatically redacts messages that appear to contain sensitive information like passwords, API keys, tokens, and other secrets.
 
-### Wrappers - Decorating Functions
+### Wrapping - Calling Plain Functions on Buckets
 
-Wrappers add functionality to functions automatically:
+`wrap` calls an ordinary function with the values inside one or more buckets,
+and returns a bucket. Along the way it traces the call, logs the arguments
+(redacting secrets), captures anything printed, and turns exceptions into errors.
 
 ```clojure
-(require '[bucket.wrap :as wrap])
+(require '[bucket.wrap :refer [wrap]])
 
-;; Catch exceptions automatically
-(def safe-fn
-  (wrap/wrap my-risky-function
-    :catch-error true))
+(defn add [x y] (+ x y))
 
-;; Log function calls
-(def logged-fn
-  (wrap/wrap my-function
-    :log-function true
-    :log-function-level :info))
+(wrap add (bucket/grab 1) (bucket/grab 2))
+;; => Bucket with :value 3 and logs:
+;;    --> user/add
+;;    args: [1 2]
+;;    <-- user/add
 
-;; Log arguments (with redaction)
-(def arg-logged-fn
-  (wrap/wrap my-function
-    :log-args true
-    :redact-logs true))  ; Redacts passwords/secrets
+;; Without buckets, wrap returns a reusable function
+(def add* (wrap add))
+(add* (bucket/grab 1) (bucket/grab 2))
 
-;; Capture stdout
-(def capturing-fn
-  (wrap/wrap my-function
-    :redirect-stdout true))
+;; Options go before the buckets
+(wrap add {:log-args? false :redirect-stdout? false} (bucket/grab 1) (bucket/grab 2))
 
-;; Combine multiple wrappers
-(def super-safe-fn
-  (wrap/wrap my-function
-    :catch-error true
-    :log-function true
-    :log-args true
-    :redirect-stdout true))
+;; Inside a chain
+(bucket/pass (bucket/grab 5) #(wrap add (bucket/grab %) (bucket/grab 10)))
 ```
+
+Behaviour:
+
+- **Errors short-circuit**: if any argument bucket has an error, the function isn't called.
+- **Exceptions are caught**: the result keeps the first bucket's `:id`, `:name` and `:meta`, with `:error` set.
+- **Identity**: the result keeps the first argument's `:id`/`:name`; every argument's `:meta` is merged.
+- **Return either**: the function can return a plain value, or a bucket whose value, error, meta and logs are merged in (like `pass`).
+- **Nesting**: wrapped calls made inside a wrapped function are indented beneath it.
+
+```clojure
+(defn inner [x] (* 3 x))
+(defn outer [x]
+  (bucket/pass (wrap inner (bucket/grab (* 2 x)))
+               (fn [v] (bucket/grab {:outer v}))))
+
+(wrap outer (bucket/grab 5))
+;; --> user/outer
+;; args: [5]
+;;     --> user/inner
+;;     args: [10]
+;;     <-- user/inner
+;; <-- user/outer
+```
+
+#### Flagging secret keys
+
+The automatic secret check is a heuristic, and when it fires it hides the whole
+`args:` line. If you know which keys hold secrets, flag them. Their values are
+then always logged as `<redacted>`, at any depth, and the rest of the line stays
+readable:
+
+```clojure
+(def cfg {:host "db.local" :conn-str "postgres://u@h/db"})
+
+;; per call
+(wrap connect {:secret-keys #{:conn-str}} (bucket/grab cfg))
+;; args: [{:host "db.local", :conn-str <redacted>}]
+
+;; globally, for every wrapped call (nested ones too)
+(require '[bucket.log.secret :as secret])
+(secret/flag-keys! :conn-str :db/password)
+(secret/unflag-keys! :db/password)
+
+;; or for a scope
+(binding [secret/*secret-keys* #{:conn-str}] ...)
+```
+
+Flagged keys are redacted even with `:args-check-secrets false`. Keys match
+exactly, so `:conn-str` and `"conn-str"` are different keys.
+
+Options (all default to on, except as noted):
+
+| Option | Default | Effect |
+|---|---|---|
+| `:catch-error?` | `true` | exceptions become the bucket's `:error` |
+| `:log-args?` | `true` | log `args: [...]` |
+| `:args-check-secrets` | `true` | redact password-like arguments |
+| `:secret-keys` | `#{}` | map keys whose values are always logged as `<redacted>` |
+| `:log-function?` | `true` | `-->` / `<--` trace lines |
+| `:spacing` | `4` | indent per nesting level |
+| `:redirect-stdout?` | `true` | capture printed output into logs |
+| `:redirect-mode` | `:basic` | or `:depth-aware` to indent output by stack depth |
+| `:stack-exclude` | `{}` | namespace prefixes ignored by `:depth-aware` |
 
 ## Repository Structure
 

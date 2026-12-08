@@ -3,6 +3,22 @@
             [bucket.log.secret :as secret])
   (:import [java.time Instant]))
 
+(def ^:dynamic *indent*
+  "Indent used when a log vector is empty. `log-function` binds this while a
+   wrapped action runs, so nested wrapped calls and logs written from inside an
+   action start at the caller's depth instead of at 0."
+  0)
+
+(defn next-indent
+  "Indent for the next entry appended to `logs`: the last entry's :indent-next
+   when present, else its :indent, else `*indent*` for an empty vector."
+  [logs]
+  (let [last-entry (peek logs)]
+    (cond
+      (nil? last-entry) *indent*
+      (contains? last-entry :indent-next) (:indent-next last-entry)
+      :else (:indent last-entry))))
+
 (defn make
   "Create a log entry map.
 
@@ -45,12 +61,7 @@
   "Internal shared implementation for appending a log entry to a sink."
   [sink {:keys [value level indent check-secrets indent-next]}]
   (let [logs (protocol/-current-logs sink)
-        last-entry (peek logs)
-        fallback-indent (cond
-                          (nil? last-entry) 0
-                          (contains? last-entry :indent-next) (:indent-next last-entry)
-                          :else (:indent last-entry))
-        actual-indent (or indent fallback-indent)
+        actual-indent (or indent (next-indent logs))
         actual-message (if (and check-secrets (secret/likely-secret? value))
                          "* log redacted *"
                          value)
