@@ -1,5 +1,6 @@
 (ns bucket.wrap.trace-test
   (:require [bucket :as bucket]
+            [util.format :as format]
             [bucket.wrap.trace :as trace]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]))
@@ -27,21 +28,21 @@
     (let [b (bucket/traced (fn [] (report [1 2 3])))]
       (is (bucket/bucket? b))
       (is (= "total=6" (:value b)))
-      (is (= [[4 "--> bucket.wrap.trace-test/report"]
+      (is (= [[0 "--> bucket.wrap.trace-test/report"]
               [4 "args: [[1 2 3]]"]
-              [8 "--> bucket.wrap.trace-test/total"]
+              [4 "--> bucket.wrap.trace-test/total"]
               [8 "args: [[1 2 3]]"]
               [8 "returning: 6"]
-              [8 "<-- bucket.wrap.trace-test/total"]
+              [4 "<-- bucket.wrap.trace-test/total (bucket.wrap.trace-test/report)"]
               [4 "returning: \"total=6\""]
-              [4 "<-- bucket.wrap.trace-test/report"]]
+              [0 "<-- bucket.wrap.trace-test/report"]]
              (lines b))))))
 
 (deftest recursion-through-the-var-is-traced
   (bucket/instrument! #'fact)
   (let [b (bucket/traced (fn [] (fact 3)))]
     (is (= 6 (:value b)))
-    (is (= [4 8 12] (distinct (map first (filter (fn [x] (str/starts-with? (second x) "-->")) (lines b))))))))
+    (is (= [0 4 8] (distinct (map first (filter (fn [x] (str/starts-with? (second x) "-->")) (lines b))))))))
 
 (deftest exceptions
   (bucket/instrument! #'risky #'safe)
@@ -50,7 +51,8 @@
       (is (= 0 (:value b)))
       (is (not (bucket/failed? b)))
       (is (some #{[8 "threw ExceptionInfo: negative"]} (lines b)))
-      (is (some #{[8 "<-- bucket.wrap.trace-test/risky (threw)"]} (lines b)))
+      (is (some #{[4 "<-- bucket.wrap.trace-test/risky (bucket.wrap.trace-test/safe, threw)"]} (lines b))
+          "the <-- line is at the call's indent; what was thrown is in its body")
       (is (some #{[4 "returning: 0"]} (lines b)))))
   (testing "an exception that escapes the body becomes the bucket's error, recorded once"
     (let [b (bucket/traced (fn [] (risky -1)))]
@@ -132,3 +134,8 @@
         t (Exception. "x")]
     (is (true? (first-sighting! trace t)))
     (is (false? (first-sighting! trace t)) "the same throwable is reported once")))
+
+(deftest instrumented-functions-keep-their-name
+  (bucket/instrument! #'total)
+  (is (= "bucket.wrap.trace-test/total" (format/fn-name total))
+      "wrap and the <-- lines name an instrumented function after its var"))

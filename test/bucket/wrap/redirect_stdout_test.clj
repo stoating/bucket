@@ -2,7 +2,6 @@
   (:require [bucket :as bucket]
             [bucket.log :as log]
             [bucket.wrap.wrapper.redirect-stdout :as wrap]
-            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (defn bucket-view
@@ -62,59 +61,6 @@
   (let [logs-with-entry (log/log (or logs []) "Function's own log" :level :warning)]
     (bucket/grab :mixed-logs-result :logs logs-with-entry)))
 
-(defn stack-inner []
-  (println "Level 2: inner operation"))
-
-(defn stack-outer []
-  (println "Level 1: outer operation")
-  (stack-inner))
-
-(defn ^{:name stack-fn}
-  stack-fn
-  [{:keys [logs]}]
-  (stack-outer)
-  (bucket/grab :stack-output :logs (or logs [])))
-
-(defn capture-level-logs [logs]
-  (->> logs
-       (filter (fn [x] (and (:value x) (str/starts-with? (:value x) "Level "))))
-       vec))
-
-(defn capture-level-diff [wrapped]
-  (let [resp (wrapped {:logs []})
-        level-logs (capture-level-logs (:logs resp))]
-    {:resp resp
-     :logs level-logs
-     :diff (when (= 2 (count level-logs))
-             (- (:indent (second level-logs))
-                (:indent (first level-logs))))}))
-
-(deftest stack-exclude-default-append
-  (testing "default stack exclusion retains nested indentation"
-    (let [{:keys [logs diff]} (capture-level-diff (wrap/redirect-stdout stack-fn :mode :depth-aware))]
-      (is (= 2 (count logs)))
-      (is (pos? diff)))))
-
-(deftest stack-exclude-explicit-append
-  (testing "appending custom exclusions flattens indentation"
-    (let [{default-diff :diff} (capture-level-diff (wrap/redirect-stdout stack-fn :mode :depth-aware))
-          {:keys [logs diff]} (capture-level-diff
-                               (wrap/redirect-stdout stack-fn
-                                                     :stack-exclude {:exclude ["fb.core.wrap."]}))]
-      (is (= 2 (count logs)))
-      (is (<= diff 0))
-      (is (pos? default-diff))
-      (is (< diff default-diff)))))
-
-(deftest stack-exclude-overwrite
-  (testing "overwriting exclusions increases observed depth"
-    (let [{default-diff :diff} (capture-level-diff (wrap/redirect-stdout stack-fn))
-          {:keys [logs diff]} (capture-level-diff
-                               (wrap/redirect-stdout stack-fn
-                                                     :stack-exclude {:exclude [] :mode :replace}))]
-      (is (= 2 (count logs)))
-      (is (>= diff default-diff)))))
-
 (deftest redirect-stdout-println
   (testing "captures println output"
     (let [f (wrap/redirect-stdout test-fn-println)
@@ -156,7 +102,7 @@
 
 (deftest redirect-stdout-mixed
   (testing "captures mixed output types"
-    (let [f (wrap/redirect-stdout test-fn-mixed :mode :depth-aware)
+    (let [f (wrap/redirect-stdout test-fn-mixed)
           resp (f {:logs []})
           [log1 log2 log3 log4 & remainder] (:logs resp)
           adjusted-logs (vec (concat [(assoc log1 :value "Starting with println" :level :info :indent 0)
@@ -486,9 +432,9 @@
       final)))
 
 (deftest redirect-stdout-lifted-nested-functions
-  (testing "captures output from nested function calls"
+  (testing "output from nested function calls is captured in order, all at the caller's indent"
     (let [lifted (bucket/bucketize plain-fn-nested)
-          f (wrap/redirect-stdout lifted :mode :depth-aware)
+          f (wrap/redirect-stdout lifted)
           input-bucket (bucket/grab 5 :logs [])
           result-bucket (f input-bucket)]
       ;; Verify the complete bucket structure
@@ -500,15 +446,15 @@
                       :time (:time (nth (:logs result-bucket) 0))
                       :level :info
                       :value "Level 1: Begin nested processing"}
-                     {:indent 4
+                     {:indent 0
                       :time (:time (nth (:logs result-bucket) 1))
                       :level :info
                       :value "Level 2: Starting with 5"}
-                     {:indent 8
+                     {:indent 0
                       :time (:time (nth (:logs result-bucket) 2))
                       :level :info
                       :value "Level 3: Processing 5"}
-                     {:indent 4
+                     {:indent 0
                       :time (:time (nth (:logs result-bucket) 3))
                       :level :info
                       :value "Level 2: Got result 15"}
@@ -521,22 +467,5 @@
                       :level :info
                       :value "Level 1: Final result is 50"}]}
              result-bucket))
-      "Complete bucket with result 50 and six log entries with automatic depth-based indentation")))
+      "Complete bucket with result 50 and six log entries")))
 
-(deftest redirect-stdout-custom-spacing
-  (testing "spacing option controls indentation step"
-    (let [lifted (bucket/bucketize plain-fn-nested)
-          f (wrap/redirect-stdout lifted :spacing 3 :mode :depth-aware)
-          resp (f (bucket/grab 5 :logs []))
-          [log1 log2 log3 log4 log5 log6] (:logs resp)
-          expected {:id (:id resp)
-                    :meta (:meta resp)
-                    :value (:value resp)
-                    :errors []
-                    :logs [(assoc log1 :indent 0)
-                           (assoc log2 :indent 6)
-                           (assoc log3 :indent 12)
-                           (assoc log4 :indent 6)
-                           (assoc log5 :indent 0)
-                           (assoc log6 :indent 0)]}]
-      (is (= expected (bucket-view resp))))))

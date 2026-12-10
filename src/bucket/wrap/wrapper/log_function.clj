@@ -12,10 +12,24 @@
 (defn log-function
   "Wrap a function to add entry/exit logging using indentation.
 
-   Emits \"-->\"/\"<--\" trace lines around the wrapped invocation, nested by
-   `spacing`. While the wrapped function runs, `bucket.log.entry/*indent*` is
-   bound to the trace indent, so wrapped calls made from inside it (which start
-   from fresh buckets) nest beneath it.
+   Emits \"-->\"/\"<--\" lines around the wrapped invocation at the caller's
+   indent; everything logged in between (args, printed output, the return
+   value, nested calls) is indented by `spacing`:
+
+   --> f
+       args: [1]
+       --> g
+           ...
+       <-- g (f)
+       returning: 2
+   <-- f
+
+   The <-- line names the wrapped or traced function control returns to, if
+   any: <-- g (f).
+
+   While the wrapped function runs, `bucket.log.entry/*indent*` is bound to
+   the body indent, so wrapped calls made from inside it (which start from
+   fresh buckets) nest beneath it.
 
    Args:
    - f: function (call-bucket -> Bucket)
@@ -27,20 +41,22 @@
   (let [fname (fn-name f)
         wrapped (fn [bucket]
                   (let [logs (:logs bucket [])
-                        base-indent (entry/next-indent logs)
-                        indent (+ base-indent spacing)
+                        call-indent (entry/next-indent logs)
+                        body-indent (+ call-indent spacing)
                         entry-logs (log/log logs
                                             (str "--> " fname)
                                             :level :info
-                                            :indent indent
-                                            :indent-next indent)
-                        response (binding [entry/*indent* indent]
+                                            :indent call-indent
+                                            :indent-next body-indent)
+                        caller entry/*caller*
+                        response (binding [entry/*indent* body-indent
+                                           entry/*caller* fname]
                                    (f (assoc bucket :logs entry-logs)))
                         response-logs (or (:logs response) entry-logs)
                         final-logs (log/log response-logs
-                                            (str "<-- " fname)
+                                            (entry/exit-message fname caller false)
                                             :level :info
-                                            :indent indent
-                                            :indent-next base-indent)]
+                                            :indent call-indent
+                                            :indent-next call-indent)]
                     (assoc response :logs final-logs)))]
     (with-meta wrapped (meta f))))

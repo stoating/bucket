@@ -2,7 +2,8 @@
   "Creating log entries and appending them to a log sink (a log vector or a
    bucket, see bucket.log.protocol). bucket.log is the public front door."
   (:require [bucket.log.protocol :as protocol]
-            [bucket.log.secret :as secret])
+            [bucket.log.secret :as secret]
+            [clojure.string :as str])
   (:import [java.time Instant]))
 
 (def ^:dynamic *indent*
@@ -10,6 +11,25 @@
    wrapped action runs, so nested wrapped calls and logs written from inside an
    action start at the caller's depth instead of at 0."
   0)
+
+(def ^:dynamic *caller*
+  "Name of the wrapped or traced function currently running; nil outside
+   one. `log-function` and traced calls bind it while their function runs,
+   so a <-- line can name the function control returns to."
+  nil)
+
+(defn exit-message
+  "The <-- line for leaving function `fname`: `caller` (the function returned
+   to, or nil at the top) in parentheses, and whether it `threw?`.
+
+   <-- f            <-- f (caller)
+   <-- f (threw)    <-- f (caller, threw)"
+  [fname caller threw?]
+  (let [notes (cond-> []
+                caller (conj caller)
+                threw? (conj "threw"))]
+    (cond-> (str "<-- " fname)
+      (seq notes) (str " (" (str/join ", " notes) ")"))))
 
 (defn next-indent
   "Indent for the next entry appended to `logs`: the last entry's :indent-next

@@ -34,24 +34,6 @@
       (println "Level 1: Final value is" final)
       final)))
 
-(defn log-thread [value message]
-  (println message value)
-  value)
-
-(defn add-three [x]
-  (wrap-helper-level-2 x))
-
-(defn add-four [x]
-  (wrap-helper-level-2 x))
-
-(defn plain-threaded-nested [x]
-  (-> x
-      (log-thread "Thread Level 1: start")
-      (add-three)
-      (add-four)
-      (log-thread "Thread Level 1: after helper")
-      (* 3)))
-
 ;;; Calling forms
 
 (deftest wrap-calls-with-multiple-buckets
@@ -59,10 +41,10 @@
     (let [resp (wrap/wrap add (bucket/grab 1) (bucket/grab 2))]
       (is (= 3 (:value resp)))
       (is (= [] (:errors resp)))
-      (is (= [[4 "--> bucket.wrap.wrap-test/add"]
+      (is (= [[0 "--> bucket.wrap.wrap-test/add"]
               [4 "args: [1 2]"]
               [4 "returning: 3"]
-              [4 "<-- bucket.wrap.wrap-test/add"]]
+              [0 "<-- bucket.wrap.wrap-test/add"]]
              (values+indents resp)))
       (is (= 0 (:indent-next (last (:logs resp))))))))
 
@@ -146,10 +128,10 @@
     (let [l0 {:indent 2 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
           resp (wrap/wrap add (bucket/grab 1 :logs [l0]) (bucket/grab 2))]
       (is (= l0 (first (:logs resp))))
-      (is (= [[6 "--> bucket.wrap.wrap-test/add"]
+      (is (= [[2 "--> bucket.wrap.wrap-test/add"]
               [6 "args: [1 2]"]
               [6 "returning: 3"]
-              [6 "<-- bucket.wrap.wrap-test/add"]]
+              [2 "<-- bucket.wrap.wrap-test/add"]]
              (rest (values+indents resp))))
       (is (= 2 (:indent-next (last (:logs resp))))))))
 
@@ -161,7 +143,7 @@
       (is (= 14 (:value resp)))
       (is (= ["args: [1 1]" "args: [2 10]" "args: [2 12]"]
              (filter (fn [x] (str/starts-with? x "args")) (map :value (:logs resp)))))
-      (is (every? #{4} (map :indent (:logs resp)))
+      (is (= [0 4 4 0 0 4 4 0 0 4 4 0] (map :indent (:logs resp)))
           "sequential calls stay at the same level"))))
 
 (deftest wrap-merges-returned-bucket
@@ -261,20 +243,20 @@
     (let [resp (-> (wrap/wrap outer (bucket/grab 5))
                    (update :logs log/log "after"))]
       (is (= {:outer {:middle 33}} (:value resp)))
-      (is (= [[4 "--> bucket.wrap.wrap-test/outer"]
+      (is (= [[0 "--> bucket.wrap.wrap-test/outer"]
               [4 "args: [5]"]
-              [8 "--> bucket.wrap.wrap-test/middle"]
+              [4 "--> bucket.wrap.wrap-test/middle"]
               [8 "args: [10]"]
-              [12 "--> bucket.wrap.wrap-test/inner"]
+              [8 "--> bucket.wrap.wrap-test/inner"]
               [12 "args: [11]"]
               [12 "inner printing 11"]
               [12 "inner log"]
               [12 "returning: 33"]
-              [12 "<-- bucket.wrap.wrap-test/inner"]
+              [8 "<-- bucket.wrap.wrap-test/inner (bucket.wrap.wrap-test/middle)"]
               [8 "returning: {:middle 33}"]
-              [8 "<-- bucket.wrap.wrap-test/middle"]
+              [4 "<-- bucket.wrap.wrap-test/middle (bucket.wrap.wrap-test/outer)"]
               [4 "returning: {:outer {:middle 33}}"]
-              [4 "<-- bucket.wrap.wrap-test/outer"]
+              [0 "<-- bucket.wrap.wrap-test/outer"]
               [0 "after"]]
              (values+indents resp))))))
 
@@ -292,7 +274,7 @@
   (testing "printed output is captured into logs at the trace indent"
     (let [resp (wrap/wrap plain-nested (bucket/grab 5))]
       (is (= 50 (:value resp)))
-      (is (= [[4 "--> bucket.wrap.wrap-test/plain-nested"]
+      (is (= [[0 "--> bucket.wrap.wrap-test/plain-nested"]
               [4 "args: [5]"]
               [4 "Level 1: Begin nested processing"]
               [4 "Level 2: Starting with 5"]
@@ -301,38 +283,8 @@
               [4 "Level 1: Intermediate value is 25"]
               [4 "Level 1: Final value is 50"]
               [4 "returning: 50"]
-              [4 "<-- bucket.wrap.wrap-test/plain-nested"]]
+              [0 "<-- bucket.wrap.wrap-test/plain-nested"]]
              (values+indents resp))))))
-
-(deftest wrap-nested-depth-aware-indent
-  (testing "depth-aware mode indents output by stack depth"
-    (let [resp (wrap/wrap {:redirect-mode :depth-aware} plain-nested (bucket/grab 5))]
-      (is (= 50 (:value resp)))
-      (is (= [4 4 4 8 12 8 4 4 4 4] (map :indent (:logs resp)))))))
-
-(deftest wrap-nested-stack-exclude-flattened
-  (testing "stack exclusions flatten nested stdout indentation"
-    (let [resp (wrap/wrap {:stack-exclude {:exclude ["bucket.wrap.wrap_test$"] :mode :append}
-                           :redirect-mode :depth-aware}
-                          plain-nested
-                          (bucket/grab 5))]
-      (is (every? #{4} (map :indent (:logs resp)))))))
-
-(deftest wrap-threaded-indent
-  (testing "threaded helpers emit depth-aware indentation"
-    (let [resp (wrap/wrap {:redirect-mode :depth-aware} plain-threaded-nested (bucket/grab 5))
-          values (map :value (:logs resp))]
-      (is (= 255 (:value resp)))
-      (is (= ["Thread Level 1: start 5"
-              "Level 2: Starting with 5"
-              "Level 3: Processing 5"
-              "Level 2: Got value 15"
-              "Level 2: Starting with 25"
-              "Level 3: Processing 25"
-              "Level 2: Got value 75"
-              "Thread Level 1: after helper 85"]
-             (subvec (vec values) 2 10)))
-      (is (= [4 4 4 8 12 8 8 12 8 4 4 4] (map :indent (:logs resp)))))))
 
 (deftest wrap-log-return
   (testing ":log-return? false turns it off"

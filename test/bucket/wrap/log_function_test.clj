@@ -26,8 +26,9 @@
       (is (= l0 lpre))
       (is (= "--> demo" (:value lenter)))
       (is (= "<-- demo" (:value lexit)))
-      (is (= 4 (:indent lenter)))
-      (is (= 4 (:indent lexit)))
+      (is (= 0 (:indent lenter)) "the arrows are at the caller's indent")
+      (is (= 4 (:indent-next lenter)) "the body is one step in")
+      (is (= 0 (:indent lexit)))
       (is (= 0 (:indent-next lexit))
           "log-function wraps function with entry/exit logging"))))
 
@@ -38,8 +39,9 @@
           resp (f {:logs [l0]})
           [_ lenter lexit] (:logs resp)]
       (is (= :done (:value resp)))
-      (is (= 10 (:indent lenter)))
-      (is (= 10 (:indent lexit)))
+      (is (= 6 (:indent lenter)))
+      (is (= 10 (:indent-next lenter)))
+      (is (= 6 (:indent lexit)))
       (is (= 6 (:indent-next lexit))
           "log-function uses existing log indent as base"))))
 
@@ -49,8 +51,8 @@
           resp (f {})
           [lenter lexit] (:logs resp)]
       (is (= :ok (:value resp)))
-      (is (= 4 (:indent lenter)))
-      (is (= 4 (:indent lexit)))
+      (is (= 0 (:indent lenter)))
+      (is (= 0 (:indent lexit)))
       (is (= 0 (:indent-next lexit))
           "log-function starts at indent 0 when no existing logs"))))
 
@@ -60,8 +62,9 @@
           resp (f {})
           [lenter lexit] (:logs resp)]
       (is (= :ok (:value resp)))
-      (is (= 2 (:indent lenter)))
+      (is (= 0 (:indent lenter)))
+      (is (= 2 (:indent-next lenter)) "the body is indented by the custom spacing")
       (is (= "<-- demo" (:value lexit)))
-      (is (= 2 (:indent lexit)))
+      (is (= 0 (:indent lexit)))
       (is (= 0 (:indent-next lexit))
           "custom spacing still resets exit indentation to base indent"))))

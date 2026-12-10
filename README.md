@@ -459,8 +459,8 @@ errors.
 (wrap add (bucket/grab 1) 2)       ; buckets and values mix
 ;; => Bucket with :value 3 and logs:
 ;;    --> user/add
-;;    args: [1 2]
-;;    returning: 3
+;;        args: [1 2]
+;;        returning: 3
 ;;    <-- user/add
 
 ;; With only a function, wrap returns a reusable one
@@ -482,7 +482,9 @@ Behaviour:
 - **Exceptions are caught**: the result keeps the first bucket's `:id`, `:name` and `:meta`, with the exception in `:errors`.
 - **Identity**: the result keeps the first argument's `:id`/`:name`; every argument's `:meta` is merged.
 - **Return either**: the function can return a plain value, or a bucket whose value, error, meta and logs are merged in (like `pass`).
-- **Nesting**: wrapped calls made inside a wrapped function are indented beneath it.
+- **Nesting**: wrapped calls made inside a wrapped function are indented beneath it;
+  the `-->`/`<--` lines sit at the caller's level and the `<--` line names the
+  function control returns to: `<-- user/inner (user/outer)`.
 
 ```clojure
 (defn inner [x] (* 3 x))
@@ -492,10 +494,12 @@ Behaviour:
 
 (wrap outer (bucket/grab 5))
 ;; --> user/outer
-;; args: [5]
+;;     args: [5]
 ;;     --> user/inner
-;;     args: [10]
-;;     <-- user/inner
+;;         args: [10]
+;;         returning: 30
+;;     <-- user/inner (user/outer)
+;;     returning: {:outer 30}
 ;; <-- user/outer
 ```
 
@@ -540,12 +544,12 @@ passed to `traced`:
 (bucket/traced (fn [] (report [1 2 3])))
 ;; => Bucket with :value "total=6" and logs:
 ;;    --> my.app/report
-;;    args: [[1 2 3]]
-;;        --> my.app/total
 ;;        args: [[1 2 3]]
-;;        returning: 6
-;;        <-- my.app/total
-;;    returning: "total=6"
+;;        --> my.app/total
+;;            args: [[1 2 3]]
+;;            returning: 6
+;;        <-- my.app/total (my.app/report)
+;;        returning: "total=6"
 ;;    <-- my.app/report
 
 (bucket/unstrument!)                    ; everything, or name vars/namespaces
@@ -716,8 +720,6 @@ Options (all default to on, except as noted):
 | `:log-function?` | `true` | `-->` / `<--` trace lines |
 | `:spacing` | `4` | indent per nesting level |
 | `:redirect-stdout?` | `true` | capture printed output into logs |
-| `:redirect-mode` | `:basic` | or `:depth-aware` to indent output by stack depth |
-| `:stack-exclude` | `{}` | namespace prefixes ignored by `:depth-aware` |
 
 ## Repository Structure
 

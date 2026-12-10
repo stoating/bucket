@@ -31,3 +31,7 @@ gen/*
 
 # vscode
 .vscode
+
+# scratch files for trying things out
+/tmp/
+/temp/

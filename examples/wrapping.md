@@ -23,12 +23,12 @@ Every output below is real. Ids are shortened to their last 6 characters, and lo
 value:  6
 errors: none
 meta:   {}
-name:   (none)   id: …pqz52z
+name:   (none)   id: …v70dzy
 logs:
-  [info]        --> clojure.core/+
+  [info]    --> clojure.core/+
   [info]        args: [1 2 3]
   [info]        returning: 6
-  [info]        <-- clojure.core/+
+  [info]    <-- clojure.core/+
 ```
 
 ### 2. plain values as arguments
@@ -57,55 +57,55 @@ logs:
 value:  5/2
 errors: none
 meta:   {}
-name:   (none)   id: …0zm2rv
+name:   (none)   id: …5998xg
 logs:
-  [info]        --> clojure.core//
+  [info]    --> clojure.core//
   [info]        args: [10 4]
   [info]        returning: 5/2
-  [info]        <-- clojure.core//
+  [info]    <-- clojure.core//
 
 ;; reusable
 value:  nil
 errors: ArithmeticException: Divide by zero
 meta:   {}
-name:   (none)   id: …fh5tkd
+name:   (none)   id: …szbphb
 logs:
-  [info]        --> clojure.core//
+  [info]    --> clojure.core//
   [info]        args: [1 0]
-  [info]        <-- clojure.core//
+  [info]    <-- clojure.core//
 
 ;; mixed
 value:  "id-7"
 errors: none
 meta:   {}
-name:   (none)   id: …z2zdjj
+name:   (none)   id: …56aajy
 logs:
-  [info]        --> clojure.core/str
+  [info]    --> clojure.core/str
   [info]        args: ["id-" 7]
   [info]        returning: "id-7"
-  [info]        <-- clojure.core/str
+  [info]    <-- clojure.core/str
 
 ;; map-argument
 value:  2
 errors: none
 meta:   {}
-name:   (none)   id: …5kj5rk
+name:   (none)   id: …y9f1p7
 logs:
-  [info]        --> clojure.core/count
+  [info]    --> clojure.core/count
   [info]        args: [{:a 1, :b 2}]
   [info]        returning: 2
-  [info]        <-- clojure.core/count
+  [info]    <-- clojure.core/count
 
 ;; always
 value:  ["order-7" 7]
 errors: none
 meta:   {}
-name:   (none)   id: …anhqhq
+name:   (none)   id: …81zxvw
 logs:
-  [info]        --> clojure.core/juxt/fn
-  [info]        args: [{:id "01m9fm2mx37z6vqz1fnzd8r5eq", :meta {}, :value 7, :logs [], :errors [], :name "order-7"}]
+  [info]    --> clojure.core/juxt/fn
+  [info]        args: [{:id "01m9fpyfej37r4rvgy0wb6ee57", :meta {}, :value 7, :logs [], :errors [], :name "order-7"}]
   [info]        returning: ["order-7" 7]
-  [info]        <-- clojure.core/juxt/fn
+  [info]    <-- clojure.core/juxt/fn
 ```
 
 ### 3. plain values with :grab-args :never
@@ -137,7 +137,7 @@ logs:
 value:  "HELLO"
 errors: none
 meta:   {}
-name:   (none)   id: …bzkqpf
+name:   (none)   id: …50d6zn
 logs:
   (no logs)
 
@@ -145,12 +145,12 @@ logs:
 value:  "HELLO"
 errors: none
 meta:   {}
-name:   (none)   id: …m68n6z
+name:   (none)   id: …8m6pmy
 logs:
-  [info]        --> clojure.string/upper-case
+  [info]    --> clojure.string/upper-case
   [info]        args: ["hello"]
   [info]        returning: "HELLO"
-  [info]        <-- clojure.string/upper-case
+  [info]    <-- clojure.string/upper-case
 ```
 
 ### 5. things that act like functions
@@ -226,18 +226,18 @@ logs:
 value:  3
 errors: none
 meta:   {}
-name:   (none)   id: …gvxfpj
+name:   (none)   id: …rqrfjd
 logs:
-  [info]        --> absolute value
+  [info]    --> absolute value
   [info]        args: [-3]
   [info]        returning: 3
-  [info]        <-- absolute value
+  [info]    <-- absolute value
 
 ;; skipped
 value:  nil
 errors: no input
 meta:   {}
-name:   (none)   id: …bcf266
+name:   (none)   id: …ewy1rc
 logs:
   [warning] skipped wrap absolute value: the bucket has 1 error
 ```
@@ -256,12 +256,12 @@ logs:
 value:  42
 errors: none
 meta:   {}
-name:   (none)   id: …pt1vst
+name:   (none)   id: …2s7ep3
 logs:
-  [info]        --> clojure.core/constantly/fn
+  [info]    --> clojure.core/constantly/fn
   [info]        args: []
   [info]        returning: 42
-  [info]        <-- clojure.core/constantly/fn
+  [info]    <-- clojure.core/constantly/fn
 ```
 
 ### 9. keep wrapped versions of functions around
@@ -280,33 +280,33 @@ logs:
 value:  5/2
 errors: none
 meta:   {}
-name:   (none)   id: …hn6zwa
+name:   (none)   id: …tawt3b
 logs:
-  [info]        --> clojure.core//
+  [info]    --> clojure.core//
   [info]        args: [10 4]
   [info]        returning: 5/2
-  [info]        <-- clojure.core//
+  [info]    <-- clojure.core//
 
 ;; failure
 value:  nil
 errors: ArithmeticException: Divide by zero
 meta:   {}
-name:   (none)   id: …qthbrd
+name:   (none)   id: …ds445p
 logs:
-  [info]        --> clojure.core//
+  [info]    --> clojure.core//
   [info]        args: [1 0]
-  [info]        <-- clojure.core//
+  [info]    <-- clojure.core//
 
 ;; nil-result
 value:  nil
 errors: none
 meta:   {}
-name:   (none)   id: …km5xg0
+name:   (none)   id: …cg1kb3
 logs:
-  [info]        --> clojure.core/parse-long
+  [info]    --> clojure.core/parse-long
   [info]        args: ["abc"]
   [info]        returning: nil
-  [info]        <-- clojure.core/parse-long
+  [info]    <-- clojure.core/parse-long
 ```
 
 ### 10. keyword-argument functions
@@ -328,23 +328,23 @@ logs:
 value:  "6 cm2"
 errors: none
 meta:   {}
-name:   (none)   id: …snz2nj
+name:   (none)   id: …qkg3ty
 logs:
-  [info]        --> wrapping/area
+  [info]    --> wrapping/area
   [info]        args: [2 3 :unit "cm2"]
   [info]        returning: "6 cm2"
-  [info]        <-- wrapping/area
+  [info]    <-- wrapping/area
 
 ;; trailing-map
 value:  "6 ft2"
 errors: none
 meta:   {}
-name:   (none)   id: …z4sd14
+name:   (none)   id: …6a5hk8
 logs:
-  [info]        --> wrapping/area
+  [info]    --> wrapping/area
   [info]        args: [2 3 {:unit "ft2"}]
   [info]        returning: "6 ft2"
-  [info]        <-- wrapping/area
+  [info]    <-- wrapping/area
 ```
 
 ### 11. a function that returns a bucket
@@ -363,13 +363,13 @@ logs:
 value:  42
 errors: none
 meta:   {:doubled true}
-name:   (none)   id: …x1w7f7
+name:   (none)   id: …09rvcw
 logs:
-  [info]        --> wrapping/fn
+  [info]    --> wrapping/fn
   [info]        args: [21]
   [info]        inner note
   [info]        returning: 42
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
 ```
 
 ## 2. Errors become values
@@ -388,11 +388,11 @@ logs:
 value:  nil
 errors: NumberFormatException: For input string: "12x"
 meta:   {}
-name:   (none)   id: …cc5j9r
+name:   (none)   id: …w3nnbk
 logs:
-  [info]        --> Integer/parseInt
+  [info]    --> Integer/parseInt
   [info]        args: ["12x"]
-  [info]        <-- Integer/parseInt
+  [info]    <-- Integer/parseInt
 ```
 
 ### 13. ex-info data is kept
@@ -427,11 +427,11 @@ logs:
 value:  nil
 errors: AssertionError: Assert failed: (pos? qty)
 meta:   {}
-name:   (none)   id: …d1f30b
+name:   (none)   id: …0j7984
 logs:
-  [info]        --> wrapping/fn
+  [info]    --> wrapping/fn
   [info]        args: [-1]
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
 ```
 
 ### 15. runaway recursion
@@ -448,11 +448,11 @@ logs:
 value:  nil
 errors: StackOverflowError: (no details)
 meta:   {}
-name:   (none)   id: …5aafsx
+name:   (none)   id: …mqhexp
 logs:
-  [info]        --> wrapping/r
+  [info]    --> wrapping/r
   [info]        args: [1]
-  [info]        <-- wrapping/r
+  [info]    <-- wrapping/r
 ```
 
 ### 16. an OutOfMemoryError
@@ -505,11 +505,11 @@ logs:
 value:  nil
 errors: ArithmeticException: Divide by zero
 meta:   {}
-name:   (none)   id: …smbegk
+name:   (none)   id: …5swrvc
 logs:
-  [info]        --> wrapping/fn
+  [info]    --> wrapping/fn
   [info]        args: [[1 0 2]]
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
 ```
 
 ### 19. a lazy result that someone already started consuming
@@ -550,12 +550,12 @@ logs:
 value:  nil
 errors: none
 meta:   {}
-name:   (none)   id: …3y7pwk
+name:   (none)   id: …hbnxp5
 logs:
-  [info]        --> clojure.core/parse-long
+  [info]    --> clojure.core/parse-long
   [info]        args: ["abc"]
   [info]        returning: nil
-  [info]        <-- clojure.core/parse-long
+  [info]    <-- clojure.core/parse-long
 ```
 
 ### 21. a pipeline of ordinary functions with a failure in the middle
@@ -572,19 +572,19 @@ logs:
 value:  nil
 errors: NullPointerException: Cannot invoke "Object.getClass()" because "x" is null
 meta:   {}
-name:   (none)   id: …fr5t6t
+name:   (none)   id: …zydp0s
 logs:
-  [info]        --> clojure.string/trim
+  [info]    --> clojure.string/trim
   [info]        args: [" 12x "]
   [info]        returning: "12x"
-  [info]        <-- clojure.string/trim
-  [info]        --> clojure.core/parse-long
+  [info]    <-- clojure.string/trim
+  [info]    --> clojure.core/parse-long
   [info]        args: ["12x"]
   [info]        returning: nil
-  [info]        <-- clojure.core/parse-long
-  [info]        --> wrapping/fn
+  [info]    <-- clojure.core/parse-long
+  [info]    --> wrapping/fn
   [info]        args: [nil]
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
   [warning] skipped wrap clojure.core/str: the bucket has 1 error
 ```
 
@@ -602,15 +602,15 @@ logs:
 value:  nil
 errors: NumberFormatException: For input string: "12x"
 meta:   {}
-name:   (none)   id: …ekpxqy
+name:   (none)   id: …mcsnsn
 logs:
-  [info]        --> clojure.string/trim
+  [info]    --> clojure.string/trim
   [info]        args: [" 12x "]
   [info]        returning: "12x"
-  [info]        <-- clojure.string/trim
-  [info]        --> Long/parseLong
+  [info]    <-- clojure.string/trim
+  [info]    --> Long/parseLong
   [info]        args: ["12x"]
-  [info]        <-- Long/parseLong
+  [info]    <-- Long/parseLong
   [warning] skipped wrap wrapping/fn: the bucket has 1 error
 ```
 
@@ -631,19 +631,19 @@ logs:
 value:  {:id 7, :name "Ann"}
 errors: none
 meta:   {}
-name:   (none)   id: …p7hgcf
+name:   (none)   id: …teb85f
 logs:
-  [info]        --> wrapping/flaky-fetch
+  [info]    --> wrapping/flaky-fetch
   [info]        args: [7]
-  [info]        <-- wrapping/flaky-fetch
-  [info]        --> wrapping/flaky-fetch
+  [info]    <-- wrapping/flaky-fetch
+  [info]    --> wrapping/flaky-fetch
   [info]        args: [7]
-  [info]        <-- wrapping/flaky-fetch
+  [info]    <-- wrapping/flaky-fetch
   [info]    recovered from 1 error: ExceptionInfo: timeout talking to api
-  [info]        --> wrapping/flaky-fetch
+  [info]    --> wrapping/flaky-fetch
   [info]        args: [7]
   [info]        returning: {:id 7, :name "Ann"}
-  [info]        <-- wrapping/flaky-fetch
+  [info]    <-- wrapping/flaky-fetch
 ```
 
 ### 24. a fallback value
@@ -660,16 +660,16 @@ logs:
 value:  1
 errors: none
 meta:   {}
-name:   (none)   id: …t2jymv
+name:   (none)   id: …jk2dw4
 logs:
-  [info]        --> Long/parseLong
+  [info]    --> Long/parseLong
   [info]        args: ["n/a"]
-  [info]        <-- Long/parseLong
+  [info]    <-- Long/parseLong
   [info]    recovered from 1 error: NumberFormatException: For input string: "n/a"
-  [info]        --> clojure.core/inc
+  [info]    --> clojure.core/inc
   [info]        args: [0]
   [info]        returning: 1
-  [info]        <-- clojure.core/inc
+  [info]    <-- clojure.core/inc
 ```
 
 ## 3. Seeing what functions do
@@ -688,14 +688,14 @@ logs:
 value:  42
 errors: none
 meta:   {}
-name:   (none)   id: …676nhq
+name:   (none)   id: …psfmsj
 logs:
-  [info]        --> wrapping/chatty-total
+  [info]    --> wrapping/chatty-total
   [info]        args: [[10 20 12]]
   [info]        summing 3 prices
   [info]        total is 42
   [info]        returning: 42
-  [info]        <-- wrapping/chatty-total
+  [info]    <-- wrapping/chatty-total
 ```
 
 ### 26. a function that writes to stderr
@@ -834,12 +834,12 @@ logs:
 value:  6
 errors: none
 meta:   {}
-name:   (none)   id: …52je81
+name:   (none)   id: …baqp1k
 logs:
-  [info]        --> wrapping/fact
+  [info]    --> wrapping/fact
   [info]        args: [3]
   [info]        returning: 6
-  [info]        <-- wrapping/fact
+  [info]    <-- wrapping/fact
 ```
 
 ### 31. recursion through a wrapped function, returning buckets
@@ -860,20 +860,20 @@ logs:
 value:  6
 errors: none
 meta:   {}
-name:   (none)   id: …z8966y
+name:   (none)   id: …8xssdg
 logs:
-  [info]        --> wrapping/fact
+  [info]    --> wrapping/fact
   [info]        args: [3]
-  [info]            --> wrapping/fact
+  [info]        --> wrapping/fact
   [info]            args: [2]
-  [info]                --> wrapping/fact
+  [info]            --> wrapping/fact
   [info]                args: [1]
   [info]                returning: 1
-  [info]                <-- wrapping/fact
+  [info]            <-- wrapping/fact (wrapping/fact)
   [info]            returning: 2
-  [info]            <-- wrapping/fact
+  [info]        <-- wrapping/fact (wrapping/fact)
   [info]        returning: 6
-  [info]        <-- wrapping/fact
+  [info]    <-- wrapping/fact
 ```
 
 ## 4. Composing with collections and other functions
@@ -890,21 +890,21 @@ logs:
 
 ```
 value:  [1 nil 3]
-errors: NumberFormatException: For input string: "2x"   [from …y9ekfm]
+errors: NumberFormatException: For input string: "2x"   [from …v72ty6]
 meta:   {}
-name:   (none)   id: …13z843
+name:   (none)   id: …hkgrzy
 logs:
-  [info]        --> Long/parseLong   [from …pp2p98]
-  [info]        args: ["1"]   [from …pp2p98]
-  [info]        returning: 1   [from …pp2p98]
-  [info]        <-- Long/parseLong   [from …pp2p98]
-  [info]        --> Long/parseLong   [from …y9ekfm]
-  [info]        args: ["2x"]   [from …y9ekfm]
-  [info]        <-- Long/parseLong   [from …y9ekfm]
-  [info]        --> Long/parseLong   [from …6110tm]
-  [info]        args: ["3"]   [from …6110tm]
-  [info]        returning: 3   [from …6110tm]
-  [info]        <-- Long/parseLong   [from …6110tm]
+  [info]    --> Long/parseLong   [from …cq0edj]
+  [info]        args: ["1"]   [from …cq0edj]
+  [info]        returning: 1   [from …cq0edj]
+  [info]    <-- Long/parseLong   [from …cq0edj]
+  [info]    --> Long/parseLong   [from …v72ty6]
+  [info]        args: ["2x"]   [from …v72ty6]
+  [info]    <-- Long/parseLong   [from …v72ty6]
+  [info]    --> Long/parseLong   [from …23wm56]
+  [info]        args: ["3"]   [from …23wm56]
+  [info]        returning: 3   [from …23wm56]
+  [info]    <-- Long/parseLong   [from …23wm56]
 ```
 
 ### 33. map a wrapped function over buckets
@@ -935,12 +935,12 @@ logs:
 value:  3
 errors: none
 meta:   {}
-name:   (none)   id: …kq38d6
+name:   (none)   id: …vfzg8m
 logs:
-  [info]        --> clojure.core/inc
+  [info]    --> clojure.core/inc
   [info]        args: [2]
   [info]        returning: 3
-  [info]        <-- clojure.core/inc
+  [info]    <-- clojure.core/inc
 ```
 
 ### 35. three ways to put an ordinary function in a chain
@@ -965,7 +965,7 @@ logs:
 value:  6
 errors: none
 meta:   {}
-name:   (none)   id: …4q7er2
+name:   (none)   id: …qg2cms
 logs:
   (no logs)
 
@@ -973,23 +973,23 @@ logs:
 value:  6
 errors: none
 meta:   {}
-name:   (none)   id: …4q7er2
+name:   (none)   id: …qg2cms
 logs:
-  [info]        --> clojure.core/inc
+  [info]    --> clojure.core/inc
   [info]        args: [5]
   [info]        returning: 6
-  [info]        <-- clojure.core/inc
+  [info]    <-- clojure.core/inc
 
 ;; pass-wrapped
 value:  6
 errors: none
 meta:   {}
-name:   (none)   id: …4q7er2
+name:   (none)   id: …qg2cms
 logs:
-  [info]        --> clojure.core/inc
+  [info]    --> clojure.core/inc
   [info]        args: [5]
   [info]        returning: 6
-  [info]        <-- clojure.core/inc
+  [info]    <-- clojure.core/inc
 ```
 
 ### 36. comp, partial and anonymous functions
@@ -1048,12 +1048,12 @@ logs:
 value:  true
 errors: none
 meta:   {}
-name:   (none)   id: …745gds
+name:   (none)   id: …b6xnba
 logs:
-  [info]        --> wrapping/check-password
+  [info]    --> wrapping/check-password
   [info]        args: ["ann" <redacted>]
   [info]        returning: true
-  [info]        <-- wrapping/check-password
+  [info]    <-- wrapping/check-password
 ```
 
 ### 39. a revealed password that the function prints, passes on and throws with
@@ -1081,27 +1081,27 @@ logs:
 value:  true
 errors: none
 meta:   {}
-name:   (none)   id: …qc3p8f
+name:   (none)   id: …8dwv8r
 logs:
-  [info]        --> wrapping/fn
+  [info]    --> wrapping/fn
   [info]        args: ["ann" <redacted>]
   [info]        checking ann with <redacted>
-  [info]            --> wrapping/check-password
+  [info]        --> wrapping/check-password
   [info]            args: ["ann" <redacted>]
   [info]            returning: true
-  [info]            <-- wrapping/check-password
+  [info]        <-- wrapping/check-password (wrapping/fn)
   [info]        returning: true
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
 
 ;; thrown
 value:  nil
 errors: ExceptionInfo: login failed for bob using <redacted>
 meta:   {}
-name:   (none)   id: …tzqtv3
+name:   (none)   id: …txedxz
 logs:
-  [info]        --> wrapping/fn
+  [info]    --> wrapping/fn
   [info]        args: ["bob" <redacted>]
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
 ```
 
 ### 40. a flagged key in a config map
@@ -1121,12 +1121,12 @@ logs:
 value:  {:host "db1", :conn-str "postgres://app:pw@db1/app", :connected true}
 errors: none
 meta:   {}
-name:   (none)   id: …z1w8n2
+name:   (none)   id: …zqqvy1
 logs:
-  [info]        --> wrapping/fn
+  [info]    --> wrapping/fn
   [info]        args: [{:host "db1", :conn-str <redacted>}]
   [info]        returning: {:host "db1", :conn-str <redacted>, :connected true}
-  [info]        <-- wrapping/fn
+  [info]    <-- wrapping/fn
 ```
 
 ## 6. Tracing existing code
@@ -1142,7 +1142,7 @@ logs:
 **Result:**
 
 ```
-"total={:id \"01m9fm2n2km1s13t7dqqf3sp2a\", :meta {}, :value 6, :logs [{:indent 4, :time 1796894446675, :level :info, :value \"--> wrapping/total\", :indent-next 4} {:indent 4, :time 1796894446675, :level :info, :value \"args: [[1 2 3]]\", :indent-next 4} {:indent 4, :time 1796894446675, :level :info, :value \"returning: 6\", :indent-next 4} {:indent 4, :time 1796894446675, :level :info, :value \"<-- wrapping/total\", :indent-next 0}], :errors []}"
+"total={:id \"01m9fpyfkzkn9cjbm5kgh4wbw2\", :meta {}, :value 6, :logs [{:indent 0, :time 1796897455743, :level :info, :value \"--> wrapping/total\", :indent-next 4} {:indent 4, :time 1796897455743, :level :info, :value \"args: [[1 2 3]]\", :indent-next 4} {:indent 4, :time 1796897455743, :level :info, :value \"returning: 6\", :indent-next 4} {:indent 0, :time 1796897455743, :level :info, :value \"<-- wrapping/total\", :indent-next 0}], :errors []}"
 ```
 
 ### 42. instrument existing functions and trace a call
@@ -1166,16 +1166,16 @@ logs:
 value:  "total=6"
 errors: none
 meta:   {}
-name:   (none)   id: …g5b0kq
+name:   (none)   id: …ae3f61
 logs:
-  [info]        --> wrapping/report
+  [info]    --> wrapping/report
   [info]        args: [[1 2 3]]
-  [info]            --> wrapping/total
+  [info]        --> wrapping/total
   [info]            args: [[1 2 3]]
   [info]            returning: 6
-  [info]            <-- wrapping/total
+  [info]        <-- wrapping/total (wrapping/report)
   [info]        returning: "total=6"
-  [info]        <-- wrapping/report
+  [info]    <-- wrapping/report
 ```
 
 ### 43. an exception inside traced code
@@ -1201,23 +1201,23 @@ logs:
 value:  :fallback
 errors: none
 meta:   {}
-name:   (none)   id: …cddmkh
+name:   (none)   id: …jqtvqe
 logs:
-  [info]        --> wrapping/flaky-fetch
+  [info]    --> wrapping/flaky-fetch
   [info]        args: [7]
   [error]       threw ExceptionInfo: timeout talking to api
-  [info]        <-- wrapping/flaky-fetch (threw)
+  [info]    <-- wrapping/flaky-fetch (threw)
 
 ;; escaping
 value:  nil
 errors: ExceptionInfo: timeout talking to api
 meta:   {}
-name:   (none)   id: …50h1a5
+name:   (none)   id: …xxp59d
 logs:
-  [info]        --> wrapping/flaky-fetch
+  [info]    --> wrapping/flaky-fetch
   [info]        args: [7]
   [error]       threw ExceptionInfo: timeout talking to api
-  [info]        <-- wrapping/flaky-fetch (threw)
+  [info]    <-- wrapping/flaky-fetch (threw)
 ```
 
 ## 7. Infinite and lazy data (each in a fresh JVM, killed after 30 s)
@@ -1278,7 +1278,7 @@ logs:
 
 ```
 {:result
- "=== Bucket ===\n{:id \"01m9fm2rywrpj6jnbc0csgm2zj\",\n :meta {},\n :value (0 <unrealized>),\n :logs [],\n :errors []}"}
+ "=== Bucket ===\n{:id \"01m9fpykegve2dcz3yc7t70w86\",\n :meta {},\n :value (0 <unrealized>),\n :logs [],\n :errors []}"}
 ```
 
 ## 8. Overhead
@@ -1312,9 +1312,9 @@ logs:
 **Result:**
 
 ```
-{:plain-us 0.04,
- :bucketize-us 7.07,
- :wrap-quiet-us 5.74,
- :wrap-us 25.91}
+{:plain-us 0.03,
+ :bucketize-us 7.16,
+ :wrap-quiet-us 5.07,
+ :wrap-us 25.61}
 ```
 

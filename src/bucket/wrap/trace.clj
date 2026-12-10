@@ -14,12 +14,12 @@
    (report [1 2 3])                               ; => \"total=6\", untraced
    (traced (fn [] (report [1 2 3])))              ; => Bucket, value \"total=6\"
    ;;   --> my.app/report
-   ;;   args: [[1 2 3]]
-   ;;       --> my.app/total
    ;;       args: [[1 2 3]]
-   ;;       returning: 6
-   ;;       <-- my.app/total
-   ;;   returning: \"total=6\"
+   ;;       --> my.app/total
+   ;;           args: [[1 2 3]]
+   ;;           returning: 6
+   ;;       <-- my.app/total (my.app/report)
+   ;;       returning: \"total=6\"
    ;;   <-- my.app/report
    (unstrument!)
    ```
@@ -116,28 +116,35 @@
   (str "threw " (-> t class .getSimpleName)
        (when-let [message (ex-message t)] (str ": " message))))
 
-(defn- record-throw! [trace indent fname t]
+(defn- record-throw!
+  "Record what `t` is (in the body, where it was thrown) and the <-- line
+   (at the call's own indent)."
+  [trace call-indent body-indent fname caller t]
   (when (first-sighting! trace t)
-    (record! trace indent :error (describe-throw t)))
-  (record! trace indent :info (str "<-- " fname " (threw)")))
+    (record! trace body-indent :error (describe-throw t)))
+  (record! trace call-indent :info (entry/exit-message fname caller true)))
 
 (defn- traced-call
-  "Run (apply f args) recording the call in `trace`: the --> line, the args,
-   then the return value or what was thrown, then the <-- line. Exceptions
-   are rethrown unchanged."
+  "Run (apply f args) recording the call in `trace`: the --> line at the
+   caller's indent; the args, anything printed, nested calls and the return
+   value (or what was thrown) one step in; then the <-- line back at the
+   caller's indent, naming the function returned to. Exceptions are rethrown unchanged."
   [trace fname f args]
-  (let [indent (+ entry/*indent* (:spacing (:opts trace) default/spacing))
+  (let [call-indent entry/*indent*
+        caller entry/*caller*
+        body-indent (+ call-indent (:spacing (:opts trace) default/spacing))
         rendered-args (type/attempt (fn [] (render-args args (:opts trace))))]
-    (record! trace indent :info (str "--> " fname))
-    (record-args! trace indent rendered-args)
+    (record! trace call-indent :info (str "--> " fname))
+    (record-args! trace body-indent rendered-args)
     (let [ret (try
-                (binding [entry/*indent* indent]
+                (binding [entry/*indent* body-indent
+                          entry/*caller* fname]
                   (apply f args))
                 (catch Throwable t
-                  (record-throw! trace indent fname t)
+                  (record-throw! trace call-indent body-indent fname caller t)
                   (throw t)))]
-      (record-return! trace indent ret)
-      (record! trace indent :info (str "<-- " fname))
+      (record-return! trace body-indent ret)
+      (record! trace call-indent :info (entry/exit-message fname caller false))
       ret)))
 
 ;;; instrumenting vars
@@ -172,12 +179,18 @@
          (not (:protocol m))
          (-> m :ns ns-name own-namespace? not))))
 
-(defn- traced-fn [v f]
+(defn- traced-fn
+  "The function an instrumented var holds: records calls inside `traced`,
+   else calls the original `f`. Named after the var (:name metadata), so
+   wrap and the <-- lines still show the var's name."
+  [v f]
   (let [fname (var-name v)]
-    (fn [& args]
-      (if-let [trace *trace*]
-        (traced-call trace fname f args)
-        (apply f args)))))
+    (with-meta
+      (fn [& args]
+        (if-let [trace *trace*]
+          (traced-call trace fname f args)
+          (apply f args)))
+      {:name fname})))
 
 (defn- namespace-target? [t]
   (or (symbol? t) (instance? clojure.lang.Namespace t)))

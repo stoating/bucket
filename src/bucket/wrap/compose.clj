@@ -7,8 +7,7 @@
             [bucket.wrap.wrapper.log-function :refer [log-function]]
             [bucket.wrap.wrapper.log-args :refer [log-args]]
             [bucket.wrap.wrapper.log-return :refer [log-return]]
-            [bucket.wrap.wrapper.unmark-args :refer [unmark-args]]
-            [clojure.math :as math]))
+            [bucket.wrap.wrapper.unmark-args :refer [unmark-args]]))
 
 (defn wrappers
   "Decorate `f` (call bucket -> Bucket, see bucket.wrap) with the wrappers the
@@ -33,18 +32,16 @@
      - :log-function?      enable entry/exit tracing (default true)
      - :spacing            indentation spacing used by log-function (default 4)
      - :redirect-stdout?   capture stdout output into logs (default true)
-     - :redirect-mode      :basic (default) or :depth-aware, see redirect-stdout
      - :unmark-args        :auto (default) pass marked arguments to f unwrapped,
                            hiding them in everything logged during the call |
                            :never pass them as they are
-     - :stack-exclude      map forwarded to redirect-stdout to control stack filtering
 
    Returns the decorated function."
   ([f]
    (wrappers f {}))
   ([f {:keys [catch-error? log-args? log-return? args-check-secrets log-function? spacing
               log-limits args-limits return-limits
-              redirect-stdout? stack-exclude redirect-mode secret-keys]
+              redirect-stdout? secret-keys]
        unmark-mode :unmark-args
        :or {args-check-secrets true
             catch-error? true
@@ -52,23 +49,18 @@
             log-return? true
             log-function? true
             redirect-stdout? true
-            redirect-mode :basic
             secret-keys #{}
             spacing default/spacing
-            stack-exclude {}
             unmark-mode :auto}
        :as options}]
    (opts/check! "wrap" #{:catch-error? :log-args? :log-return? :args-check-secrets :secret-keys :log-function?
                          :log-limits :args-limits :return-limits
-                         :spacing :redirect-stdout? :redirect-mode :stack-exclude :unmark-args}
+                         :spacing :redirect-stdout? :unmark-args}
                 options)
    (opts/check-choice! "wrap" :unmark-args [:auto :never] unmark-mode)
    (cond-> f
      catch-error? catch-error
-     redirect-stdout? (redirect-stdout
-                       :spacing (int (math/ceil (/ spacing 2.0)))
-                       :stack-exclude stack-exclude
-                       :mode redirect-mode)
+     redirect-stdout? redirect-stdout
      log-return? (log-return :check-secrets args-check-secrets
                              :secret-keys (set secret-keys)
                              :limits [log-limits return-limits])
