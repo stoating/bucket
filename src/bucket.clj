@@ -132,7 +132,9 @@
         (if (empty? revealed)
           (apply f args)
           (secret/with-revealed revealed
-            (type/try-catching type/failure (apply f plain))))))
+                                (fn []
+                                  (type/try-catching type/failure
+                                                     (fn [] (apply f plain))))))))
     {:name fname}))
 
 (defn bucketize
@@ -305,13 +307,15 @@
   [& targets]
   (apply trace/unstrument! targets))
 
-(defmacro traced
-  "Run `body` and return a Bucket with its value (or error) and a trace of
-   every instrumented call it made. See `bucket.wrap.trace/traced`."
-  [& body]
-  `(trace/traced ~@body))
+(defn traced
+  "Call `thunk` (a function of no arguments) and return a Bucket with its
+   value (or error) and a trace of every instrumented call it made. An options
+   map may come first: (traced opts thunk). See `bucket.wrap.trace/traced`."
+  ([thunk] (trace/traced thunk))
+  ([opts thunk] (trace/traced opts thunk)))
 
-(defmacro with-instrumented
-  "Instrument `targets` while `body` runs. See `bucket.wrap.trace/with-instrumented`."
-  [targets & body]
-  `(trace/with-instrumented ~targets ~@body))
+(defn with-instrumented
+  "Instrument `targets` while calling `thunk`, then undo it. See
+   `bucket.wrap.trace/with-instrumented`."
+  [targets thunk]
+  (trace/with-instrumented targets thunk))

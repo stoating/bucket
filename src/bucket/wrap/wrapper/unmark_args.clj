@@ -24,5 +24,5 @@
                     (if (empty? revealed)
                       (f bucket)
                       (secret/with-revealed revealed
-                        (f (assoc bucket :value args))))))]
+                                            (fn [] (f (assoc bucket :value args)))))))]
     (with-meta wrapped (meta f))))

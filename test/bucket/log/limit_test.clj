@@ -57,10 +57,11 @@
       (is (= #{"abcde...+3 chars"} (limit/limit #{"abcdefgh"} lim))))
     (testing "revealed secrets are hidden before a string is cut"
       (secret/with-revealed ["hunter2-long"]
-        (is (= "pw=<r...+8 chars" (limit/limit "pw=hunter2-long" lim))
-            "no prefix of the secret survives the cut")
-        (is (= secret/redacted (limit/limit "hunter2-long" lim))
-            "a string that is the secret becomes the placeholder, uncut")))))
+        (fn []
+          (is (= "pw=<r...+8 chars" (limit/limit "pw=hunter2-long" lim))
+              "no prefix of the secret survives the cut")
+          (is (= secret/redacted (limit/limit "hunter2-long" lim))
+              "a string that is the secret becomes the placeholder, uncut"))))))
 
 (deftest render-caps
   (testing "lines and characters"

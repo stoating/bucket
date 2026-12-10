@@ -1,6 +1,7 @@
 (ns bucket.wrap.wrap-test
   (:require [bucket :as bucket]
             [bucket.log :as log]
+            [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
@@ -353,7 +354,7 @@
              (line {:secret-keys #{:pw} :args-check-secrets false} {:user "ann" :pw "x"})))
       (is (= "* log redacted *" (line {} {:user "ann" :pw "x"}))
           "the password heuristic hides the whole line, like it does for args")
-      (is (= "returning: <redacted>" (line {} (bucket.log.secret/mark "t0k"))))))
+      (is (= "returning: <redacted>" (line {} (secret/mark "t0k"))))))
   (testing "nothing is logged when the call failed"
     (let [resp ((wrap/wrap {:log-return? true} (fn [] (throw (ex-info "boom" {})))))]
       (is (not-any? (fn [x] (re-find #"^returning" (:value x))) (:logs resp))))))

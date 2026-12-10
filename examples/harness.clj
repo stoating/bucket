@@ -1,6 +1,6 @@
 (ns harness
   "Shared harness for the example reports (examples/usecases.clj,
-   examples/superpowers.clj). Each case is a form that is shown verbatim, run,
+   examples/wrapping.clj). Each case is a form that is shown verbatim, run,
    and rendered with its real result; a `:check` returning a string flags
    behaviour that looks wrong."
   (:require [clojure.pprint :as pp]

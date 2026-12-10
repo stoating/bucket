@@ -58,7 +58,7 @@
   (let [wrapped (fn [bucket]
                   (let [logs (:logs bucket [])
                         [text failure] (type/attempt
-                                        (render-args (:value bucket) limits secret-keys))]
+                                        (fn [] (render-args (:value bucket) limits secret-keys)))]
                     (if failure
                       (type/fail bucket failure)
                       (let [args-logs (append-args-line logs text check-secrets)]

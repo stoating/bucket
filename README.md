@@ -526,7 +526,8 @@ name yourself, pass `:fn-name` to `wrap` or `bucketize`:
 
 `wrap` changes a function's contract (it returns a bucket), so it can't be
 dropped into code that expects the original. To see what existing code does
-without changing it, instrument its functions and run it inside `traced`:
+without changing it, instrument its functions and call it from a function
+passed to `traced`:
 
 ```clojure
 (defn total [xs] (reduce + xs))
@@ -536,7 +537,7 @@ without changing it, instrument its functions and run it inside `traced`:
 
 (report [1 2 3])                        ; => "total=6", unchanged and untraced
 
-(bucket/traced (report [1 2 3]))
+(bucket/traced (fn [] (report [1 2 3])))
 ;; => Bucket with :value "total=6" and logs:
 ;;    --> my.app/report
 ;;    args: [[1 2 3]]
@@ -550,16 +551,17 @@ without changing it, instrument its functions and run it inside `traced`:
 (bucket/unstrument!)                    ; everything, or name vars/namespaces
 
 (bucket/with-instrumented [#'total #'report]   ; scoped
-  (bucket/traced (report [1 2 3])))
+  (fn [] (bucket/traced (fn [] (report [1 2 3])))))
 ```
 
 - Instrumented functions take, return and throw exactly what they did before.
   Outside `traced` they call the original after one check.
 - Inside `traced`, exceptions propagate through your code as before (its own
   `try`/`catch` still works) and the trace shows where they were thrown; one
-  that escapes the body becomes the bucket's error. Printed output is captured.
+  that escapes the traced function becomes the bucket's error. Printed output is captured.
 - The trace follows `future` and `pmap`; other threads are unaffected.
-- `traced` takes an options map first: `:log-limits`, `:args-limits`,
+- `traced` takes a function of no arguments, and optionally an options map
+  before it, `(bucket/traced {:name "job"} (fn [] ...))`: `:log-limits`, `:args-limits`,
   `:return-limits`, `:secret-keys`, `:check-secrets`, `:log-return?`,
   `:spacing`, `:capture-stdout?`, `:name`, `:meta`.
 

@@ -147,12 +147,12 @@
   [values]
   (->> values (mapcat strings-in) set))
 
-(defmacro with-revealed
-  "Run `body` with the strings in `values` (revealed secrets) added to
-   `*revealed*`."
-  [values & body]
-  `(binding [*revealed* (into *revealed* (revealed-strings ~values))]
-     ~@body))
+(defn with-revealed
+  "Call `thunk` (a function of no arguments) with the strings in `values`
+   (revealed secrets) added to `*revealed*`, and return what it returns."
+  [values thunk]
+  (binding [*revealed* (into *revealed* (revealed-strings values))]
+    (thunk)))
 
 (defn scrub-with
   "Replace every occurrence of the `strings` (at least `min-scrub-length` long)

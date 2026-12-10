@@ -24,7 +24,7 @@
     (is (= "total=6" (report [1 2 3])))
     (is (= 6 (total [1 2 3]))))
   (testing "inside traced, the calls are recorded and the value is the body's"
-    (let [b (bucket/traced (report [1 2 3]))]
+    (let [b (bucket/traced (fn [] (report [1 2 3])))]
       (is (bucket/bucket? b))
       (is (= "total=6" (:value b)))
       (is (= [[4 "--> bucket.wrap.trace-test/report"]
@@ -39,21 +39,21 @@
 
 (deftest recursion-through-the-var-is-traced
   (bucket/instrument! #'fact)
-  (let [b (bucket/traced (fact 3))]
+  (let [b (bucket/traced (fn [] (fact 3)))]
     (is (= 6 (:value b)))
     (is (= [4 8 12] (distinct (map first (filter (fn [x] (str/starts-with? (second x) "-->")) (lines b))))))))
 
 (deftest exceptions
   (bucket/instrument! #'risky #'safe)
   (testing "an exception caught by the code itself behaves as before, and the trace shows it"
-    (let [b (bucket/traced (safe -1))]
+    (let [b (bucket/traced (fn [] (safe -1)))]
       (is (= 0 (:value b)))
       (is (not (bucket/failed? b)))
       (is (some #{[8 "threw ExceptionInfo: negative"]} (lines b)))
       (is (some #{[8 "<-- bucket.wrap.trace-test/risky (threw)"]} (lines b)))
       (is (some #{[4 "returning: 0"]} (lines b)))))
   (testing "an exception that escapes the body becomes the bucket's error, recorded once"
-    (let [b (bucket/traced (risky -1))]
+    (let [b (bucket/traced (fn [] (risky -1)))]
       (is (bucket/failed? b))
       (is (= "negative" (:message (first (:errors b)))))
       (is (= 1 (count (filter (fn [x] (str/starts-with? (second x) "threw")) (lines b)))))))
@@ -63,15 +63,15 @@
 (deftest output-and-threads
   (bucket/instrument! #'chatty #'total #'parallel)
   (testing "printed output is captured at the caller's indent"
-    (let [b (bucket/traced (chatty 1) (println "done"))]
+    (let [b (bucket/traced (fn [] (chatty 1) (println "done")))]
       (is (some #{[4 "working on 1"]} (lines b)))
       (is (some #{[0 "done"]} (lines b)))))
   (testing "calls made through pmap and future are recorded"
-    (let [b (bucket/traced (parallel [[1 2] [3]]) @(future (total [4])))]
+    (let [b (bucket/traced (fn [] (parallel [[1 2] [3]]) @(future (total [4]))))]
       (is (= 3 (count (filter #{"--> bucket.wrap.trace-test/total"} (map second (lines b))))))))
   (testing "a raw thread isn't traced, but still works"
     (let [p (promise)
-          b (bucket/traced (doto (Thread. (fn [] (deliver p (total [5])))) .start .join) @p)]
+          b (bucket/traced (fn [] (doto (Thread. (fn [] (deliver p (total [5])))) .start .join) @p))]
       (is (= 5 (:value b)))
       (is (empty? (filter #{"--> bucket.wrap.trace-test/total"} (map second (lines b))))))))
 
@@ -79,15 +79,20 @@
   (bucket/instrument! #'total #'login)
   (testing "limits, secrets and stdout capture can be configured"
     (let [b (bucket/traced {:args-limits {:max-items 2} :log-return? false :name "job"}
-                           (total (vec (range 10))))]
+                           (fn [] (total (vec (range 10)))))]
       (is (= "job" (:name b)))
       (is (some #{[4 "args: [[0 1 ...+8]]"]} (lines b)))
       (is (not-any? (fn [x] (str/starts-with? (second x) "returning")) (lines b))))
-    (let [b (bucket/traced {:secret-keys #{:pw} :check-secrets false} (login {:user "ann" :pw "x"}))]
+    (let [b (bucket/traced {:secret-keys #{:pw} :check-secrets false} (fn [] (login {:user "ann" :pw "x"})))]
       (is (some #{[4 "args: [{:user \"ann\", :pw <redacted>}]"]} (lines b)))))
   (testing "unknown options throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :log-limits"
-                          (bucket/traced {:log-limit {}} 1)))))
+                          (bucket/traced {:log-limit {}} (fn [] 1)))))
+  (testing "passing code instead of a function throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"traced: expected a function of no arguments"
+                          (bucket/traced (+ 1 2))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"with-instrumented: expected a function"
+                          (bucket/with-instrumented [#'total] (+ 1 2))))))
 
 (deftest instrumenting
   (testing "namespaces, idempotence and undo"
@@ -102,7 +107,7 @@
   (testing "with-instrumented restores only what it added"
     (bucket/instrument! #'report)
     (let [b (bucket/with-instrumented [#'total #'report]
-              (bucket/traced (report [1])))]
+              (fn [] (bucket/traced (fn [] (report [1])))))]
       (is (= 8 (count (:logs b)))))
     (is (= #{#'report} (trace/instrumented-vars))))
   (testing "things that can't be instrumented"

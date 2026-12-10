@@ -61,9 +61,10 @@
                     (if (type/failed? response)
                       response
                       (let [[text failure] (type/attempt
-                                            (pretty (:value response)
-                                                    (apply limit/resolve-limits limits)
-                                                    secret-keys))]
+                                            (fn []
+                                              (pretty (:value response)
+                                                      (apply limit/resolve-limits limits)
+                                                      secret-keys)))]
                         (if failure
                           (type/fail response failure)
                           (update response :logs append-return-line indent text check-secrets))))))]

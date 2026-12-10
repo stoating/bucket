@@ -16,5 +16,5 @@
   [f]
   (let [wrapped (fn [bucket]
                   (type/try-catching (fn [t] (type/fail bucket t))
-                    (f bucket)))]
+                                     (fn [] (f bucket))))]
     (with-meta wrapped (meta f))))

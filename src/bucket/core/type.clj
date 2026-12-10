@@ -111,24 +111,25 @@
     (.interrupt (Thread/currentThread)))
   (handler t))
 
-(defmacro try-catching
-  "Evaluate `body`. If it throws, apply the failure rule (see `catchable?` and
-   `handle-throwable`) and return (handler throwable)."
-  [handler & body]
-  `(try
-     ~@body
-     (catch Throwable t#
-       (handle-throwable t# ~handler))))
+(defn try-catching
+  "Call `thunk` (a function of no arguments) and return what it returns. If it
+   throws, apply the failure rule (see `catchable?` and `handle-throwable`) and
+   return (handler throwable)."
+  [handler thunk]
+  (try
+    (thunk)
+    (catch Throwable t
+      (handle-throwable t handler))))
 
-(defmacro attempt
-  "Evaluate `body` under the same failure rule as `try-catching` and return
+(defn attempt
+  "Call `thunk` under the same failure rule as `try-catching` and return
    [value nil], or [nil throwable] when it threw:
 
-   (let [[text failure] (attempt (render x))]
+   (let [[text failure] (attempt (fn [] (render x)))]
      (if failure ... ...))"
-  [& body]
-  `(try-catching (fn [t#] [nil t#])
-     [(do ~@body) nil]))
+  [thunk]
+  (try-catching (fn [t] [nil t])
+                (fn [] [(thunk) nil])))
 
 ;;; origin tagging
 

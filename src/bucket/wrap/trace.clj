@@ -4,14 +4,15 @@
    `wrap` changes a function's contract (it returns a bucket), so it can't be
    dropped into code that expects the original function. Instrumenting keeps
    the contract: an instrumented function takes and returns plain values and
-   throws exactly what it threw before. Its calls are only recorded inside a
-   `traced` block, which returns a Bucket holding the body's value and the
-   trace of every instrumented call made while it ran:
+   throws exactly what it threw before. Its calls are only recorded while a
+   function runs under `traced`, which returns a Bucket holding that
+   function's value and the trace of every instrumented call made while it
+   ran:
 
    ```clojure
    (instrument! #'my.app/total #'my.app/report)   ; or (instrument! 'my.app)
    (report [1 2 3])                               ; => \"total=6\", untraced
-   (traced (report [1 2 3]))                      ; => Bucket, value \"total=6\"
+   (traced (fn [] (report [1 2 3])))              ; => Bucket, value \"total=6\"
    ;;   --> my.app/report
    ;;   args: [[1 2 3]]
    ;;       --> my.app/total
@@ -25,7 +26,8 @@
 
    Inside `traced`, exceptions keep propagating through your code as before
    (so its own try/catch still works); the trace records where they were
-   thrown. An exception that escapes the whole body becomes the bucket's error.
+   thrown. An exception that escapes the traced function becomes the bucket's
+   error.
    Printed output is captured into the trace.
 
    The trace travels into `future`, `pmap` and other code that conveys
@@ -98,7 +100,7 @@
 
 (defn- record-return! [trace indent ret]
   (when (:log-return? (:opts trace) true)
-    (let [[text failure] (type/attempt (render-return ret (:opts trace)))]
+    (let [[text failure] (type/attempt (fn [] (render-return ret (:opts trace))))]
       (record! trace indent :info
                (if failure (unloggable return-label failure) text)
                true))))
@@ -125,7 +127,7 @@
    are rethrown unchanged."
   [trace fname f args]
   (let [indent (+ entry/*indent* (:spacing (:opts trace) default/spacing))
-        rendered-args (type/attempt (render-args args (:opts trace)))]
+        rendered-args (type/attempt (fn [] (render-args args (:opts trace))))]
     (record! trace indent :info (str "--> " fname))
     (record-args! trace indent rendered-args)
     (let [ret (try
@@ -300,6 +302,16 @@
         (locking buf
           (when (pos? (.length buf)) (flush-line!)))))))
 
+(defn- check-thunk!
+  "Throw unless `thunk` is a function, so passing code directly
+   ((traced (report x)) instead of (traced (fn [] (report x)))) fails up
+   front instead of running untraced."
+  [op thunk]
+  (when-not (fn? thunk)
+    (throw (ex-info (str op ": expected a function of no arguments, e.g. (" op
+                         " (fn [] ...)), got " (type/type-name thunk))
+                    {:thunk thunk}))))
+
 (defn- check-traced-opts! [opts]
   (step/check-step-opts! "traced" traced-keys opts)
   (doseq [k [:log-limits :args-limits :return-limits]
@@ -313,31 +325,12 @@
     (binding [*out* out] (thunk))
     (thunk)))
 
-(defn traced*
-  "Function behind `traced`: call `thunk` while recording instrumented calls,
-   and return a Bucket with its value (or its error) and the trace."
-  [opts thunk]
-  (let [opts (or opts {})
-        _ (check-traced-opts! opts)
-        trace {:logs (atom []) :opts opts :seen (atom #{})}
-        out (when (:capture-stdout? opts true) (capture-writer trace))
-        [value failure] (binding [*trace* trace
-                                  entry/*indent* 0]
-                          (type/attempt (call-capturing thunk out)))]
-    (when out (.close ^java.io.Writer out))
-    (type/make "traced"
-               (cond-> {:value value
-                        :logs @(:logs trace)
-                        :meta (:meta opts {})
-                        :errors (if failure [failure] [])}
-                 (:name opts) (assoc :name (:name opts))))))
+(defn traced
+  "Call `thunk` (a function of no arguments), recording every call to an
+   instrumented function (see `instrument!`), and return a Bucket: the thunk's
+   value, or its error if an exception escapes it, with the trace as logs.
 
-(defmacro traced
-  "Run `body`, recording every call to an instrumented function (see
-   `instrument!`), and return a Bucket: the body's value, or its error if an
-   exception escapes it, with the trace as logs.
-
-   An options map may come first:
+   `opts` (optional, first):
    - :log-limits / :args-limits / :return-limits  limits for logged values
                                     (see bucket.log.limit)
    - :secret-keys    map keys always logged as <redacted>
@@ -346,20 +339,35 @@
    - :spacing        indent per nesting level (default 4)
    - :capture-stdout? record printed output in the trace (default true)
    - :name, :meta    for the resulting bucket"
-  [& body]
-  (let [[opts body] (if (map? (first body)) [(first body) (rest body)] [{} body])]
-    `(traced* ~opts (fn [] ~@body))))
+  ([thunk] (traced {} thunk))
+  ([opts thunk]
+   (check-thunk! "traced" thunk)
+   (let [opts (or opts {})
+         _ (check-traced-opts! opts)
+         trace {:logs (atom []) :opts opts :seen (atom #{})}
+         out (when (:capture-stdout? opts true) (capture-writer trace))
+         [value failure] (binding [*trace* trace
+                                   entry/*indent* 0]
+                           (type/attempt (fn [] (call-capturing thunk out))))]
+     (when out (.close ^java.io.Writer out))
+     (type/make "traced"
+                (cond-> {:value value
+                         :logs @(:logs trace)
+                         :meta (:meta opts {})
+                         :errors (if failure [failure] [])}
+                  (:name opts) (assoc :name (:name opts)))))))
 
-(defmacro with-instrumented
-  "Instrument `targets` (vars or namespaces, see `instrument!`) while `body`
-   runs, then restore those that weren't instrumented before. Usually combined
-   with `traced`:
+(defn with-instrumented
+  "Instrument `targets` (vars or namespaces, see `instrument!`), call `thunk`
+   (a function of no arguments), then restore those that weren't instrumented
+   before. Returns what thunk returns. Usually combined with `traced`:
 
    (with-instrumented [#'total #'report]
-     (traced (report [1 2 3])))"
-  [targets & body]
-  `(let [added# (instrument! ~@targets)]
-     (try
-       ~@body
-       (finally
-         (apply unstrument! added#)))))
+     (fn [] (traced (fn [] (report [1 2 3])))))"
+  [targets thunk]
+  (check-thunk! "with-instrumented" thunk)
+  (let [added (apply instrument! targets)]
+    (try
+      (thunk)
+      (finally
+        (apply unstrument! added)))))

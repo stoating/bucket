@@ -114,7 +114,7 @@
         result (if (type/failed? base)
                  base
                  (type/try-catching (fn [t] (type/fail base t))
-                   (assoc base :value (pour/combine pour-type (:value from-bucket) (:value to-bucket)))))]
+                                    (fn [] (assoc base :value (pour/combine pour-type (:value from-bucket) (:value to-bucket))))))]
     (type/untag-own result)))
 
 (defn drain-logs

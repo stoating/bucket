@@ -30,16 +30,21 @@
       (update :logs into (:logs inner))
       type/untag-own))
 
+(defn- require-bucket
+  "`ret` when it is a Bucket, else a failure saying the step of `op` must
+   return one."
+  [op ret]
+  (if (type/bucket? ret)
+    ret
+    (type/failure {:message (str op ": the step must return a bucket (use grab), but it returned "
+                                 (type/type-name ret))})))
+
 (defn call-step
   "Call (f x) for a step that must return a Bucket. Exceptions and non-bucket
    returns become a failed bucket instead of escaping. `op` names the caller."
   [op f x]
   (type/try-catching type/failure
-    (let [ret (f x)]
-      (if (type/bucket? ret)
-        ret
-        (type/failure {:message (str op ": the step must return a bucket (use grab), but it returned "
-                                     (type/type-name ret))})))))
+                     (fn [] (require-bucket op (f x)))))
 
 (def ^:dynamic *log-skips?*
   "Default for :log-skip?: when a step is skipped because its bucket failed, a
@@ -211,5 +216,6 @@
   [f call {:keys [meta catch? op log-skip?] :or {meta :merge catch? true op "bucketize"}}]
   (cond
     (type/failed? call) (skip call op f (if (some? log-skip?) log-skip? *log-skips?*))
-    catch? (type/try-catching (fn [t] (type/fail call t)) (apply-to-values f call meta))
+    catch? (type/try-catching (fn [t] (type/fail call t))
+                              (fn [] (apply-to-values f call meta)))
     :else (apply-to-values f call meta)))

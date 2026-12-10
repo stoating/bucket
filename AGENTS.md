@@ -77,10 +77,8 @@ Rules for the layout:
   returning a non-bucket, joining a non-bucket all become `:errors`. Only
   what `bucket.core.type/catchable?` rejects (VirtualMachineError except
   StackOverflowError, LinkageError) is rethrown; interrupts re-set the
-  thread's interrupt flag. Use `type/try-catching`, never a bare
-  `(catch Throwable ...)`. To branch on whether something threw, use
-  `(let [[v failure] (type/attempt ...)] (if failure ...))` rather than a
-  sentinel map like `{::failed t}`.
+  thread's interrupt flag. Use `type/try-catching` or `type/attempt`, never
+  a bare `(catch Throwable ...)`.
 - Misuse detectable up front throws immediately: unknown options (via
   `util.opts/check!`, which suggests "did you mean ...?"), invalid
   strategies, non-bucket arguments. Validate options of every public function.
@@ -98,6 +96,50 @@ Rules for the layout:
 
 ## Code style
 
+The maintainer's priority is code that reads easily top to bottom, for
+someone who doesn't already know it. When in doubt, choose the plainer
+construct, even if it is a few lines longer.
+
+### Readability
+
+- A function should read as a short list of named steps or cases. When a
+  `cond`/`if` grows, name its conditions (`too-deep?`, `keep-unrealized?`,
+  `namespace-target?`) and move each branch's work into a helper, so the
+  `cond` reads like a table:
+  ```clojure
+  (cond
+    (string? x)              (limit-string x limits)
+    (not (collection? x))    x
+    (too-deep? depth limits) depth-marker
+    ...)
+  ```
+  See `bucket.log.limit/limit`, `bucket.log.secret/reveal-walk`,
+  `bucket.wrap.trace/traced-call`.
+- Long bodies of public functions (option checks, message building, the
+  inside of a `reduce`) go into named helpers: `check-wrap-opts!`,
+  `unknown-options-message`, `next-row`.
+- Give magic expressions a name that says what they mean:
+  `(map-marker-entry more)` rather than `['... (-> more str (subs 3) symbol)]`;
+  `likely-typo?` rather than a bare `(<= d (max 2 ...))`.
+- Name locals for what they hold (`insertion`, `deletion`, `scrubbed`,
+  `rendered-args`), not `v'`, `r`, `sq`.
+- No sentinel values to signal failure (`{::failed t}` then `(map? x)`):
+  return a pair, `(let [[v failure] (type/attempt (fn [] ...))] ...)`.
+- Logic that appears in several places lives in one place: `util.output`
+  (the :out modes of the print functions), `compares?` (the log filters),
+  `with-marker`. Config files (deps.edn) are the exception: repeating
+  entries there is fine, so don't build aliases-of-aliases to dedupe them.
+
+### Clojure idioms
+
+- No macros. A function taking a thunk does the same job and is easier to
+  read, test and compose: `(type/try-catching handler (fn [] ...))`,
+  `(type/attempt (fn [] ...))`, `(secret/with-revealed values (fn [] ...))`,
+  `(bucket/traced opts (fn [] ...))`. Functions that take a thunk check it
+  up front (`fn?`) so passing code by mistake throws a clear error. The only
+  macros left need the source of their argument, which a function can't
+  get: `uc` in `examples/harness.clj` (shows each case's code verbatim), and
+  the `a-macro` fixture in the trace tests. Ask before adding one.
 - Write pipelines with `->` and `->>`, not nested inside-out calls:
   `(->> xs (map f) (filter p) vec)`, `(-> x class .getName)`. When the
   threaded value would land in the middle of an argument list, use a `let`
@@ -112,27 +154,38 @@ Rules for the layout:
   - extract a named, docstringed helper when the body has its own branching
     (`cond`, a real `if`) or spans more than a line or two, when the same
     logic appears twice, when a name would explain *why*, or when it is worth
-    testing on its own. Give each extracted helper a test.
+    testing on its own.
   - order a helper's arguments so the captured value comes first; then call
     sites can use `(partial helper captured)` instead of a lambda, e.g.
     `(some (partial contains-word? lower-input) words)`.
-  - name conditions too: a `cond` whose tests are named predicates
-    (`too-deep?`, `keep-unrealized?`) and whose branches each call one
-    helper reads as a table of cases. See `bucket.log.limit/limit` and
-    `bucket.log.secret/reveal-walk`.
-  - when logic is copied across namespaces, move it to one place
-    (`util.output` for the :out modes, `compares?` in the log filters).
-  - private helpers are tested through their var: `(@#'ns/helper ...)`.
-  - examples: `bucket.log.secret/hide-secret`, `contains-word?`,
-    `matches-ignoring-case?`, `bucket.core.step/skip-message`. The `:check`
-    fns in `examples/` stay inline: each is a short one-off tied to its case.
+  - the `:check` fns in `examples/` stay inline: each is a short one-off
+    tied to its case.
 - Namespace aliases: `type` for `bucket.core.type`, `step` for
   `bucket.core.step`, `m` for `monad` inside `bucket.core.monad`, `monad`
   for `bucket.core.monad` in `bucket.clj` and its tests.
+
+### Docs and tests
+
 - Docstrings state behaviour, options with defaults, and a malli schema
-  block for public functions (`{:malli/schema ...}` metadata too).
+  block for public functions (`{:malli/schema ...}` metadata too). Private
+  helpers get a one-line docstring when the name alone doesn't say why.
+- Every extracted helper gets a test. Private ones are called through their
+  var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the
+  helper.
 - Keep docs in step with code: README (including its repository tree),
-  namespace docstrings, and the examples.
+  namespace docstrings, AGENTS.md and the examples.
+
+### How to work with the maintainer
+
+- A question ("why a protocol?", "what is the tradeoff of ...?") wants an
+  explanation, not a code change. Answer it and wait.
+- For a refactor, preserve behaviour exactly: run the tests before and after
+  and report the counts. Add tests for new helpers in the same change.
+- Changes to the public API (names, arguments, macros to functions) are
+  fine when asked for, but say what breaks and update the README, examples
+  and tests in the same pass.
+- Implement everything yourself; never leave TODOs for the maintainer.
+- Nothing is committed unless asked.
 
 ## Working on it
 
@@ -140,6 +193,8 @@ The machine runs NixOS; tools not on PATH can be run with comma: `, rg ...`.
 
 - Run all tests: `clojure -M:test` (cognitect test-runner over `test/`).
   Record the test/assertion counts before and after a change.
+- Lint: `, clj-kondo --lint src test`. `src` should have no warnings; the
+  few in `test` are deliberate (inline defs, values evaluated for effect).
 - REPL: `clojure -M:nrepl` starts nREPL with CIDER middleware (writes
   `.nrepl-port`); clojure-mcp (`:mcp` alias) connects through it. After moving
   or renaming namespaces, the running REPL still holds the old ones: restart

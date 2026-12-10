@@ -231,7 +231,7 @@
    (if-not (type/failed? bucket)
      bucket
      (let [errors (:errors bucket)
-           [ret failure] (type/attempt (f errors))]
+           [ret failure] (type/attempt (fn [] (f errors)))]
        (cond
          failure (type/fail bucket failure)
          (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
