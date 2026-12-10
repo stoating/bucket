@@ -14,7 +14,7 @@
 
 (deftest serialize-bucket-edn-format-test
   (testing "serializes to EDN format and prints to stdout"
-    (let [logs [(log-entry/make "Test log" :info 0)]
+    (let [logs [(log-entry/make "Test log" :level :info :indent 0)]
           bucket (bucket/grab "test-result" :logs logs :meta {:key "value"})
           out-str (with-out-str
                     (let [serialized (spouts/serialize-bucket bucket :format :edn :out :stdout)]
@@ -84,7 +84,7 @@
 
 (deftest serialize-bucket-json-format-test
   (testing "serializes to valid JSON format"
-    (let [logs [(log-entry/make "JSON test" :info 0)]
+    (let [logs [(log-entry/make "JSON test" :level :info :indent 0)]
           bucket (bucket/grab {:user "alice"} :logs logs :meta {:version 1})
           out-str (with-out-str
                     (let [serialized (spouts/serialize-bucket bucket :format :json :out :stdout)]
@@ -105,7 +105,7 @@
 (deftest serialize-bucket-json-with-error-test
   (testing "serializes bucket with error to JSON"
     (let [ex (ex-info "Test error" {:code 500})
-          logs [(log-entry/make "Error occurred" :error 0)]
+          logs [(log-entry/make "Error occurred" :level :error :indent 0)]
           bucket (bucket/grab "partial-result" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "Error context"}])
           serialized (spouts/serialize-bucket bucket :format :json :out :none)
           parsed (json/read-value serialized)]
@@ -202,15 +202,18 @@
 ;; Default Behavior Tests
 
 (deftest serialize-bucket-default-format-test
-  (testing "defaults to EDN format and stdout output"
+  (testing "defaults to EDN format, printed and written to a file"
     (let [bucket (bucket/grab "default-test")
+          temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [serialized (spouts/serialize-bucket bucket)]
+                    (let [serialized (spouts/serialize-bucket bucket :dir temp-dir)]
                       (is (string? serialized))
                       (let [deserialized (edn/read-string serialized)]
                         (is (= (:value bucket) (:value deserialized))))))]
-      (is (.contains out-str "default-test")
-          "serialize-bucket defaults to EDN format and stdout output"))))
+      (is (.contains out-str "default-test"))
+      (is (= 1 (count (.listFiles (io/file temp-dir)))))
+      (is (.endsWith (.getName (first (.listFiles (io/file temp-dir)))) ".edn")
+          "serialize-bucket defaults to EDN format and :out :both"))))
 
 (deftest serialize-bucket-timestamp-in-filename-test
   (testing "includes timestamp in filename by default"
@@ -246,14 +249,22 @@
 (deftest serialize-bucket-unsupported-format-test
   (testing "throws on unsupported format"
     (let [bucket (bucket/grab "data")]
-      (is (thrown-with-msg? Exception #"Unsupported format"
+      (is (thrown-with-msg? Exception #"serialize-bucket: invalid :format :xml"
                             (spouts/serialize-bucket bucket :format :xml))
           "serialize-bucket throws exception for unsupported format"))))
 
+(deftest serialize-bucket-checks-options-test
+  (testing "unknown options and an invalid :out throw"
+    (let [bucket (bucket/grab "data")]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"serialize-bucket: unknown option :fromat"
+                            (spouts/serialize-bucket bucket :fromat :json)))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"serialize-bucket: invalid :out :console"
+                            (spouts/serialize-bucket bucket :out :console))))))
+
 (deftest serialize-bucket-roundtrip-edn-test
   (testing "EDN serialization roundtrip preserves bucket data"
-    (let [logs [(log-entry/make "Log 1" :info 0)
-                (log-entry/make "Log 2" :warning 4)]
+    (let [logs [(log-entry/make "Log 1" :level :info :indent 0)
+                (log-entry/make "Log 2" :level :warning :indent 4)]
           original (bucket/grab {:data "test"}
                                 :logs logs
                                 :meta {:version 1 :author "test"})

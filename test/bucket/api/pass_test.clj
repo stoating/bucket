@@ -62,7 +62,7 @@
 
 (deftest pass-errors
   (let [ex (ex-info "Invalid" {})
-        err (bucket/grab :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
+        err (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
         res (bucket/pass err (fn [_] (bucket/grab :never)))]
     (is (= err (assoc res :logs [])))
     (is (= [[:warning "skipped pass bucket.api.pass-test/fn: the bucket has 2 errors"]]

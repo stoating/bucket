@@ -59,7 +59,7 @@
 (deftest consolidate-propagates-errors
   (testing "consolidate propagates inner bucket errors"
     (let [ex (RuntimeException. "err")
-          bucket-one (bucket/grab :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
+          bucket-one (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
           bucket-two (bucket/grab bucket-one)
           consolidated (bucket/consolidate bucket-two)]
       (is (= {:id (:id bucket-two)

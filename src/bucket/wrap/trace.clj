@@ -65,7 +65,7 @@
    (swap! logs log/log message
           :indent indent
           :level level
-          :check-secrets (and check? (:check-secrets opts true)))))
+          :check-secrets? (and check? (:check-secrets? opts true)))))
 
 (defn- render-args [args {:keys [args-limits log-limits secret-keys]}]
   (limit/render (vec args)
@@ -79,8 +79,13 @@
   (let [text (limit/render value
                            (limit/resolve-limits log-limits return-limits)
                            (fn [value] (secret/redact value (set secret-keys)))
-                           (fn [value] (-> value pp/pprint with-out-str str/trimr)))
-        pad (->> " " (repeat (count return-label)) (apply str))]
+                           (fn [value] (-> value
+                                           pp/pprint
+                                           with-out-str
+                                           str/trimr)))
+        pad (->> " "
+                 (repeat (count return-label))
+                 (apply str))]
     (->> text
          str/split-lines
          (str/join (str "\n" pad))
@@ -89,7 +94,12 @@
 (defn- unloggable
   "Log text for a value whose rendering threw `t`."
   [label t]
-  (str label "<could not be logged: " (-> t class .getSimpleName) ">"))
+  (str label
+       "<could not be logged: "
+       (-> t
+           class
+           .getSimpleName)
+       ">"))
 
 (defn- record-args!
   "Record the args: line from `rendered`, an `attempt` result."
@@ -113,7 +123,9 @@
     (not (contains? seen-before t))))
 
 (defn- describe-throw [t]
-  (str "threw " (-> t class .getSimpleName)
+  (str "threw " (-> t
+                    class
+                    .getSimpleName)
        (when-let [message (ex-message t)] (str ": " message))))
 
 (defn- record-throw!
@@ -177,7 +189,11 @@
          (fn? @v)
          (not (:macro m))
          (not (:protocol m))
-         (-> m :ns ns-name own-namespace? not))))
+         (-> m
+             :ns
+             ns-name
+             own-namespace?
+             not))))
 
 (defn- traced-fn
   "The function a funneled var holds: records calls inside `fill`,
@@ -195,6 +211,14 @@
 (defn- namespace-target? [t]
   (or (symbol? t) (instance? clojure.lang.Namespace t)))
 
+(defn- interned-vars-of
+  "Every var interned in namespace `t` (a symbol or a namespace)."
+  [t]
+  (-> t
+      the-ns
+      ns-interns
+      vals))
+
 (defn- funnelable-vars-of
   "The funnelable vars of namespace `t`. Throws for bucket's own
    namespaces and clojure.*."
@@ -204,7 +228,9 @@
       (throw (ex-info (str "funnel!: can't funnel " ns-sym
                            " (bucket's own namespaces and clojure.* are excluded)")
                       {:ns ns-sym})))
-    (->> ns-sym the-ns ns-interns vals (filter funnelable?))))
+    (->> ns-sym
+         interned-vars-of
+         (filter funnelable?))))
 
 (defn- target->vars
   "The vars a target of `funnel!` names: a var, or the funnelable
@@ -255,13 +281,21 @@
        (remove funneled?)
        (mapv funnel-var!)))
 
+(defn- restorable-vars
+  "The vars `unfunnel!` may restore for a target: the var itself, or every
+   var of a namespace (only the funneled ones are restored)."
+  [target]
+  (if (var? target)
+    [target]
+    (interned-vars-of target)))
+
 (defn unfunnel!
   "Restore the original functions of `targets` (vars or namespaces), or of
    every funneled var when called without arguments. Returns the vars
    restored."
   [& targets]
   (let [candidates (if (seq targets)
-                     (mapcat (fn [t] (if (var? t) [t] (-> t the-ns ns-interns vals))) targets)
+                     (mapcat restorable-vars targets)
                      (keys @funneled))]
     (->> candidates
          distinct
@@ -271,12 +305,14 @@
 (defn funneled-vars
   "The vars currently funneled."
   []
-  (-> @funneled keys set))
+  (-> @funneled
+      keys
+      set))
 
 ;;; collecting
 
 (def ^:private traced-keys
-  #{:log-limits :args-limits :return-limits :secret-keys :check-secrets
+  #{:log-limits :args-limits :return-limits :secret-keys :check-secrets?
     :log-return? :spacing :capture-stdout? :name :meta})
 
 (defn- written-text
@@ -388,7 +424,7 @@
    - :log-limits / :args-limits / :return-limits  limits for logged values
                                     (see bucket.log.limit)
    - :secret-keys    map keys always logged as <redacted>
-   - :check-secrets  redact log lines that look like passwords (default true)
+   - :check-secrets?  redact log lines that look like passwords (default true)
    - :log-return?    log return values (default true)
    - :spacing        indent per nesting level (default 4)
    - :capture-stdout? record printed output in the trace (default true)

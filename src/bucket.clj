@@ -88,8 +88,8 @@
        (pass (fn [x] (grab (inc x) :meta {:step 2})) :meta :take-first))
    ```"
   {:malli/schema [:=> [:cat bs/Bucket bs/BucketFunction [:* :any]] bs/Bucket]}
-  [bucket f & {:as options}]
-  (monad/bind bucket f (or options {})))
+  [bucket f & args]
+  (monad/bind bucket f (opts/keyword-args "pass" args)))
 
 (defn stir-in
   "Apply a plain function to the bucket's value (monadic fmap).
@@ -128,8 +128,8 @@
    [:=> [:cat Bucket [:* :any]] Bucket]
    ```"
   {:malli/schema [:=> [:cat bs/Bucket [:* :any]] bs/Bucket]}
-  [bucket & {:as options}]
-  (monad/join bucket (or options {})))
+  [bucket & args]
+  (monad/join bucket (opts/keyword-args "consolidate" args)))
 
 (defn- revealing
   "`f` taking marked arguments unwrapped. Exceptions are caught while the
@@ -175,17 +175,18 @@
    [:=> [:cat PureFunction [:* :any]] ifn?]
    ```"
   {:malli/schema [:=> [:cat ifn? [:* :any]] ifn?]}
-  [f & {:keys [unmark-args fn-name] :or {unmark-args :auto} :as options}]
-  (opts/check-choice! "bucketize" :unmark-args [:auto :never] unmark-args)
-  (when (contains? options :fn-name) (wrap/check-fn-name! "bucketize" fn-name))
-  (let [fname (or fn-name (format/fn-name f))
-        g (cond
-            (not= :never unmark-args) (revealing f fname)
-            fn-name (with-meta (fn [& args] (apply f args)) {:name fname})
-            :else f)]
-    (->> (dissoc options :unmark-args :fn-name)
-         (merge {:grab-args :auto})
-         (monad/lift g))))
+  [f & args]
+  (let [{:keys [unmark-args fn-name] :or {unmark-args :auto} :as options} (opts/keyword-args "bucketize" args)]
+    (opts/check-choice! "bucketize" :unmark-args [:auto :never] unmark-args)
+    (when (contains? options :fn-name) (wrap/check-fn-name! "bucketize" fn-name))
+    (let [fname (or fn-name (format/fn-name f))
+          g (cond
+              (not= :never unmark-args) (revealing f fname)
+              fn-name (with-meta (fn [& args] (apply f args)) {:name fname})
+              :else f)]
+      (->> (dissoc options :unmark-args :fn-name)
+           (merge {:grab-args :auto})
+           (monad/lift g)))))
 
 (defn recover
   "Handle a failed bucket. If `bucket` has errors, (f errors) is called with
@@ -207,8 +208,8 @@
        (pass greet))
    ```"
   {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}
-  [bucket f & {:as options}]
-  (monad/recover bucket f (or options {})))
+  [bucket f & args]
+  (monad/recover bucket f (opts/keyword-args "recover" args)))
 
 (defn brigade
   "Line steps up into one step, like a bucket brigade: the bucket is passed
@@ -257,8 +258,8 @@
    [:=> [:cat BucketSequence [:* :any]] Bucket]
    ```"
   {:malli/schema [:=> [:cat bs/BucketSequence [:* :any]] bs/Bucket]}
-  [buckets & {:as options}]
-  (monad/sequence-m buckets (or options {})))
+  [buckets & args]
+  (monad/sequence-m buckets (opts/keyword-args "gather" args)))
 
 (defn gather-with
   "Call a step (value -> Bucket) on each item and gather the results.
@@ -270,8 +271,8 @@
    [:=> [:cat BucketFunction [:sequential :any] [:* :any]] Bucket]
    ```"
   {:malli/schema [:=> [:cat bs/BucketFunction [:sequential :any] [:* :any]] bs/Bucket]}
-  [f xs & {:as options}]
-  (monad/map-m f xs (or options {})))
+  [f xs & args]
+  (monad/map-m f xs (opts/keyword-args "gather-with" args)))
 
 (defn grab
   "Grab a fresh Bucket, optionally with something in it (monadic pure).
@@ -280,23 +281,26 @@
    - (grab)                       empty bucket
    - (grab 42)                    bucket holding 42
    - (grab 42 :meta {...} ...)    value first, then options
-   - (grab :value 42 :meta {...}) options only
+   - (grab nil :errors [...])     options on a nil value
+
+   The first argument is always the value, so (grab :meta) holds :meta.
 
    Options:
-   - :value  - the value (default nil)
    - :logs   - vector of log entries (default [])
    - :errors - vector of errors (default []); each may be an exception, a
                message string, a map or nil, and any entry marks the bucket failed
    - :meta   - metadata map (default {})
    - :name   - name string; when omitted the bucket has no :name key
 
-   Unknown options throw (\"grab: unknown option :nmae (did you mean :name?)\").
+   Unknown options throw (\"grab: unknown option :nmae (did you mean :name?)\"),
+   and so do options that don't come in pairs (a single map after the value
+   included: write (grab nil :meta {...})) and a :value option.
 
    Schema:
    ```clojure
-   [:=> [:cat [:* [:cat :keyword :any]]] Bucket]
+   [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] Bucket]
    ```"
-  {:malli/schema [:=> [:cat [:* [:cat :keyword :any]]] bs/Bucket]}
+  {:malli/schema [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] bs/Bucket]}
   [& args]
   (apply monad/pure args))
 
@@ -312,11 +316,12 @@
    - :timestamp? prefix the file name with a timestamp (default true)
 
    Unknown options throw."
-  [bucket & {:keys [out] :or {out :both} :as options}]
-  (opts/check! "bucket/print" #{:out :dir :name :timestamp?} (or options {}))
-  (output/emit! out
-                (fn [] (print/->stdout bucket))
-                (fn [] (apply print/->file bucket (output/file-args options)))))
+  [bucket & args]
+  (let [{:keys [out] :or {out :both} :as options} (opts/keyword-args "bucket/print" args)]
+    (output/check-options! "bucket/print" #{} options)
+    (output/emit! out
+                  (fn [] (print/->stdout bucket))
+                  (fn [] (apply print/->file bucket (output/file-args options))))))
 
 ;;; tracing existing code (see bucket.wrap.trace)
 

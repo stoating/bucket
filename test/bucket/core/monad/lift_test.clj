@@ -20,7 +20,7 @@
           "lift creates a monadic function from a regular function")))
 
   (testing "lifted function on error"
-    (let [err (bucket/grab :errors [{:message "nope"}])
+    (let [err (bucket/grab nil :errors [{:message "nope"}])
           f (monad/lift inc)
           r (f err)]
       (is (= err r)

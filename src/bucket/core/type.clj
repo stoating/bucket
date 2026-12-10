@@ -36,12 +36,17 @@
 (defn failed?
   "True when the bucket's :errors vector is non-empty."
   [bucket]
-  (-> bucket :errors seq boolean))
+  (-> bucket
+      :errors
+      seq
+      boolean))
 
 (defn type-name
   "Class name of `x` for error messages (\"nil\" for nil)."
   [x]
-  (if (nil? x) "nil" (-> x class .getName)))
+  (if (nil? x) "nil" (-> x
+                         class
+                         .getName)))
 
 (defn make
   "Construct a Bucket from an options map (see `bucket-keys`). Unknown keys and

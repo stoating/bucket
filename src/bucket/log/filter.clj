@@ -1,9 +1,12 @@
 (ns bucket.log.filter
   "Filtering log entries by level, indent, time or message. bucket.log/filter
-   is the public front door; each function here takes the log vector, a
-   comparison type and a target value, and returns the kept entries as a vector."
+   is the public front door: it takes criteria like {:level [:gte :warning]}
+   (see `criteria`), checks them with `check-criterion!` and applies them with
+   `keep-matching`. Each filter function here takes the log vector, a
+   comparison and a target, and returns the kept entries as a vector."
   (:refer-clojure :exclude [time])
-  (:require [util.time :as time])
+  (:require [util.opts :as opts]
+            [util.time :as time])
   (:import [java.time Instant]))
 
 (def ^:private level-order
@@ -72,3 +75,45 @@
                    :neq (not match?)
                    false)))
              logs)))
+
+(def criteria
+  "The criteria bucket.log/filter takes: for each, the function that keeps
+   matching entries, the comparisons it accepts and an example."
+  {:level {:keep level :comparisons [:lte :gte :eq] :example [:gte :warning]}
+   :indent {:keep indent :comparisons [:lte :gte :eq] :example [:lte 4]}
+   :time {:keep time :comparisons [:lte :gte :eq] :example [:gte 1700000000000]}
+   :value {:keep value :comparisons [:eq :neq] :example [:neq #"heartbeat"]}})
+
+(defn- comparison-pair?
+  "Is `spec` a [comparison target] vector?"
+  [spec]
+  (and (vector? spec) (= 2 (count spec))))
+
+(defn- not-a-pair-message
+  "The error message for a criterion whose spec isn't [comparison target]."
+  [fn-name criterion spec]
+  (str fn-name ": " criterion " takes [comparison target], e.g. "
+       criterion " " (pr-str (get-in criteria [criterion :example]))
+       ", got " (pr-str spec)))
+
+(defn check-criterion!
+  "Throw unless `spec` is a valid [comparison target] for `criterion`: a
+   comparison it accepts and, for :level, a known level. Returns `spec`."
+  [fn-name criterion spec]
+  (when-not (comparison-pair? spec)
+    (throw (ex-info (not-a-pair-message fn-name criterion spec)
+                    {:fn fn-name :criterion criterion :value spec})))
+  (let [[comparison target] spec]
+    (opts/check-choice! fn-name criterion (get-in criteria [criterion :comparisons]) comparison)
+    (when (= :level criterion)
+      (opts/check-choice! fn-name :level (keys level-order) target)))
+  spec)
+
+(defn keep-matching
+  "The entries of `logs` that meet every criterion in `specs`, a map like
+   {:level [:gte :info] :value [:neq #\"heartbeat\"]}. No criteria keep every entry."
+  [logs specs]
+  (reduce (fn [kept [criterion [comparison target]]]
+            ((get-in criteria [criterion :keep]) kept comparison target))
+          (vec logs)
+          specs))

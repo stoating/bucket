@@ -232,14 +232,14 @@
               "log inherits indent from previous entry")))
 
       (testing "password redaction"
-        (let [logs (log/log initial-logs "password=secret123" :check-secrets true)]
+        (let [logs (log/log initial-logs "password=secret123" :check-secrets? true)]
           (is (= 1 (count logs)))
           (let [entry (first logs)]
             (is (= "* log redacted *" (:value entry))
                 "log redacts password-like content when redaction enabled"))))
 
       (testing "logging into a bucket sink"
-        (let [initial-bucket (bucket/grab :value {:status :ok})
+        (let [initial-bucket (bucket/grab {:status :ok})
               updated-bucket (log/log initial-bucket "bucket message" :level :warning)
               logs (:logs updated-bucket)]
           (is (map? updated-bucket))
@@ -273,7 +273,7 @@
           "print outputs all log entries with their levels to stdout")))
 
   (testing "printing logs from a bucket sink"
-    (let [bucket (-> (bucket/grab :value {:status :ok})
+    (let [bucket (-> (bucket/grab {:status :ok})
                      (log/log "bucket message" :level :warning)
                      (log/log "second message"))
           result (with-out-str
@@ -296,58 +296,74 @@
                   (assoc :time (inst-ms (.plusSeconds base-time 180))))
               (-> (log-entry/make "critical error" :level :critical :indent 6)
                   (assoc :time (inst-ms (.plusSeconds base-time 240))))]
-        bucket (assoc (bucket/grab :value {:status :ok}) :logs logs)]
-    (testing "default debug-only filtering"
-      (let [filtered (log/filter logs)]
+        bucket (assoc (bucket/grab {:status :ok}) :logs logs)]
+    (testing "no criteria keep every entry"
+      (is (= logs (log/filter logs))))
+
+    (testing "level filtering with :lte"
+      (let [filtered (log/filter logs :level [:lte :debug])]
         (is (= 1 (count filtered)))
-        (is (= :debug (:level (first filtered))))
         (is (= "debug msg" (:value (first filtered))))))
 
     (testing "level filtering with :gte"
-      (let [filtered (log/filter logs :type :gte :value :warning)]
+      (let [filtered (log/filter logs :level [:gte :warning])]
         (is (= 3 (count filtered)))
         (is (= [:warning :error :critical] (map :level filtered)))))
 
     (testing "level filtering with :eq"
-      (let [filtered (log/filter logs :type :eq :value :info)]
+      (let [filtered (log/filter logs :level [:eq :info])]
         (is (= 1 (count filtered)))
         (is (= :info (:level (first filtered))))))
 
     (testing "indent filtering"
-      (let [filtered (log/filter logs :mode :indent :type :gte :value 4)]
+      (let [filtered (log/filter logs :indent [:gte 4])]
         (is (= 2 (count filtered)))
         (is (= [:warning :critical] (map :level filtered))))
-      (let [filtered (log/filter logs :mode :indent :type :lte :value 2)]
+      (let [filtered (log/filter logs :indent [:lte 2])]
         (is (= 2 (count filtered)))
         (is (= [:debug :error] (map :level filtered)))))
 
     (testing "time filtering with millis value"
       (let [cutoff-ms (inst-ms (.plusSeconds base-time 120))
-            filtered (log/filter logs :mode :time :type :gte :value cutoff-ms)]
+            filtered (log/filter logs :time [:gte cutoff-ms])]
         (is (= 3 (count filtered)))
         (is (= [:warning :error :critical] (map :level filtered)))))
 
     (testing "time filtering with Instant value"
       (let [cutoff-instant (.plusSeconds base-time 120)
-            filtered (log/filter logs :mode :time :type :gte :value cutoff-instant)]
+            filtered (log/filter logs :time [:gte cutoff-instant])]
         (is (= 3 (count filtered)))
         (is (= [:warning :error :critical] (map :level filtered)))))
 
     (testing "value filtering with regex"
-      (let [filtered (log/filter logs :mode :value :type :eq :value #"(?i:error)")]
+      (let [filtered (log/filter logs :value [:eq #"(?i:error)"])]
         (is (= 2 (count filtered)))
         (is (= [:error :critical] (map :level filtered))))
-      (let [filtered (log/filter logs :mode :value :type :neq :value #"(?i:error)")]
+      (let [filtered (log/filter logs :value [:neq #"(?i:error)"])]
         (is (= 3 (count filtered)))
         (is (= [:debug :info :warning] (map :level filtered)))))
 
     (testing "bucket sink returns bucket"
-      (let [filtered-bucket (log/filter bucket :type :gte :value :info)
+      (let [filtered-bucket (log/filter bucket :level [:gte :info])
             filtered-logs (:logs filtered-bucket)]
         (is (map? filtered-bucket))
         (is (= {:status :ok} (:value filtered-bucket))
             "filtering preserves non-log bucket data")
-        (is (= [:info :warning :error :critical] (map :level filtered-logs)))))))
+        (is (= [:info :warning :error :critical] (map :level filtered-logs)))))
+
+    (testing "several criteria must all hold"
+      (is (= ["error msg"]
+             (map :value (log/filter logs :level [:gte :warning] :indent [:lte 2])))))
+
+    (testing "misuse throws"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: unknown option :levle"
+                            (log/filter logs :levle [:gte :info])))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: :level takes \[comparison target\]"
+                            (log/filter logs :level :warning)))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: invalid :value :gte"
+                            (log/filter logs :value [:gte "x"])))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: invalid :level :warn"
+                            (log/filter logs :level [:gte :warn]))))))
 
 (deftest convenience-functions-test
   (testing "debug function"
@@ -410,8 +426,8 @@
                   (log-entry/make "general info" :level :info)
                   (log-entry/make "warning" :level :warning)
                   (log-entry/make "error occurred" :level :error)]
-            info-and-above (log/filter logs :type :gte :value :info)
-            warning-and-above (log/filter logs :type :gte :value :warning)]
+            info-and-above (log/filter logs :level [:gte :info])
+            warning-and-above (log/filter logs :level [:gte :warning])]
         (is (= 3 (count info-and-above)))
         (is (= 2 (count warning-and-above))
             "filter enables different verbosity levels")))
@@ -419,7 +435,7 @@
     (testing "password redaction in CLI logging"
       (let [logs (-> []
                      (log/log "Starting authentication")
-                     (log/log "api_key=secret123" :check-secrets true)
+                     (log/log "api_key=secret123" :check-secrets? true)
                      (log/log "Authentication successful"))]
         (is (= 3 (count logs)))
         (is (= "* log redacted *" (:value (second logs)))
@@ -473,7 +489,7 @@
             "print with :out :both writes to both stdout and file"))))
 
   (testing "print writes to file"
-    (let [meta (bucket/grab :meta {:bucket-name "test-bucket" :total-items 42})
+    (let [meta (bucket/grab nil :meta {:bucket-name "test-bucket" :total-items 42})
           test-dir (str th/test-temp-root "/meta")]
       (meta/print meta :out :file :dir test-dir :timestamp? false :name "test")
       (let [file (io/file (str test-dir "/test-meta.edn"))
@@ -486,7 +502,7 @@
             "print writes metadata to edn file"))))
 
   (testing "print with :out :both writes to file and stdout"
-    (let [meta (bucket/grab :meta {:test-key "test-value"})
+    (let [meta (bucket/grab nil :meta {:test-key "test-value"})
           test-dir (str th/test-temp-root "/meta")
           stdout-output (with-out-str
                           (meta/print meta :out :both :dir test-dir :timestamp? false :name "both"))]
@@ -502,3 +518,24 @@
           [l1 l2] (clojure.string/split-lines text)]
       (is (clojure.string/ends-with? l1 ":  a"))
       (is (= (dec (count l1)) (clojure.string/index-of l2 "b"))))))
+
+(deftest log-at-test
+  (let [log-at @#'bucket.log/log-at]
+    (testing "appends the message at the given level, with the other options"
+      (let [[entry] (log-at :warning "log/warning" [] "careful" [:indent 2])]
+        (is (= ["careful" :warning 2] ((juxt :value :level :indent) entry)))))
+    (testing "the arguments must pair up"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: options must come in key/value pairs"
+                            (log-at :warning "log/warning" [] "m" [:indent]))))
+    (testing ":level is not an option of the level helpers"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: unknown option :level"
+                            (log-at :warning "log/warning" [] "m" [:level :info]))))))
+
+(deftest log-checks-options-test
+  (testing "log and the level helpers reject unknown options"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: unknown option :check-secrets \(:check-secrets -> did you mean :check-secrets\?\?\)"
+                          (log/log [] "m" :check-secrets true)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/info: unknown option :levl"
+                          (log/info [] "m" :levl :debug))))
+  (testing ":check-secrets? redacts password-like messages"
+    (is (= "* log redacted *" (:value (first (log/log [] "hunter2Secret!" :check-secrets? true)))))))

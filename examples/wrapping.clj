@@ -315,7 +315,8 @@
     :expect "all give 6; only the wrapped ones leave a trace."
     :code (let [b (b/grab 5)]
             (multi :stir-in (b/stir-in b inc)
-                   :thread-wrapped (-> b ((wrap inc)))
+                   :thread-wrapped (-> b
+                                       ((wrap inc)))
                    :pass-wrapped (b/pass b (wrap inc)))))
 
 (uc "comp, partial and anonymous functions"
@@ -355,7 +356,7 @@
 
 (uc "a flagged key in a config map"
     :expect "the key is hidden in `args:` and `returning:`, and the function sees the real value."
-    :code (wrap {:secret-keys #{:conn-str} :args-check-secrets false}
+    :code (wrap {:secret-keys #{:conn-str} :check-secrets? false}
                 (fn [cfg] (assoc cfg :connected (str/starts-with? (:conn-str cfg) "postgres://")))
                 {:host "db1" :conn-str "postgres://app:pw@db1/app"}))
 

@@ -144,9 +144,14 @@
                           (bucket/grab "data" :nmae "my-bucket")))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :errors\?"
                           (bucket/grab nil :error ["x"]))))
-  (testing "an even number of args that isn't all options is caught too"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :status"
-                          (bucket/grab :status :done))))
+  (testing "options after the value must come in pairs"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"grab: options must come in key/value pairs, got 1 argument: :done\. Is a key or a value missing\? The first argument is always the value"
+                          (bucket/grab :status :done)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"write \(grab nil :errors"
+                          (bucket/grab :errors ["x"]))))
+  (testing "the value is positional, not a :value option"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"grab: the value is the first argument, not a :value option"
+                          (bucket/grab 1 :value 2))))
   (testing "malformed option values throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":meta must be a map"
                           (bucket/grab 1 :meta [:a])))
@@ -166,3 +171,26 @@
              (:errors (bucket/grab nil :errors [ex "msg" {:code 1} nil]))))
       (is (bucket/failed? (bucket/grab nil :errors [nil])))
       (is (not (bucket/failed? (bucket/grab nil :errors [])))))))
+
+(deftest grab-first-argument-is-always-the-value-test
+  (testing "a keyword that is also an option name is still the value"
+    (is (= :meta (:value (bucket/grab :meta))))
+    (is (= :errors (:value (bucket/grab :errors :meta {:a 1}))))
+    (is (= {:a 1} (:meta (bucket/grab :errors :meta {:a 1}))))))
+
+(deftest grab-keyword-value-with-options-test
+  (testing "(grab :meta :meta {...}) holds :meta with that meta; no :value needed"
+    (let [grabbed (bucket/grab :meta :meta {:a :b})]
+      (is (= :meta (:value grabbed)))
+      (is (= {:a :b} (:meta grabbed)))))
+  (testing "a :value keyword in front shifts everything and is reported clearly"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"grab: options must come in key/value pairs, got 3 arguments: :meta :meta <value>"
+                          (bucket/grab :value :meta :meta {:a :b})))))
+
+(deftest grab-rejects-a-lone-map-after-the-value-test
+  (testing "(grab :meta {...}) explains how to write the meta"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"grab: options after the value come in key/value pairs, got one map after :meta\. .*\(grab nil :meta \{\.\.\.\}\)"
+                          (bucket/grab :meta {:a :b}))))
+  (testing "a map as the only argument is still the value"
+    (is (= {:a :b} (:value (bucket/grab {:a :b}))))))

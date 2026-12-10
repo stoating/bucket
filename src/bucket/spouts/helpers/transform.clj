@@ -50,7 +50,9 @@
 (defn serialize-to-edn
   "Serialize bucket to EDN string."
   [bucket]
-  (-> bucket prepare-bucket-for-edn pr-str))
+  (-> bucket
+      prepare-bucket-for-edn
+      pr-str))
 
 (defn serialize-to-json
   "Serialize bucket to JSON string using jsonista."

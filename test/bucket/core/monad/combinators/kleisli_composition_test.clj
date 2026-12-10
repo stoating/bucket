@@ -32,7 +32,7 @@
 
 (deftest kleisli-errors
   (testing "first function error stops composition"
-    (let [bad (fn [_] (bucket/grab :errors [{:message "bad"}]))
+    (let [bad (fn [_] (bucket/grab nil :errors [{:message "bad"}]))
           never (fn [_] (monad/pure :never))
           h (monad/>> bad never)
           r (h :x)]

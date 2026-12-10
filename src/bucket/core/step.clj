@@ -25,7 +25,10 @@
   [outer inner meta-strategy]
   (-> outer
       (assoc :value (:value inner)
-             :errors (-> outer :errors vec (into (:errors inner)))
+             :errors (-> outer
+                         :errors
+                         vec
+                         (into (:errors inner)))
              :meta (strategy/combine-meta meta-strategy [(:meta outer) (:meta inner)]))
       (update :logs into (:logs inner))
       type/untag-own))
@@ -102,7 +105,10 @@
    failed. `f` is a function (named per util.format/fn-name) or a name."
   [bucket op f]
   (str "skipped " op " " (if (string? f) f (format/fn-name f))
-       ": the bucket has " (-> bucket :errors count count-errors)))
+       ": the bucket has " (-> bucket
+                               :errors
+                               count
+                               count-errors)))
 
 (defn skip
   "Return failed `bucket` with its step `f` (run by `op`) skipped; when
@@ -117,11 +123,12 @@
 (defn log-recovered
   "Append an :info log entry to `bucket` recording recovery from `errors`."
   [bucket errors]
-  (log-entry/append bucket {:level :info
-                            :value (str "recovered from " (-> errors count count-errors) ": "
-                                        (->> errors
-                                             (map error-entry/describe)
-                                             (clojure.string/join "; ")))}))
+  (let [descriptions (->> errors
+                          (map error-entry/describe)
+                          (clojure.string/join "; "))]
+    (log-entry/append bucket {:level :info
+                              :value (str "recovered from " (count-errors (count errors))
+                                          ": " descriptions)})))
 
 ;;; several buckets
 
@@ -171,8 +178,12 @@
     {:id (ulid/ulid)
      :meta (strategy/combine-meta meta (map :meta bs))
      :value (mapv :value bs)
-     :logs (->> bs (map (partial tagged-entries :logs)) (strategy/combine-logs logs))
-     :errors (->> bs (map (partial tagged-entries :errors)) (strategy/combine-errors errors))}))
+     :logs (->> bs
+                (map (partial tagged-entries :logs))
+                (strategy/combine-logs logs))
+     :errors (->> bs
+                  (map (partial tagged-entries :errors))
+                  (strategy/combine-errors errors))}))
 
 ;;; calling plain functions on buckets (lift, wrap)
 

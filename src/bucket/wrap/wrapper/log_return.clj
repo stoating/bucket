@@ -16,18 +16,23 @@
   [value limits secret-keys]
   (let [text (limit/render value limits
                            (fn [value] (secret/redact value secret-keys))
-                           (fn [value] (-> value pp/pprint with-out-str str/trimr)))
-        pad (->> " " (repeat (count label)) (apply str))]
+                           (fn [value] (-> value
+                                           pp/pprint
+                                           with-out-str
+                                           str/trimr)))
+        pad (->> " "
+                 (repeat (count label))
+                 (apply str))]
     (->> text
          str/split-lines
          (str/join (str "\n" pad)))))
 
 (defn- append-return-line
   "`logs` with the returning: line appended at `indent`."
-  [logs indent text check-secrets]
+  [logs indent text check-secrets?]
   (log/log (vec logs) (str label text)
            :indent indent
-           :check-secrets check-secrets
+           :check-secrets? check-secrets?
            :indent-next indent))
 
 (defn log-return
@@ -40,7 +45,7 @@
 
    Args:
    - f: function (call-bucket -> Bucket)
-   - :check-secrets (optional keyword arg) if true, redact the whole entry when it
+   - :check-secrets? (optional keyword arg) if true, redact the whole entry when it
      looks password-like (default true)
    - :secret-keys (optional keyword arg) set of map keys whose values are always
      replaced with <redacted>, at any depth; combined with
@@ -51,8 +56,8 @@
      bucket.log.limit
 
    Returns: wrapped function that delegates to f and logs its result."
-  [f & {:keys [check-secrets secret-keys limits]
-        :or {check-secrets true
+  [f & {:keys [check-secrets? secret-keys limits]
+        :or {check-secrets? true
              secret-keys #{}
              limits []}}]
   (let [wrapped (fn [bucket]
@@ -67,5 +72,5 @@
                                                       secret-keys)))]
                         (if failure
                           (type/fail response failure)
-                          (update response :logs append-return-line indent text check-secrets))))))]
+                          (update response :logs append-return-line indent text check-secrets?))))))]
     (with-meta wrapped (meta f))))

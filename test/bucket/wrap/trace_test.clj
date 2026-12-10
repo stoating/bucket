@@ -85,7 +85,7 @@
       (is (= "job" (:name b)))
       (is (some #{[4 "args: [[0 1 ...+8]]"]} (lines b)))
       (is (not-any? (fn [x] (str/starts-with? (second x) "returning")) (lines b))))
-    (let [b (bucket/fill {:secret-keys #{:pw} :check-secrets false} (fn [] (login {:user "ann" :pw "x"})))]
+    (let [b (bucket/fill {:secret-keys #{:pw} :check-secrets? false} (fn [] (login {:user "ann" :pw "x"})))]
       (is (some #{[4 "args: [{:user \"ann\", :pw <redacted>}]"]} (lines b)))))
   (testing "unknown options throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :log-limits"
@@ -184,3 +184,15 @@
   (is (= [{:name "x"} inc [1]] (@#'trace/split-fill-args [{:name "x"} inc 1])))
   (is (= [{} inc []] (@#'trace/split-fill-args [nil inc])))
   (is (= [{} inc []] (@#'trace/split-fill-args [inc]))))
+
+(deftest interned-vars-of
+  (let [interned-vars-of @#'trace/interned-vars-of
+        vars (set (interned-vars-of 'bucket.wrap.trace-test))]
+    (is (contains? vars #'bucket.wrap.trace-test/total))
+    (is (= vars (set (interned-vars-of (the-ns 'bucket.wrap.trace-test))))
+        "a symbol and a namespace object name the same namespace")))
+
+(deftest restorable-vars
+  (let [restorable-vars @#'trace/restorable-vars]
+    (is (= [#'bucket.wrap.trace-test/total] (restorable-vars #'bucket.wrap.trace-test/total)))
+    (is (contains? (set (restorable-vars 'bucket.wrap.trace-test)) #'bucket.wrap.trace-test/report))))

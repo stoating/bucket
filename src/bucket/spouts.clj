@@ -14,6 +14,7 @@
             [bucket.meta :as meta]
             [bucket.core.step :as step]
             [bucket.core.type :as type]
+            [bucket.spouts.part :as part]
             [bucket.spouts.pour :as pour]
             [bucket.core.strategy :as strategy]
             [bucket.spouts.helpers.extract :as extract]
@@ -24,53 +25,77 @@
   [out own-out]
   (or own-out out))
 
-(defn spill
-  "Print a bucket's logs, meta and errors, optionally the whole bucket, and
-   return its :value.
+(defn- file-options
+  "The file options spill passes on to each print function: :dir and
+   :timestamp? as given (nil leaves the print function's default), and :name,
+   which defaults to the bucket's :name, else its :id."
+  [bucket {:keys [dir name timestamp?]}]
+  {:dir dir
+   :name (or name (:name bucket) (:id bucket))
+   :timestamp? timestamp?})
 
-   Options (each output takes :none | :stdout | :file | :both):
-   - :out           where logs, meta and errors go unless their own option
-                    says otherwise (default :both). Does not affect
-                    :bucket-out
+(defn spill
+  "Print a bucket's value, logs and errors, and any other part you ask for,
+   then return its :value.
+
+   Each output option takes :none | :stdout | :file | :both:
+   - :out           where the value, logs and errors go unless their own
+                    option says otherwise (default :both)
+   - :value-out     the value (default :out)
    - :log-out       logs (default :out)
-   - :meta-out      meta (default :out)
    - :error-out     errors, printed only when there are any (default :out)
+   - :meta-out      meta (default :none)
+   - :id-out        the id (default :none)
+   - :name-out      the name (default :none)
    - :bucket-out    the whole bucket (default :none)
+   :out never turns on meta, id, name or the whole bucket: set their own
+   options for those.
+
+   Other options:
    - :exit          when the bucket has errors: :continue (default) | :success
                     | :fail. The last two end the process with System/exit
                     (status 0 or 1); only use them in scripts
-   - :out-dir       directory for all files (default per output: out/<name>/
-                    for a named bucket, else ./logs, ./meta, ./errors, ./bucket)
+   - :dir           directory for all files (default per output: out/<name>/
+                    for a named bucket, else ./value, ./logs, ./errors, ./meta,
+                    ./id, ./name, ./bucket)
+   - :name          base file name (default the bucket's :name, else its :id)
+   - :timestamp?    prefix file names with a timestamp (default true)
    - :require-value throw when :value is nil (default false)
 
-   (spill b :out :stdout)                  ; logs, meta and errors to stdout
-   (spill b :out :file :error-out :both)   ; all to file, errors also to stdout
+   (spill b :out :stdout)                     ; value, logs and errors to stdout
+   (spill b :out :file :error-out :both)      ; all to file, errors also to stdout
+   (spill b :id-out :stdout :meta-out :both)  ; also the id, and the meta
 
-   Files are named after the bucket's :name, or its :id when it has no name.
-   Unknown options and an invalid :out throw."
-  [bucket & {:keys [out log-out meta-out error-out bucket-out exit out-dir require-value]
-             :or {out :both
-                  bucket-out :none
-                  exit :continue
-                  require-value false}
-             :as options}]
-  (opts/check! "spill" #{:out :log-out :meta-out :error-out :bucket-out :exit :out-dir :require-value}
-               (or options {}))
-  (opts/check-choice! "spill" :out output/modes out)
-  (let [name (or (:name bucket) (:id bucket))
-        log-out (part-out out log-out)
-        meta-out (part-out out meta-out)
-        error-out (part-out out error-out)
-        log-formatter (extract/output-formatter log-out log/print {:out log-out :dir out-dir :name name})
-        meta-formatter (extract/output-formatter meta-out meta/print {:out meta-out :dir out-dir :name name})
-        bucket-formatter (extract/output-formatter bucket-out bucket/print {:out bucket-out :dir out-dir :name name})
-        error-formatter (extract/output-formatter error-out error/handle {:out error-out :dir out-dir :name name :exit exit})]
-    (extract/spill-formatted bucket
-                             :log-formatter log-formatter
-                             :meta-formatter meta-formatter
-                             :error-formatter error-formatter
-                             :bucket-formatter bucket-formatter
-                             :require-value require-value)))
+   Parts are printed in the order id, name, logs, meta, errors, value, whole
+   bucket. :dir, :name and :timestamp? mean what they mean for bucket/print,
+   bucket.log/print, bucket.meta/print and bucket.error/handle, which spill
+   calls. Unknown options and an invalid :out throw."
+  [bucket & args]
+  (let [{:keys [out value-out log-out error-out meta-out id-out name-out bucket-out exit require-value]
+         :or {out :both
+              meta-out :none
+              id-out :none
+              name-out :none
+              bucket-out :none
+              exit :continue
+              require-value false}
+         :as options} (opts/keyword-args "spill" args)]
+    (opts/check! "spill" #{:out :value-out :log-out :error-out :meta-out :id-out :name-out
+                           :bucket-out :exit :dir :name :timestamp? :require-value}
+                 options)
+    (opts/check-choice! "spill" :out output/modes out)
+    (let [files (file-options bucket options)
+          formatter (fn [mode print-fn & extra]
+                      (extract/output-formatter mode print-fn (apply assoc files :out mode extra)))]
+      (extract/spill-formatted bucket
+                               :id-formatter (formatter id-out (partial part/print :id))
+                               :name-formatter (formatter name-out (partial part/print :name))
+                               :log-formatter (formatter (part-out out log-out) log/print)
+                               :meta-formatter (formatter meta-out meta/print)
+                               :error-formatter (formatter (part-out out error-out) error/handle :exit exit)
+                               :value-formatter (formatter (part-out out value-out) (partial part/print :value))
+                               :bucket-formatter (formatter bucket-out bucket/print)
+                               :require-value require-value))))
 
 (defn pour-in
   "Fill `to-bucket` with `from-bucket`: the first argument is the bucket being
@@ -83,7 +108,8 @@
    filled.
 
    Options:
-   - :pour-type  how the values combine (see bucket.spouts.pour):
+   - :type       the type of pour, how the values combine (see
+                 bucket.spouts.pour):
                    :auto (default) chosen by the values' types via the
                      bucket.spouts.pour/Pour protocol: a function is applied to the
                      to-value, maps merge, sequences concatenate, sets union,
@@ -96,46 +122,48 @@
                  share kept once | :chronological | :take-first | :take-last |
                  :drop | [:keep-if pred] | fn (see bucket.core.strategy)
    - :errors     :collect (default) both buckets' errors | :take-first | fn
-   - :meta-merge-type  :merge (default, to's meta wins) | :snapshot (to's meta,
-                 with from's appended under :previous-buckets)
-   - :new-name   name for the result
+   - :meta       :merge (default, to's meta wins) | :take-first | :take-last |
+                 [:take-if pred] | fn, as for gather, over [from-meta to-meta] |
+                 :snapshot (to's meta, with from's appended under
+                 :previous-buckets)
+   - :name       name for the result (default to-bucket's :name)
 
    Entries poured in from from-bucket record its id under :bucket. If either
    bucket failed, the values are not combined and :value is nil. An exception
    while combining becomes an error. Unknown options throw."
-  [to-bucket from-bucket & {:keys [new-name meta-merge-type pour-type logs errors]
-                            :or {meta-merge-type :merge
-                                 pour-type :auto
-                                 logs :concat
-                                 errors :collect}
-                            :as options}]
-  (opts/check! "pour-in" #{:new-name :meta-merge-type :pour-type :logs :errors} (or options {}))
-  (opts/check-choice! "pour-in" :pour-type pour/pour-types pour-type fn? "a function")
-  (opts/check-choice! "pour-in" :meta-merge-type [:merge :snapshot] meta-merge-type)
-  (strategy/check-logs! "pour-in" logs)
-  (strategy/check-errors! "pour-in" errors)
-  (step/check-buckets! "pour-in" [to-bucket from-bucket])
-  (let [;; only entries from a different bucket get an origin tag, so strategies
-        ;; (e.g. [:keep-if pred]) see the entries as they end up in the result
-        tagged (fn [k b] (if (= (:id b) (:id to-bucket))
-                           (vec (get b k))
-                           (type/tag (get b k) (:id b))))
-        name (or new-name (:name to-bucket))
-        base (cond-> {:id (:id to-bucket)
-                      :meta (if (= :snapshot meta-merge-type)
-                              (pour/snapshot-meta from-bucket to-bucket)
-                              (merge (:meta from-bucket) (:meta to-bucket)))
-                      :value nil
-                      :logs (->> [(tagged :logs from-bucket) (tagged :logs to-bucket)]
-                                 (strategy/combine-logs logs)
-                                 vec)
-                      :errors (strategy/combine-errors errors [(tagged :errors from-bucket) (tagged :errors to-bucket)])}
-               name (assoc :name name))
-        result (if (type/failed? base)
-                 base
-                 (type/try-catching (fn [t] (type/fail base t))
-                                    (fn [] (assoc base :value (pour/combine pour-type (:value from-bucket) (:value to-bucket))))))]
-    (type/untag-own result)))
+  [to-bucket from-bucket & args]
+  (let [{:keys [name meta logs errors]
+         pour-type :type
+         :or {meta :merge
+              pour-type :auto
+              logs :concat
+              errors :collect}
+         :as options} (opts/keyword-args "pour-in" args)]
+    (opts/check! "pour-in" #{:name :meta :type :logs :errors} options)
+    (opts/check-choice! "pour-in" :type pour/pour-types pour-type fn? "a function")
+    (strategy/check-meta! "pour-in" meta [:snapshot])
+    (strategy/check-logs! "pour-in" logs)
+    (strategy/check-errors! "pour-in" errors)
+    (step/check-buckets! "pour-in" [to-bucket from-bucket])
+    (let [;; only entries from a different bucket get an origin tag, so strategies
+          ;; (e.g. [:keep-if pred]) see the entries as they end up in the result
+          tagged (fn [k b] (if (= (:id b) (:id to-bucket))
+                             (vec (get b k))
+                             (type/tag (get b k) (:id b))))
+          result-name (or name (:name to-bucket))
+          base (cond-> {:id (:id to-bucket)
+                        :meta (pour/combine-meta meta from-bucket to-bucket)
+                        :value nil
+                        :logs (->> [(tagged :logs from-bucket) (tagged :logs to-bucket)]
+                                   (strategy/combine-logs logs)
+                                   vec)
+                        :errors (strategy/combine-errors errors [(tagged :errors from-bucket) (tagged :errors to-bucket)])}
+                 result-name (assoc :name result-name))
+          result (if (type/failed? base)
+                   base
+                   (type/try-catching (fn [t] (type/fail base t))
+                                      (fn [] (assoc base :value (pour/combine pour-type (:value from-bucket) (:value to-bucket))))))]
+      (type/untag-own result))))
 
 (defn drain-logs
   "Extract just the logs vector from a bucket. Returns the :logs vector."

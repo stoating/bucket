@@ -220,7 +220,7 @@
   (testing "argument logging redacts password-like values by default"
     (let [resp (wrap/wrap (fn [_ _] :ok) (bucket/grab "user") (bucket/grab "password=hunter2"))]
       (is (= "* log redacted *" (:value (second (:logs resp))))))
-    (let [resp (wrap/wrap {:args-check-secrets false} (fn [_ _] :ok)
+    (let [resp (wrap/wrap {:check-secrets? false} (fn [_ _] :ok)
                           (bucket/grab "user") (bucket/grab "password=hunter2"))]
       (is (= "args: [\"user\" \"password=hunter2\"]" (:value (second (:logs resp))))))))
 
@@ -303,7 +303,7 @@
   (testing "secrets are redacted"
     (let [line (fn [opts v] (:value (nth (:logs (wrap/wrap (merge {:log-return? true} opts) identity (bucket/grab v))) 2)))]
       (is (= "returning: {:user \"ann\", :pw <redacted>}"
-             (line {:secret-keys #{:pw} :args-check-secrets false} {:user "ann" :pw "x"})))
+             (line {:secret-keys #{:pw} :check-secrets? false} {:user "ann" :pw "x"})))
       (is (= "* log redacted *" (line {} {:user "ann" :pw "x"}))
           "the password heuristic hides the whole line, like it does for args")
       (is (= "returning: <redacted>" (line {} (secret/mark "t0k"))))))

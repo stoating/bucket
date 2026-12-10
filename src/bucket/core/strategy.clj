@@ -49,10 +49,13 @@
 (defn- keep-if? [s] (tagged-pred? :keep-if s))
 
 (defn check-meta!
-  "Throw unless `s` is a valid :meta strategy (see namespace doc)."
-  [fn-name s]
-  (opts/check-choice! fn-name :meta (remove #{:take-if} meta-choices) s
-                      (fn [s] (or (fn? s) (take-if? s))) "[:take-if pred], or a function"))
+  "Throw unless `s` is a valid :meta strategy (see namespace doc), or one of
+   `extra-choices`, the caller's own named strategies (pour-in's :snapshot)."
+  ([fn-name s]
+   (check-meta! fn-name s []))
+  ([fn-name s extra-choices]
+   (opts/check-choice! fn-name :meta (concat (remove #{:take-if} meta-choices) extra-choices) s
+                       (fn [s] (or (fn? s) (take-if? s))) "[:take-if pred], or a function")))
 
 (defn check-logs!
   "Throw unless `s` is a valid :logs strategy (see namespace doc)."
@@ -72,7 +75,10 @@
   (let [metas (vec metas)]
     (cond
       (fn? strategy) (strategy metas)
-      (take-if? strategy) (or (->> metas (filter (second strategy)) first) {})
+      (take-if? strategy) (or (->> metas
+                                   (filter (second strategy))
+                                   first)
+                              {})
       :else (case strategy
               :merge (apply merge {} metas)
               :take-first (or (first metas) {})
@@ -98,10 +104,14 @@
     (vec
      (cond
        (fn? strategy) (strategy log-vecs)
-       (keep-if? strategy) (->> log-vecs (reduce append-logs []) (filter (second strategy)))
+       (keep-if? strategy) (->> log-vecs
+                                (reduce append-logs [])
+                                (filter (second strategy)))
        :else (case strategy
                :concat (reduce append-logs [] log-vecs)
-               :chronological (->> log-vecs (reduce append-logs []) (sort-by :time))
+               :chronological (->> log-vecs
+                                   (reduce append-logs [])
+                                   (sort-by :time))
                :take-first (first log-vecs)
                :take-last (peek log-vecs)
                :drop [])))))
@@ -116,4 +126,6 @@
        (strategy error-vecs)
        (case strategy
          :collect (apply concat error-vecs)
-         :take-first (->> error-vecs (filter seq) first))))))
+         :take-first (->> error-vecs
+                          (filter seq)
+                          first))))))

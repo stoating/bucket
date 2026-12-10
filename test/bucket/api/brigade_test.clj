@@ -42,7 +42,7 @@
 
 (deftest brigade-error-short-circuit
   (testing "brigade short-circuits on error"
-    (let [fail (fn [_] (bucket/grab :errors [{:message "fail"}]))
+    (let [fail (fn [_] (bucket/grab nil :errors [{:message "fail"}]))
           next (fn [x] (bucket/grab (inc x)))
           pipeline (bucket/brigade fail next)
           err (fail :any)
@@ -113,7 +113,10 @@
     (is (= 2 (:value ((bucket/brigade (fn [x] (bucket/grab (inc x)))) 1))))
     (is (bucket/failed? ((bucket/brigade (fn [_] (throw (ex-info "boom" {})))) 1)))
     (is (re-find #"brigade: the step must return a bucket"
-                 (-> ((bucket/brigade (fn [x] (* 2 x))) 1) :errors first :message)))))
+                 (-> ((bucket/brigade (fn [x] (* 2 x))) 1)
+                     :errors
+                     first
+                     :message)))))
 
 (deftest brigade-is-a-step
   (let [add1 (fn [x] (bucket/grab (inc x)))

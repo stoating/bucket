@@ -22,7 +22,7 @@
 (deftest summarize-error-bucket-test
   (testing "summarizes bucket with exception"
     (let [ex (ex-info "Test error" {})
-          bucket (bucket/grab :errors [ex])
+          bucket (bucket/grab nil :errors [ex])
           summary (spouts/summarize bucket)]
       (is (= {:id (:id bucket)
               :meta (:meta bucket)
@@ -34,7 +34,7 @@
 
 (deftest summarize-message-error-bucket-test
   (testing "summarizes bucket with message error"
-    (let [bucket (bucket/grab :errors ["error message" "another"])
+    (let [bucket (bucket/grab nil :errors ["error message" "another"])
           summary (spouts/summarize bucket)]
       (is (= {:id (:id bucket)
               :meta (:meta bucket)

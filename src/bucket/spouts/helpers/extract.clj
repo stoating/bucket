@@ -18,7 +18,8 @@
         (println value)))))
 
 (defn spill-formatted
-  "Spill a bucket through formatters, in order logs, meta, errors, whole bucket.
+  "Spill a bucket through formatters, in order id, name, logs, meta, errors,
+   value, whole bucket.
 
   Each formatter is called with the whole bucket and may print as a side effect
   and/or return a string, which is printed to `out`; nil formatters are skipped.
@@ -26,20 +27,21 @@
   Args (bucket positional, the rest keyword arguments):
   - bucket: Bucket map
   - out: output stream/writer (optional, defaults to *out*)
-  - log-formatter, meta-formatter, error-formatter, bucket-formatter:
-    functions (bucket -> nil or string)
+  - id-formatter, name-formatter, log-formatter, meta-formatter,
+    error-formatter, value-formatter, bucket-formatter: functions
+    (bucket -> nil or string)
   - require-value: boolean, when true checks if :value is nil (default false)
   - op: name of the public function, used in the error message (default \"spill\")
 
   Returns the :value (throws if nil and require-value is true)"
-  [bucket & {:keys [out log-formatter meta-formatter error-formatter bucket-formatter require-value op]
+  [bucket & {:keys [out id-formatter name-formatter log-formatter meta-formatter
+                   error-formatter value-formatter bucket-formatter require-value op]
              :or {out *out*
                   require-value false
                   op "spill"}}]
-  (apply-formatter log-formatter bucket out)
-  (apply-formatter meta-formatter bucket out)
-  (apply-formatter error-formatter bucket out)
-  (apply-formatter bucket-formatter bucket out)
+  (doseq [formatter [id-formatter name-formatter log-formatter meta-formatter
+                     error-formatter value-formatter bucket-formatter]]
+    (apply-formatter formatter bucket out))
   (let [value (:value bucket)]
     (when (and require-value (nil? value))
       (throw (ex-info (str op ": the bucket's value is nil, but :require-value is true. "
@@ -58,7 +60,9 @@
   Returns: handler function or nil if output-mode is :none"
   [output-mode output-fn opts]
   (when (not= output-mode :none)
-    (let [extra-args (->> opts (apply concat) vec)]
+    (let [extra-args (->> opts
+                          (apply concat)
+                          vec)]
       (fn [data]
         (apply output-fn data extra-args)
         nil))))

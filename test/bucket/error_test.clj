@@ -123,3 +123,9 @@
   (testing "each error gets a numbered heading, then its indented details"
     (let [text (error-print/errors-text [{:message "first" :bucket "b1"} {:message "second"}])]
       (is (str/starts-with? text "error 1/2: first\n  from bucket: b1\nerror 2/2: second")))))
+
+(deftest not-a-vector-error
+  (let [error (@#'bucket.error.entry/not-a-vector-error (Exception. "bare"))]
+    (is (= ":errors must be a vector of errors, got java.lang.Exception; wrap a single error in a vector: [x]"
+           (ex-message error)))
+    (is (instance? Exception (:errors (ex-data error))))))

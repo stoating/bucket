@@ -38,7 +38,11 @@
   (str (java.nio.file.Files/createTempDirectory "bucket-usecases" (make-array java.nio.file.attribute.FileAttribute 0))))
 
 (defn files-under [dir]
-  (->> (file-seq (io/file dir)) (filter (fn [x] (.isFile x))) (map (fn [x] (.getPath x))) sort vec))
+  (->> (file-seq (io/file dir))
+       (filter (fn [x] (.isFile x)))
+       (map (fn [x] (.getPath x)))
+       sort
+       vec))
 
 (defn rel [root path] (str/replace path (str root "/") ""))
 
@@ -49,12 +53,12 @@
 
 (defn- spill-to-tmp
   "Report harness only, not part of the library: call `spouts/spill` with its
-   :out-dir pointed at a fresh temp dir, so the files spill writes don't land in
+   :dir pointed at a fresh temp dir, so the files spill writes don't land in
    the repo, and return the value plus the files written. The case's stdout is
    captured by `run-case`."
   [bk & opts]
   (let [dir (tmp-dir)
-        value (apply spouts/spill bk :out-dir dir opts)]
+        value (apply spouts/spill bk :dir dir opts)]
     {:value value
      :files (mapv (comp strip-ts (fn [x] (rel dir x))) (files-under dir))}))
 
@@ -105,11 +109,15 @@
 
 (uc "stir-in pure functions"
     :expect "the value goes through each function, and logs are untouched."
-    :code (-> (b/grab "  Hello ") (b/stir-in str/trim) (b/stir-in str/upper-case)))
+    :code (-> (b/grab "  Hello ")
+              (b/stir-in str/trim)
+              (b/stir-in str/upper-case)))
 
 (uc "stir-in a function that throws"
     :expect "the exception becomes the bucket's error, so the chain can carry on short-circuiting."
-    :code (-> (b/grab "abc") (b/stir-in parse-long) (b/stir-in inc))
+    :code (-> (b/grab "abc")
+              (b/stir-in parse-long)
+              (b/stir-in inc))
     :check (fn [{:keys [thrown]}]
              (when thrown
                "an exception inside `stir-in` escapes as a raw throw instead of becoming one of the bucket's errors.")))
@@ -294,8 +302,8 @@
     :code (spouts/pour-in (b/grab 2 :logs (log/log [] "new")) (b/grab 1 :logs (log/log [] "old")))
     :check (fn [{:keys [thrown value]}]
              (cond
-               thrown (str "the default `:pour-type` throws `" (.getSimpleName (class thrown)) "`.")
-               (not= [1 2] (:value value)) "the default `:pour-type` doesn't combine plain values sensibly.")))
+               thrown (str "the default `:type` throws `" (.getSimpleName (class thrown)) "`.")
+               (not= [1 2] (:value value)) "the default `:type` doesn't combine plain values sensibly.")))
 
 (uc "pour-in :auto by type"
     :expect "a function is applied, maps merge (to wins), sequences concatenate, sets union, nil gives the other value."
@@ -311,39 +319,39 @@
     :expect "`[from-value to-value]`, logs from both, and meta merged."
     :code (spouts/pour-in (b/grab 2 :meta {:b 2} :logs (log/log [] "to"))
                             (b/grab 1 :meta {:a 1} :logs (log/log [] "from"))
-                            :pour-type :gather))
+                            :type :gather))
 
 (uc "pour-in :drop"
     :expect "the to-bucket's value only."
-    :code (spouts/pour-in (b/grab :new) (b/grab :old) :pour-type :drop))
+    :code (spouts/pour-in (b/grab :new) (b/grab :old) :type :drop))
 
 (uc "pour-in :stir-in with a function"
     :expect "the from-bucket's function is applied to the to-bucket's value."
-    :code (spouts/pour-in (b/grab 41) (b/grab inc) :pour-type :stir-in))
+    :code (spouts/pour-in (b/grab 41) (b/grab inc) :type :stir-in))
 
 (uc "pour-in with README pour types"
     :expect "a clear error naming the valid pour types (the README used to document `:drop-old`)."
-    :code (spouts/pour-in (b/grab :new) (b/grab :old) :pour-type :drop-old)
+    :code (spouts/pour-in (b/grab :new) (b/grab :old) :type :drop-old)
     :check (fn [{:keys [thrown]}]
              (when (or (nil? thrown) (str/includes? (str (ex-message thrown)) "No matching clause"))
                "an unknown pour type isn't reported clearly.")))
 
 (uc "pour a failed bucket into a good one"
     :expect "the result is failed. An error shouldn't vanish."
-    :code (spouts/pour-in (b/grab 2) (b/grab nil :errors [(ex-info "upstream failed" {})]) :pour-type :gather)
+    :code (spouts/pour-in (b/grab 2) (b/grab nil :errors [(ex-info "upstream failed" {})]) :type :gather)
     :check (fn [{:keys [value]}]
              (when (and (bucket-like? value) (not (b/failed? value)))
                "`pour-in` silently drops the from-bucket's errors.")))
 
 (uc "pour a good bucket into a failed one"
     :expect "the result is failed."
-    :code (spouts/pour-in (b/grab nil :errors [(ex-info "this step failed" {})]) (b/grab 1) :pour-type :gather))
+    :code (spouts/pour-in (b/grab nil :errors [(ex-info "this step failed" {})]) (b/grab 1) :type :gather))
 
 (uc "pour a bucket into one derived from it"
     :expect "`:concat` keeps every event, but the history the two share is the same entries, so \"loaded\" appears once."
     :code (let [loaded (b/grab [3 1 2] :logs (log/log [] "loaded"))
                 sorted (b/pass loaded (fn [xs] (b/grab (sort xs) :logs (log/log [] "sorted"))))]
-            (spouts/pour-in sorted loaded :pour-type :drop))
+            (spouts/pour-in sorted loaded :type :drop))
     :check (fn [{:keys [value]}]
              (when (> (count (filter (fn [x] (= "loaded" (:value x))) (:logs value))) 1)
                "the history the two buckets share is duplicated.")))
@@ -351,8 +359,10 @@
 (uc "pour-in log strategies"
     :expect "each strategy picks a different part of the combined logs."
     :code (let [to (b/grab 2 :logs (log/log [] "to: start"))
-                from (b/grab 1 :logs (-> [] (log/log "from: ok") (log/log "from: retry" :level :warning)))
-                logs (fn [& more] (mapv :value (:logs (apply spouts/pour-in to from :pour-type :drop more))))]
+                from (b/grab 1 :logs (-> []
+                                         (log/log "from: ok")
+                                         (log/log "from: retry" :level :warning)))
+                logs (fn [& more] (mapv :value (:logs (apply spouts/pour-in to from :type :drop more))))]
             {:concat (logs)
              :take-first (logs :logs :take-first)
              :take-last (logs :logs :take-last)
@@ -367,11 +377,11 @@
                 c (b/grab 2 :logs (log/log [] "c: second"))
                 _ (Thread/sleep 2)
                 a2 (b/pass a (fn [x] (b/grab x :logs (log/log [] "a: third" :indent 4))))]
-            (spouts/pour-in c a2 :pour-type :gather :logs :chronological)))
+            (spouts/pour-in c a2 :type :gather :logs :chronological)))
 
 (uc "pour-in :snapshot meta"
     :expect "the from-bucket's meta is recorded under `:previous-buckets`."
-    :code (spouts/pour-in (b/grab 2 :meta {:step 2}) (b/grab 1 :meta {:step 1}) :pour-type :drop :meta-merge-type :snapshot))
+    :code (spouts/pour-in (b/grab 2 :meta {:step 2}) (b/grab 1 :meta {:step 1}) :type :drop :meta :snapshot))
 
 ;;; ---------------------------------------------------------------- 6. spouts
 
@@ -387,12 +397,12 @@
              :ts-is-recent (< (- (System/currentTimeMillis) (spouts/drain-timestamp bk)) 60000)}))
 
 (uc "spill to stdout only"
-    :expect "the logs and meta are printed and the value is returned, with no files."
+    :expect "the value and logs are printed and the value is returned, with no files."
     :code (spill-to-tmp (wrap add (b/grab 1) (b/grab 2))
                         :out :stdout))
 
 (uc "spill with default options"
-    :expect "per the docstring, logs, meta and errors to stdout and files, and the full bucket only if asked (`:bucket-out` defaults to `:none`)."
+    :expect "per the docstring, the value, logs and errors to stdout and files; meta, id, name and the full bucket only if asked (they default to `:none`)."
     :code (spill-to-tmp (b/grab 1 :name "job-1" :logs (log/log [] "done")))
     :check (fn [{:keys [value out]}]
              (let [problems (cond-> []
@@ -434,8 +444,8 @@
     :expect "a clear exception that names `spill`."
     :code (spouts/spill (b/grab nil) :out :none :require-value true)
     :check (fn [{:keys [out thrown]}]
-             (when (or (str/includes? (str out (some-> thrown ex-message)) "spill-formatted")
-                       (not (str/starts-with? (str (some-> thrown ex-message)) "spill:")))
+             (when (or (str/includes? (str out (ex-message thrown)) "spill-formatted")
+                       (not (str/starts-with? (str (ex-message thrown)) "spill:")))
                "the message doesn't point the user at `spill`.")))
 
 (uc "serialize to EDN and read it back"
@@ -455,11 +465,11 @@
     :expect "valid JSON with the error message."
     :code (reserve/serialize-bucket (b/grab #{:a} :errors [(ex-info "boom" {}) "trace"]) :format :json :out :none))
 
-(uc "summarize and collect-metrics"
+(uc "summarize and log-metrics"
     :expect "a compact overview."
     :code (let [bk (wrap add (b/grab 1) (b/grab 2))]
             (multi :summarize (reserve/summarize bk)
-                   :collect-metrics (update (reserve/collect-metrics bk) :time-span some?))))
+                   :log-metrics (update (reserve/log-metrics bk) :time-span some?))))
 
 (uc "collect-errors over mixed buckets"
     :expect "every error entry, each recording which bucket it came from."
@@ -479,8 +489,12 @@
 
 (uc "filter logs to warnings and above"
     :expect "only the warning and the error remain."
-    :code (-> (b/grab 1 :logs (-> [] (log/debug "d") (log/info "i") (log/warning "w") (log/error "e")))
-              (log/filter :type :gte :value :warning)
+    :code (-> (b/grab 1 :logs (-> []
+                                  (log/debug "d")
+                                  (log/info "i")
+                                  (log/warning "w")
+                                  (log/error "e")))
+              (log/filter :level [:gte :warning])
               :logs
               (->> (map :value))))
 

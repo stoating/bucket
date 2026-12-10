@@ -28,7 +28,10 @@
         spaces (str/join (repeat indent " "))
         prefix (format "%s - %-8s:%s" timestamp log-level spaces)
         ;; continuation lines of a multi-line message line up under its start
-        continuation (->> " " (repeat (count prefix)) str/join (str "\n"))]
+        continuation (->> " "
+                          (repeat (count prefix))
+                          str/join
+                          (str "\n"))]
     (->> (str/replace (str value) #"\r?\n" continuation)
          (str prefix))))
 
@@ -91,8 +94,14 @@
    The compiler's eval123 and __456 parts are dropped. Anything else (a
    keyword, a set, a Java object) is named by its class."
   [f]
-  (or (some-> f meta :name str)
-      (let [[ns-raw & pieces] (-> f class .getName (str/split #"\$"))
+  (or (some-> f
+              meta
+              :name
+              str)
+      (let [[ns-raw & pieces] (-> f
+                                  class
+                                  .getName
+                                  (str/split #"\$"))
             ns-part (if (seq pieces) (clojure.lang.Compiler/demunge ns-raw) ns-raw)
             pieces (->> pieces
                         (map (fn [piece] (str/replace piece #"__\d+$" "")))
@@ -104,7 +113,10 @@
           :else
           (let [names (map (fn [piece] (clojure.lang.Compiler/demunge piece)) pieces)
                 local (last names)
-                parent (->> names butlast (remove #{"fn"}) last)]
+                parent (->> names
+                            butlast
+                            (remove #{"fn"})
+                            last)]
             (str ns-part "/" (if (and (= "fn" local) parent)
                                (str parent "/fn")
                                local)))))))

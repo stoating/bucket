@@ -25,7 +25,9 @@
 (defn fmap
   "Apply the plain function `f` to the value inside `mv`."
   [m f mv]
-  (bind m mv (fn [x] (->> x f (pure m)))))
+  (bind m mv (fn [x] (->> x
+                          f
+                          (pure m)))))
 
 (defn join
   "Flatten a monadic value whose value is itself a monadic value."

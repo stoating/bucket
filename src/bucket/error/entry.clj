@@ -53,7 +53,9 @@
   (if-let [exception (and (::scrub entry) (:exception entry))]
     (-> entry
         (dissoc ::scrub)
-        (assoc :exception {:class (-> exception class .getName)
+        (assoc :exception {:class (-> exception
+                                      class
+                                      .getName)
                            :message (->> exception
                                          ex-message
                                          (secret/scrub-with (scrub-strings entry)))}))
@@ -76,6 +78,16 @@
   [entry t]
   (secret/scrub-data (scrub-strings entry) (ex-data t)))
 
+(defn- not-a-vector-error
+  "The ex-info thrown when :errors isn't a vector: names the type given."
+  [errors]
+  (let [type-name (-> errors
+                      class
+                      .getName)]
+    (ex-info (str ":errors must be a vector of errors, got " type-name
+                  "; wrap a single error in a vector: [x]")
+             {:errors errors})))
+
 (defn normalize
   "Normalize an :errors value into a vector of entries.
 
@@ -85,9 +97,7 @@
   (cond
     (nil? errors) []
     (sequential? errors) (mapv make errors)
-    :else (throw (ex-info (str ":errors must be a vector of errors, got " (-> errors class .getName)
-                               "; wrap a single error in a vector: [x]")
-                          {:errors errors}))))
+    :else (throw (not-a-vector-error errors))))
 
 (defn stacktrace
   "Stack trace text for an entry's exception, or nil."
@@ -100,5 +110,9 @@
 (defn describe
   "One-line description of an entry."
   [{:keys [exception message data]}]
-  (str (when exception (str (-> exception class .getSimpleName) ": "))
+  (str (when exception
+         (str (-> exception
+                  class
+                  .getSimpleName)
+              ": "))
        (or message (when (some? data) (pr-str data)) "(no details)")))

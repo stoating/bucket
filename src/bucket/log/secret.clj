@@ -90,7 +90,8 @@
   (cond
     (string? x) [x]
     (secret? x) (strings-in @x)
-    (map? x) (->> (concat (keys x) (vals x)) (mapcat strings-in))
+    (map? x) (->> (concat (keys x) (vals x))
+                  (mapcat strings-in))
     (realized-coll? x) (mapcat strings-in x)
     :else nil))
 
@@ -145,7 +146,9 @@
 (defn revealed-strings
   "The strings to hide for `values` that were revealed."
   [values]
-  (->> values (mapcat strings-in) set))
+  (->> values
+       (mapcat strings-in)
+       set))
 
 (defn with-revealed
   "Call `thunk` (a function of no arguments) with the strings in `values`

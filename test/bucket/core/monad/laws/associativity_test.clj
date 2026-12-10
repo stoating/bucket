@@ -32,8 +32,10 @@
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "step"}
           monad-one (monad/pure "ok")
           f (fn [s] (monad/pure (str s "1") :logs [l]))
-          g (fn [_] (bucket/grab :errors [{:message "boom"}]))
-          left (-> monad-one (monad/bind f) (monad/bind g))
+          g (fn [_] (bucket/grab nil :errors [{:message "boom"}]))
+          left (-> monad-one
+                   (monad/bind f)
+                   (monad/bind g))
           right (monad/bind monad-one (fn [x] (monad/bind (f x) g)))]
       (is (= {:id (:id monad-one)
               :meta {}

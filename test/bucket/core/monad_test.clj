@@ -48,7 +48,7 @@
           "bind chains computations and accumulates logs from all steps")))
 
   (testing "bind short-circuits on error"
-    (let [err (bucket/grab :errors [{:message "boom"}])
+    (let [err (bucket/grab nil :errors [{:message "boom"}])
           res (monad/bind err (fn [_] (monad/pure :never)))]
       (is (= err res)
           "bind returns error immediately without executing function"))))
@@ -68,7 +68,9 @@
   (testing "lift composes like fmap"
     (let [inc* (monad/lift inc)
           str* (monad/lift str)
-          res (-> (monad/pure 9) inc* str*)
+          res (-> (monad/pure 9)
+                  inc*
+                  str*)
           alt (monad/fmap (monad/pure 9) (comp str inc))]
       (is (= {:id (:id res)
               :meta {}
@@ -81,7 +83,7 @@
           "lift creates composable monadic functions equivalent to fmap")))
 
   (testing "fmap/lift short-circuit on error"
-    (let [err (bucket/grab :errors [{:message "bad"}])
+    (let [err (bucket/grab nil :errors [{:message "bad"}])
           res1 (monad/fmap err inc)
           res2 ((monad/lift inc) err)]
       (is (= err res1))
@@ -117,7 +119,7 @@
 
   (testing "sequence-m collects values and all errors"
     (let [ok (monad/pure 1)
-          err (bucket/grab :errors [{:message "oops"}])
+          err (bucket/grab nil :errors [{:message "oops"}])
           r1 (monad/sequence-m [(monad/pure 1) (monad/pure 2) (monad/pure 3)])
           r2 (monad/sequence-m [ok err ok])]
       (is (= {:id (:id r1)
@@ -136,7 +138,7 @@
 
   (testing "map-m applies monadic fn"
     (let [f (fn [x] (monad/pure (* x 2)))
-          g (fn [_] (bucket/grab :errors [{:message "x"}]))
+          g (fn [_] (bucket/grab nil :errors [{:message "x"}]))
           r-ok (monad/map-m f [1 2])
           r-err (monad/map-m g [1 2])]
       (is (= {:id (:id r-ok)
@@ -164,7 +166,7 @@
           ">> composes monadic functions left-to-right")))
 
   (testing ">> short-circuits on error"
-    (let [bad (fn [_] (bucket/grab :errors [{:message "bad"}]))
+    (let [bad (fn [_] (bucket/grab nil :errors [{:message "bad"}]))
           never (fn [_] (monad/pure :never))
           h (monad/>> bad never)
           r (h :x)]
@@ -180,3 +182,27 @@
     (let [add1 (fn [x] (monad/pure (inc x)))]
       (is (= 2 (:value ((monad/>> add1) 1))))
       (is (= 4 (:value ((monad/>> add1 add1 add1) 1)))))))
+
+(deftest options-map
+  (let [options-map @#'bucket.core.monad/options-map]
+    (testing "pairs after the value become a map"
+      (is (= {:meta {:a 1} :name "n"} (options-map 1 [:meta {:a 1} :name "n"])))
+      (is (= {} (options-map 1 [])))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"got one map after the value"
+                            (options-map 1 [{:meta {:a 1}}]))
+          "grab takes no lone options map: (grab :meta {...}) would be ambiguous"))
+    (testing "unpaired options, :value and unknown options throw"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must come in key/value pairs" (options-map 1 [:meta])))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"not a :value option" (options-map 1 [:value 2])))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :nmae" (options-map 1 [:nmae "n"]))))))
+
+(deftest value-option-message
+  (is (= "grab: the value is the first argument, not a :value option. Write (grab x :meta ...), not (grab 1 :value x ...)"
+         (@#'bucket.core.monad/value-option-message 1))))
+
+(deftest lone-map-message
+  (let [lone-map-message @#'bucket.core.monad/lone-map-message]
+    (is (= (str "grab: options after the value come in key/value pairs, got one map after :meta. "
+                "Write (grab x :meta {...}); to grab nil with options, write (grab nil :meta {...})")
+           (lone-map-message :meta)))
+    (is (re-find #"got one map after the value\." (lone-map-message "secret")) "values aren't printed")))

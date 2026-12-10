@@ -58,7 +58,7 @@
 
   (testing "error short-circuit"
     (let [ioe (java.io.IOException. "fail")
-          err (bucket/grab :errors [{:exception ioe :message (ex-message ioe)} {:message "Failed"}])
+          err (bucket/grab nil :errors [{:exception ioe :message (ex-message ioe)} {:message "Failed"}])
           result (bucket/stir-in err inc)]
       (is (= err (assoc result :logs [])))
       (is (= ["skipped stir-in clojure.core/inc: the bucket has 2 errors"] (map :value (:logs result))))
@@ -87,7 +87,9 @@
 (deftest stir-in-catches-exceptions-test
   (testing "an exception becomes an error instead of escaping"
     (let [b (bucket/grab "abc" :name "parse" :meta {:k 1})
-          res (-> b (bucket/stir-in parse-long) (bucket/stir-in inc))]
+          res (-> b
+                  (bucket/stir-in parse-long)
+                  (bucket/stir-in inc))]
       (is (bucket/failed? res))
       (is (= 1 (count (:errors res))) "later steps are skipped, not run on nil")
       (is (instance? Exception (:exception (first (:errors res)))))

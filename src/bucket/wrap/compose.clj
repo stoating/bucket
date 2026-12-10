@@ -22,7 +22,7 @@
    - opts: optional map with keys:
      - :catch-error?       enable error-as-value wrapping (default true)
      - :log-args?          log sanitized arguments before invocation (default true)
-     - :args-check-secrets  when logging args, redact password-like values (default true)
+     - :check-secrets?  redact password-like values in the args: and returning: lines (default true)
      - :secret-keys        set of map keys whose values are always redacted in logged args
                            and return values
      - :log-return?        log the pretty-printed return value (default true)
@@ -39,11 +39,11 @@
    Returns the decorated function."
   ([f]
    (wrappers f {}))
-  ([f {:keys [catch-error? log-args? log-return? args-check-secrets log-function? spacing
+  ([f {:keys [catch-error? log-args? log-return? check-secrets? log-function? spacing
               log-limits args-limits return-limits
               redirect-stdout? secret-keys]
        unmark-mode :unmark-args
-       :or {args-check-secrets true
+       :or {check-secrets? true
             catch-error? true
             log-args? true
             log-return? true
@@ -53,7 +53,7 @@
             spacing default/spacing
             unmark-mode :auto}
        :as options}]
-   (opts/check! "wrap" #{:catch-error? :log-args? :log-return? :args-check-secrets :secret-keys :log-function?
+   (opts/check! "wrap" #{:catch-error? :log-args? :log-return? :check-secrets? :secret-keys :log-function?
                          :log-limits :args-limits :return-limits
                          :spacing :redirect-stdout? :unmark-args}
                 options)
@@ -61,11 +61,11 @@
    (cond-> f
      catch-error? catch-error
      redirect-stdout? redirect-stdout
-     log-return? (log-return :check-secrets args-check-secrets
+     log-return? (log-return :check-secrets? check-secrets?
                              :secret-keys (set secret-keys)
                              :limits [log-limits return-limits])
      (= :auto unmark-mode) unmark-args
-     log-args? (log-args :check-secrets args-check-secrets
+     log-args? (log-args :check-secrets? check-secrets?
                          :secret-keys (set secret-keys)
                          :limits [log-limits args-limits])
      log-function? (log-function :spacing spacing))))

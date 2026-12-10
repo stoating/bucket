@@ -43,7 +43,7 @@
 (deftest bucketize-propagates-errors
   (let [times-2 (fn [x] (* x 2))
         bucketized (bucket/bucketize times-2)
-        err (bucket/grab :errors [(RuntimeException. "boom") "ctx"])
+        err (bucket/grab nil :errors [(RuntimeException. "boom") "ctx"])
         result (bucketized err)]
     (is (= err (assoc result :logs [])))
     (is (= [[:warning "skipped bucketize bucket.api.bucketize-test/times-2: the bucket has 2 errors"]]

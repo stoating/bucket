@@ -17,7 +17,7 @@
             [clojure.string :as str]))
 
 (def ^:private wrap-keys
-  #{:catch-error? :log-args? :log-return? :args-check-secrets :secret-keys :log-function?
+  #{:catch-error? :log-args? :log-return? :check-secrets? :secret-keys :log-function?
     :spacing :redirect-stdout? :meta :log-skip? :grab-args
     :log-limits :args-limits :return-limits :unmark-args :fn-name})
 
@@ -149,7 +149,8 @@
                                           one off), or false for no limits
    - :args-limits        (default {})     the same, for the args: line only
    - :return-limits      (default {})     the same, for the returning: line only
-   - :args-check-secrets (default true)   redact password-like args
+   - :check-secrets?     (default true)   redact password-like values in the args: and
+                                          returning: lines
    - :secret-keys        (default #{})    map keys whose values are always logged
                                           as <redacted>, at any depth (see also
                                           `bucket.log.secret/flag-keys!`)

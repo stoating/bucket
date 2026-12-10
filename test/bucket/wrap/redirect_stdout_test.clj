@@ -230,7 +230,7 @@
 (deftest redirect-stdout-preserves-metadata
   (testing "preserves function metadata"
     (let [original-fn (fn [{:keys [logs]}]
-                        (bucket/grab :value :logs (or logs [])))
+                        (bucket/grab nil :logs (or logs [])))
           meta-fn (with-meta original-fn {:name "test-function" :doc "Test doc"})
           wrapped (wrap/redirect-stdout meta-fn)]
       (is (= {:name "test-function" :doc "Test doc"} (meta wrapped)))

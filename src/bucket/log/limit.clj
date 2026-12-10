@@ -103,7 +103,10 @@
   (with-limits x false))
 
 (defn- own-limits [x limits]
-  (if-let [entry (when (instance? clojure.lang.IMeta x) (-> x meta (find ::limits)))]
+  (if-let [entry (when (instance? clojure.lang.IMeta x)
+                   (-> x
+                       meta
+                       (find ::limits)))]
     (layer limits (val entry))
     limits))
 
@@ -182,12 +185,16 @@
 (defn- with-marker
   "`items` with the more-marker appended when there is one."
   [items more]
-  (cond-> items more (conj more)))
+  (cond-> items
+    more (conj more)))
 
 (defn- map-marker-entry
   "The more-marker of a map as one last entry: ...+3 becomes '... +3."
   [more]
-  ['... (-> more str (subs 3) symbol)])
+  ['... (-> more
+            str
+            (subs 3)
+            symbol)])
 
 ;; Each limit-* function cuts down one kind of value; `sub` limits a child
 ;; (one level deeper) with the same limits.
@@ -211,12 +218,15 @@
         kvs (->> items
                  (mapcat (fn [[k v]] [(sub k) (sub v)]))
                  vec)]
-    (->> (cond-> kvs more (into (map-marker-entry more)))
+    (->> (cond-> kvs
+           more (into (map-marker-entry more)))
          (apply array-map))))
 
 (defn- limit-set [s sub {:keys [max-items]}]
   (let [[items more] (shown s max-items)]
-    (-> (->> items (map sub) set)
+    (-> (->> items
+             (map sub)
+             set)
         (with-marker more))))
 
 (defn- limit-vector [v sub {:keys [max-items]}]
@@ -284,7 +294,8 @@
    lines and characters. May throw while realizing (see :realize)."
   [x limits prepare print-fn]
   (when (= :all (:realize limits)) (realize-all x))
-  (let [lines (-> (cond-> x limits (limit limits))
+  (let [lines (-> (cond-> x
+                    limits (limit limits))
                   prepare
                   print-fn
                   str/split-lines

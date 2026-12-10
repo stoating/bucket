@@ -10,13 +10,18 @@
 (defn- printable
   "`bucket`'s meta ready to print: lazy values cut down, secrets redacted."
   [bucket]
-  (-> bucket :meta limit/printable secret/redact))
+  (-> bucket
+      :meta
+      limit/printable
+      secret/redact))
 
 (defn ->stdout
   "Print bucket metadata to stdout with a header."
   [bucket]
   (println "\n=== Bucket Metadata ===")
-  (-> bucket printable pp/pprint))
+  (-> bucket
+      printable
+      pp/pprint))
 
 (defn ->file
   "Write bucket metadata to a file and notify path.
@@ -43,6 +48,10 @@
                        (str "-meta")
                        (format/filename :timestamp? timestamp? :type "meta" :ext "edn"))
           filepath (str chosen-dir "/" filename)]
-      (->> bucket printable pp/pprint with-out-str (spit filepath))
+      (->> bucket
+           printable
+           pp/pprint
+           with-out-str
+           (spit filepath))
       (println (str "Metadata written to: " filepath))))
   bucket)

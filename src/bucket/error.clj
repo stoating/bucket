@@ -29,20 +29,21 @@
    - exit: :continue (default), :success or :fail - what to do when there
      are errors. :success and :fail end the process with System/exit (status
      0 or 1); only use them in scripts, never in a REPL"
-  [sink & {:keys [out exit]
-           :or {out :both exit :continue}
-           :as options}]
-  (opts/check! "error/handle" #{:out :dir :name :timestamp? :exit} (or options {}))
-  (opts/check-choice! "error/handle" :exit [:continue :success :fail] exit)
-  (opts/check-choice! "error/handle" :out output/modes out)
-  (let [errors (protocol/-current-errors sink)]
-    (when (seq errors)
-      (output/emit! out
-                    (fn [] (print/->stdout errors))
-                    (fn [] (apply print/->file sink (output/file-args options))))
-      (exit-per! exit))))
+  [sink & args]
+  (let [{:keys [out exit] :or {out :both exit :continue} :as options} (opts/keyword-args "error/handle" args)]
+    (output/check-options! "error/handle" #{:exit} options)
+    (opts/check-choice! "error/handle" :exit [:continue :success :fail] exit)
+    (let [errors (protocol/-current-errors sink)]
+      (when (seq errors)
+        (output/emit! out
+                      (fn [] (print/->stdout errors))
+                      (fn [] (apply print/->file sink (output/file-args options))))
+        (exit-per! exit)))))
 
 (defn ?
   "True when the sink (error vector or bucket) has any errors."
   [sink]
-  (->> sink protocol/-current-errors seq boolean))
+  (->> sink
+       protocol/-current-errors
+       seq
+       boolean))

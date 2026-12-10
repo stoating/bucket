@@ -100,8 +100,13 @@ required.
 
 (bucket/grab "data" :nmae "x")
 ;; throws: grab: unknown option :nmae (:nmae -> did you mean :name?).
-;;         Allowed: :errors, :logs, :meta, :name, :value
+;;         Allowed: :errors, :logs, :meta, :name
 ```
+
+The first argument is always the value and options follow it in pairs, so
+`(bucket/grab :meta)` holds `:meta`. To set options on a nil value, write the
+nil: `(bucket/grab nil :errors [...])`. A single map after the value, as in
+`(bucket/grab :meta {:a 1})`, throws and says so.
 
 #### `pass` - Chaining Steps
 
@@ -284,7 +289,8 @@ Spouts are utilities for extracting data from buckets or combining them.
 
 #### `spill` - The Main Output Function
 
-Spill your bucket to get the result, print logs, and handle errors:
+Spill your bucket to get the result: by default it prints the value, the logs
+and any errors, to stdout and to files, and returns the value.
 
 ```clojure
 (require '[bucket.spouts :as spouts])
@@ -292,23 +298,41 @@ Spill your bucket to get the result, print logs, and handle errors:
 ;; Basic usage - returns the result
 (spouts/spill my-bucket)
 
-;; Logs, meta and errors go to both stdout and files by default.
-;; :out sends all three to one place
+;; :out sends the value, logs and errors to one place
 (spouts/spill my-bucket :out :stdout)      ; Print to console
 (spouts/spill my-bucket :out :file)        ; Write to files
 (spouts/spill my-bucket :out :none)        ; Silent
 
-;; Each part can still be set on its own (:log-out, :meta-out, :error-out),
-;; and that wins over :out
+;; Each part can still be set on its own, and that wins over :out
 (spouts/spill my-bucket :log-out :stdout)              ; Logs to console, rest to both
 (spouts/spill my-bucket :out :file :error-out :both)   ; All to file, errors also printed
+
+;; The other parts are off unless you ask for them
+(spouts/spill my-bucket :meta-out :both :id-out :stdout :name-out :stdout)
+(spouts/spill my-bucket :bucket-out :file)             ; the whole bucket, as .edn
 
 ;; Require a non-nil result
 (spouts/spill my-bucket :require-value true)  ; Fails if result is nil
 
-;; Custom output directory
-(spouts/spill my-bucket :out-dir "my-logs")
+;; Custom output directory and file names (same options as the print functions)
+(spouts/spill my-bucket :dir "my-logs")
+(spouts/spill my-bucket :dir "my-logs" :name "nightly" :timestamp? false)
+;; => my-logs/nightly.log, my-logs/nightly-value.edn
 ```
+
+| Option | Prints | Default |
+|---|---|---|
+| `:value-out` | the value | `:out` (`:both`) |
+| `:log-out` | the logs | `:out` (`:both`) |
+| `:error-out` | the errors, when there are any | `:out` (`:both`) |
+| `:meta-out` | the meta | `:none` |
+| `:id-out` | the id | `:none` |
+| `:name-out` | the name | `:none` |
+| `:bucket-out` | the whole bucket | `:none` |
+
+Each takes `:none`, `:stdout`, `:file` or `:both`. `:out` only sets the first
+three. Parts print in the order id, name, logs, meta, errors, value, whole
+bucket.
 
 #### `drain-*` - Extracting Specific Fields
 
@@ -333,7 +357,7 @@ in a chain the threaded bucket is the one that continues (its `:id` and
 (-> order (spouts/pour-in shipping))   ; the order, with the shipping details poured in
 ```
 
-By default (`:pour-type :auto`) the values combine according to their types:
+By default (`:type :auto`) the values combine according to their types:
 
 | from-value | to-value | result |
 |---|---|---|
@@ -348,16 +372,16 @@ By default (`:pour-type :auto`) the values combine according to their types:
 (spouts/pour-in (bucket/grab 41) (bucket/grab inc))                 ; => 42
 (spouts/pour-in (bucket/grab {:b 2}) (bucket/grab {:a 1 :b 0}))     ; => {:a 1 :b 2}
 (spouts/pour-in (bucket/grab 2) (bucket/grab 1))                    ; => [1 2]
-(spouts/pour-in (bucket/grab 2) (bucket/grab 1) :pour-type :drop)   ; => 2
+(spouts/pour-in (bucket/grab 2) (bucket/grab 1) :type :drop)        ; => 2
 ```
 
 | Option | Choices |
 |---|---|
-| `:pour-type` | `:auto` (default), `:stir-in`, `:gather`, `:drop`, or `(fn [from-value to-value] ...)` |
+| `:type` | `:auto` (default), `:stir-in`, `:gather`, `:drop`, or `(fn [from-value to-value] ...)` |
 | `:logs` | same as `gather`: `:concat` (default, from's then to's), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function |
 | `:errors` | `:collect` (default, both buckets' errors), `:take-first`, or a function |
-| `:meta-merge-type` | `:merge` (default, to's meta wins) or `:snapshot` (from's meta kept under `:previous-buckets`) |
-| `:new-name` | a name for the result |
+| `:meta` | `:merge` (default, to's meta wins), `:take-first`, `:take-last`, `[:take-if pred]`, a function, or `:snapshot` (from's meta kept under `:previous-buckets`) |
+| `:name` | a name for the result (default the to-bucket's name) |
 
 If either bucket failed, the values aren't combined and `:value` is `nil`. An
 exception while combining becomes an error.
@@ -379,8 +403,11 @@ redacted.
 ```clojure
 (require '[bucket.spouts.reserve :as reserve])
 
-;; To stdout as EDN
+;; As EDN, to stdout and a file (./<timestamp>-bucket.edn)
 (reserve/serialize-bucket my-bucket)
+
+;; To stdout only
+(reserve/serialize-bucket my-bucket :out :stdout)
 
 ;; To file as JSON
 (reserve/serialize-bucket my-bucket
@@ -396,6 +423,18 @@ redacted.
 (reserve/summarize my-bucket)
 ;; => {:id "01HMXYZ...", :meta {}, :log-count 3, :error-count 0, :value-type :number}
 ;;    (:name is included when the bucket has one)
+```
+
+#### `log-metrics`, `collect-logs`, `collect-errors`
+
+```clojure
+(reserve/log-metrics my-bucket)
+;; => {:total-logs 3, :log-levels {:info 2, :warning 1},
+;;     :first-timestamp 1733.., :last-timestamp 1733.., :time-span 12}
+
+;; every entry from several buckets, tagged with the id of its bucket
+(reserve/collect-logs [order shipping])
+(reserve/collect-errors [order shipping])
 ```
 
 ### Logging
@@ -433,7 +472,7 @@ The primary way to add logs to a bucket is with the `log` function, which append
 ;; Redact sensitive information (warning: not foolproof)
 (def logs (log/log logs
                    "password=secret123"
-                   :check-secrets true))
+                   :check-secrets? true))
 ;; => Logs "* log redacted *" instead of the actual message
 ```
 
@@ -464,9 +503,31 @@ Logs are typically added when creating buckets:
     (log/warning "It is a little large" :indent 2))
 ```
 
+The message always comes second, and options follow it in pairs. Unknown
+options throw.
+
+#### Filtering logs
+
+`log/filter` keeps the entries that meet every criterion. Each criterion is a
+`[comparison target]` pair:
+
+```clojure
+(log/filter my-bucket :level [:gte :warning])                       ; warnings and worse
+(log/filter logs :level [:gte :info] :value [:neq #"heartbeat"])    ; both must hold
+(log/filter logs :indent [:lte 2])                                  ; top-level steps only
+(log/filter logs :time [:gte cutoff])                               ; an Instant or epoch millis
+```
+
+| Criterion | Comparisons | Target |
+|---|---|---|
+| `:level` | `:lte`, `:gte`, `:eq` | `:debug` < `:info` < `:warning` < `:error` < `:critical` |
+| `:indent` | `:lte`, `:gte`, `:eq` | a number |
+| `:time` | `:lte`, `:gte`, `:eq` | an `Instant` or epoch millis |
+| `:value` | `:eq` (matches), `:neq` (doesn't) | a regex, or a string turned into one |
+
 #### Automatic password detection
 
-When `:check-secrets true` is enabled, the `log` function automatically redacts messages that appear to contain sensitive information like passwords, API keys, tokens, and other secrets.
+When `:check-secrets? true` is enabled, the `log` function automatically redacts messages that appear to contain sensitive information like passwords, API keys, tokens, and other secrets.
 
 ### Wrapping - Calling Plain Functions on Buckets
 
@@ -600,7 +661,7 @@ without changing it, funnel its functions and call them through `fill`:
   ```
 - An options map may come first, `(bucket/fill {:name "job"} report xs)`:
   `:log-limits`, `:args-limits`, `:return-limits`, `:secret-keys`,
-  `:check-secrets`, `:log-return?`, `:spacing`, `:capture-stdout?`, `:name`,
+  `:check-secrets?`, `:log-return?`, `:spacing`, `:capture-stdout?`, `:name`,
   `:meta`.
 
 It works by replacing the var's function, so only calls through the var are
@@ -733,7 +794,7 @@ readable:
 ```
 
 Flagged keys are redacted in argument logs, in `spill`'s bucket and meta
-output, and in serialization, even with `:args-check-secrets false`. Keys match
+output, and in serialization, even with `:check-secrets? false`. Keys match
 exactly, so `:conn-str` and `"conn-str"` are different keys. Output that a
 function prints itself is only redacted for marked values, not flagged keys.
 
@@ -747,7 +808,7 @@ Options (all default to on, except as noted):
 | `:log-args?` | `true` | log `args: [...]` |
 | `:log-limits` / `:args-limits` / `:return-limits` | `{}` | size limits for the logged values (see "Limiting logged values") |
 | `:log-return?` | `true` | log `returning: <value>`, pretty-printed (not when the call failed) |
-| `:args-check-secrets` | `true` | redact password-like arguments |
+| `:check-secrets?` | `true` | redact password-like values in the `args:` and `returning:` lines |
 | `:fn-name` | from `f` | the name in the `-->`/`<--` lines and skip warnings (see "How functions are named") |
 | `:unmark-args` | `:auto` | pass marked arguments unwrapped and hide them during the call; `:never` passes them marked |
 | `:secret-keys` | `#{}` | map keys whose values are always logged as `<redacted>` |
@@ -773,7 +834,7 @@ bucket/
 │       ├── error.clj, error/         # Error entries, printing, handle
 │       ├── log.clj, log/             # Log entries, filters, limits, printing, secrets
 │       ├── meta.clj, meta/           # Meta printing
-│       ├── spouts.clj, spouts/       # spill, pour-in, drain-*; reserve, pour, print
+│       ├── spouts.clj, spouts/       # spill, pour-in, drain-*; reserve, pour, part, print
 │       └── wrap.clj, wrap/           # wrap, trace (funnel!), wrapper/ steps
 ├── test/                             # clojure -M:test (mirrors src; test/bucket/api tests bucket.clj)
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
@@ -850,7 +911,7 @@ bucket/
     (spouts/spill))
 ;; Result: {:amount 120.0 :currency "USD" :formatted "USD 120.0"}
 ;; Metadata preserved throughout
-;; Logs and metadata written to both stdout and files (spill's default)
+;; Value and logs written to both stdout and files (spill's default)
 ```
 
 ## Installation

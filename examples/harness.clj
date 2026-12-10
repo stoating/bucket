@@ -45,14 +45,14 @@
     (str/join "\n       "
               (for [{:keys [exception message data bucket]} errors]
                 (str (when exception (str (.getSimpleName (class exception)) ": "))
-                     (or message (some-> data pr-str) "(no details)")
+                     (or message (when (some? data) (pr-str data)) "(no details)")
                      (when bucket (str "   [from " (short-id bucket) "]")))))))
 
 (defn render-logs [logs]
   (if (empty? logs)
     ["  (no logs)"]
     (for [{:keys [indent level value bucket]} logs]
-      (str "  " (format "%-10s" (str "[" (some-> level name) "]"))
+      (str "  " (format "%-10s" (str "[" (when level (name level)) "]"))
            (apply str (repeat (or indent 0) " ")) value
            (when bucket (str "   [from " (short-id bucket) "]"))))))
 
@@ -104,7 +104,10 @@
 (defn fence [lang s] (str "```" lang "\n" s "\n```\n"))
 
 (defn anchor [title]
-  (-> title str/lower-case (str/replace #"[^a-z0-9 -]" "") (str/replace " " "-")))
+  (-> title
+      str/lower-case
+      (str/replace #"[^a-z0-9 -]" "")
+      (str/replace " " "-")))
 
 (defn md-case [i {:keys [title expect form result problem]}]
   (let [{:keys [value thrown out]} result]

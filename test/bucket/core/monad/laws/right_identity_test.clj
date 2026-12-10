@@ -24,7 +24,7 @@
           "right identity law: binding to pure preserves the monad")))
 
   (testing "m >>= pure equals m (error case)"
-    (let [err (bucket/grab :errors [{:message "bad"}])
+    (let [err (bucket/grab nil :errors [{:message "bad"}])
           r (monad/bind err monad/pure)]
       (is (= err r)
           "right identity holds for error cases"))))

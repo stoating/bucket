@@ -16,11 +16,11 @@
 
 (defn- append-args-line
   "`logs` with the args: line appended; the entries after it keep its indent."
-  [logs text check-secrets]
+  [logs text check-secrets?]
   (let [indent (entry/next-indent logs)]
     (log/log logs (str "args: " text)
              :indent indent
-             :check-secrets check-secrets
+             :check-secrets? check-secrets?
              :indent-next indent)))
 
 (defn- keep-logs
@@ -38,7 +38,7 @@
 
    Args:
    - f: function (call-bucket -> Bucket)
-   - :check-secrets (optional keyword arg) if true, redact the whole line when it
+   - :check-secrets? (optional keyword arg) if true, redact the whole line when it
      looks password-like (default true)
    - :secret-keys (optional keyword arg) set of map keys whose values are always
      replaced with <redacted>, at any depth; combined with
@@ -51,8 +51,8 @@
    realize a lazy argument), the call fails with that error and f is not called.
 
    Returns: wrapped function that logs arguments and delegates to f."
-  [f & {:keys [check-secrets secret-keys limits]
-        :or {check-secrets true
+  [f & {:keys [check-secrets? secret-keys limits]
+        :or {check-secrets? true
              secret-keys #{}
              limits []}}]
   (let [wrapped (fn [bucket]
@@ -61,7 +61,7 @@
                                         (fn [] (render-args (:value bucket) limits secret-keys)))]
                     (if failure
                       (type/fail bucket failure)
-                      (let [args-logs (append-args-line logs text check-secrets)]
+                      (let [args-logs (append-args-line logs text check-secrets?)]
                         (-> (f (assoc bucket :logs args-logs))
                             (keep-logs args-logs))))))]
     (with-meta wrapped (meta f))))

@@ -12,7 +12,8 @@
   "The indented lines under an error's heading: where it came from, its
    cause, its data and ex-data (redacted), and its stack trace."
   [{:keys [exception message data bucket] :as e}]
-  (let [cause (some-> exception ex-cause)]
+  (let [cause (some-> exception
+                      ex-cause)]
     (cond-> []
       bucket
       (conj (str "  from bucket: " bucket))
@@ -21,10 +22,14 @@
       (conj (str "  cause: " (entry/exception-message e cause)))
 
       (and (some? data) message)
-      (conj (str "  data: " (-> data secret/redact pr-str)))
+      (conj (str "  data: " (-> data
+                                secret/redact
+                                pr-str)))
 
       (and exception (seq (ex-data exception)))
-      (conj (str "  ex-data: " (-> (entry/exception-data e exception) secret/redact pr-str)))
+      (conj (str "  ex-data: " (-> (entry/exception-data e exception)
+                                   secret/redact
+                                   pr-str)))
 
       exception
       (conj (str "  stacktrace:\n" (str/trimr (entry/stacktrace e)))))))

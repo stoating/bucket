@@ -46,7 +46,7 @@
 
 (deftest fmap-errors
   (testing "error bypasses function"
-    (let [err (bucket/grab :errors [{:message "bad"}])]
+    (let [err (bucket/grab nil :errors [{:message "bad"}])]
       (is (= err (monad/fmap err inc))
           "fmap short-circuits on error without applying function"))))
 

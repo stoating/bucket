@@ -27,7 +27,8 @@
   (:require [bucket.core.step :as step]
             [bucket.core.type :as type]
             [monad :as m]
-            [schemas.bucket :as bs]))
+            [schemas.bucket :as bs]
+            [util.opts :as opts]))
 
 ;;; the instance
 
@@ -59,31 +60,62 @@
 
 ;;; extended operations
 
+(def ^:private pure-options
+  "The options pure takes after the value."
+  #{:logs :errors :meta :name})
+
+(defn- value-option-message
+  "The error message for a :value option: the value is pure's first argument."
+  [value]
+  (str "grab: the value is the first argument, not a :value option. "
+       "Write (grab x :meta ...), not (grab " (pr-str value) " :value x ...)"))
+
+(def ^:private value-first-hint
+  "Added to grab's unpaired-options error: the usual cause is a missing value."
+  "The first argument is always the value: to grab nil with options, write (grab nil :errors [...])")
+
+(defn- lone-map-message
+  "The error message for a single map after grab's value, which could be
+   meant as the options or as a mistake for (grab nil :meta {...})."
+  [value]
+  (str "grab: options after the value come in key/value pairs, got one map after "
+       (if (keyword? value) (pr-str value) "the value")
+       ". Write (grab x :meta {...}); to grab nil with options, write (grab nil :meta {...})"))
+
+(defn- options-map
+  "The keyword options after pure's `value` as a map; throws when they don't
+   come in pairs (a lone map included) or include :value."
+  [value options]
+  (when (opts/lone-map? options)
+    (throw (ex-info (lone-map-message value) {:fn "grab"})))
+  (let [options-by-key (opts/keyword-args "grab" options value-first-hint)]
+    (when (contains? options-by-key :value)
+      (throw (ex-info (value-option-message value) {:fn "grab" :value value})))
+    (opts/check! "grab" pure-options options-by-key)))
+
 (defn pure
   "Wrap a value in a Bucket (return).
 
    Forms:
    - (pure)                          empty bucket, nil value
    - (pure value)
-   - (pure value :opt v ...)         odd arg count: first arg is the value
-   - (pure :value v :opt v ...)      even arg count: all keyword options
+   - (pure value :opt v ...)         the value, then keyword options
 
-   Options: :value, :logs, :errors, :meta, :name (see bucket.core.type/make).
-   Unknown options throw.
+   The first argument is always the value, so (pure :meta) holds :meta.
+   Options: :logs, :errors, :meta, :name (see bucket.core.type/make).
+   Unknown options, unpaired options and a :value option throw.
 
    Schema:
    ```clojure
-   [:=> [:cat [:* [:cat :keyword :any]]] Bucket]
+   [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] Bucket]
    ```"
-  {:malli/schema [:=> [:cat [:* [:cat :keyword :any]]] bs/Bucket]}
+  {:malli/schema [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] bs/Bucket]}
   ([]
-   (pure :value nil))
-  ([value]
-   (pure :value value))
-  ([a b & rest]
-   (type/make "grab" (if (odd? (+ 2 (count rest)))
-                       (apply hash-map :value a b rest)
-                       (apply hash-map a b rest)))))
+   (pure nil))
+  ([value & options]
+   (->> (options-map value options)
+        (merge {:value value})
+        (type/make "grab"))))
 
 (defn bind
   "Chain Bucket computations (bind).

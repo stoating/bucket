@@ -20,7 +20,9 @@
   "Print the entire bucket map to stdout in a readable form."
   [bucket]
   (println "\n=== Bucket ===")
-  (-> bucket printable pp/pprint))
+  (-> bucket
+      printable
+      pp/pprint))
 
 (defn ->file
   "Write the entire bucket map to a file, defaulting to out/<bucket-name>/bucket.edn when bucket named."
@@ -35,6 +37,10 @@
                        (str "-bucket")
                        (format/filename :timestamp? timestamp? :type "bucket" :ext "edn"))
           filepath (str chosen-dir "/" filename)]
-      (->> bucket printable pp/pprint with-out-str (spit filepath))
+      (->> bucket
+           printable
+           pp/pprint
+           with-out-str
+           (spit filepath))
       (println (str "Bucket written to: " filepath))))
   bucket)

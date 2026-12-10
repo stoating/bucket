@@ -65,14 +65,14 @@
 
 (deftest join-errors
   (testing "outer error returned as-is"
-    (let [err (bucket/grab :errors [{:message "boom"}])
+    (let [err (bucket/grab nil :errors [{:message "boom"}])
           r (monad/join err)]
       (is (= err r)
           "join returns outer error without unwrapping")))
 
   (testing "inner error surfaces with outer logs"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
-          inner (bucket/grab :errors [{:message "bad"}])
+          inner (bucket/grab nil :errors [{:message "bad"}])
           res (monad/join (monad/pure inner :logs [l]))]
       (is (= {:id (:id res)
               :meta {}

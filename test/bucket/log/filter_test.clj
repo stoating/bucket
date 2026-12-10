@@ -26,3 +26,32 @@
     (is (= ["start" "odd"] (map :value (filter/indent logs :eq 0))) "missing indent counts as 0")
     (is (= ["boom"] (map :value (filter/value logs :eq "oo"))))
     (is (= ["start" "odd"] (map :value (filter/value logs :neq #"oo"))))))
+
+(deftest comparison-pair?
+  (let [comparison-pair? @#'filter/comparison-pair?]
+    (is (comparison-pair? [:gte :info]))
+    (is (not (comparison-pair? :info)))
+    (is (not (comparison-pair? [:gte])))
+    (is (not (comparison-pair? '(:gte :info))))))
+
+(deftest not-a-pair-message
+  (is (= "log/filter: :level takes [comparison target], e.g. :level [:gte :warning], got :info"
+         (@#'filter/not-a-pair-message "log/filter" :level :info))))
+
+(deftest check-criterion!
+  (is (= [:gte :info] (filter/check-criterion! "f" :level [:gte :info])))
+  (is (= [:neq "x"] (filter/check-criterion! "f" :value [:neq "x"])))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: :indent takes \[comparison target\]"
+                        (filter/check-criterion! "f" :indent 4)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: invalid :indent :neq"
+                        (filter/check-criterion! "f" :indent [:neq 4])))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: invalid :level :warn"
+                        (filter/check-criterion! "f" :level [:gte :warn]))))
+
+(deftest keep-matching
+  (let [logs [{:level :info :indent 0 :value "start"}
+              {:level :error :indent 4 :value "boom"}
+              {:level :error :indent 0 :value "bang"}]]
+    (is (= logs (filter/keep-matching logs {})) "no criteria keep everything")
+    (is (= ["boom" "bang"] (map :value (filter/keep-matching logs {:level [:gte :error]}))))
+    (is (= ["bang"] (map :value (filter/keep-matching logs {:level [:gte :error] :indent [:eq 0]}))))))

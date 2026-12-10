@@ -27,7 +27,7 @@
 
 (deftest log-args-no-redaction-when-disabled
   (testing "can disable password redaction"
-    (let [f (wrap/log-args demo-fn :check-secrets false)
+    (let [f (wrap/log-args demo-fn :check-secrets? false)
           resp (f (bucket/grab ["password=secret"]))
           [arg-log] (:logs resp)]
       (is (= "args: [\"password=secret\"]" (:value arg-log))))))
@@ -43,7 +43,7 @@
       (is (= "args: [{:host \"db.local\", :conn-str <redacted>, :opts {:conn-str <redacted>, :retries 3}} 7]"
              (:value arg-log)))))
   (testing "flagged keys apply even when regex checking is off"
-    (let [f (wrap/log-args demo-fn :secret-keys #{:conn-str} :check-secrets false)
+    (let [f (wrap/log-args demo-fn :secret-keys #{:conn-str} :check-secrets? false)
           [arg-log] (:logs (f (bucket/grab [cfg])))]
       (is (not (re-find #"postgres" (:value arg-log)))))))
 

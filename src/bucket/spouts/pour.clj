@@ -5,7 +5,7 @@
    newer one (the result continues the to-bucket), so where values conflict the
    to-value wins and ordered results put the from-value first.
 
-   With :pour-type :auto (the default), the `Pour` protocol picks the
+   With :type :auto (the default), the `Pour` protocol picks the
    combination from the from-value's type:
 
    | from-value  | to-value    | result                                  |
@@ -24,14 +24,15 @@
    (extend-protocol bucket.spouts.pour/Pour
      my.app.Money
      (pour-value [from to] (money+ from to)))
-   ```")
+   ```"
+  (:require [bucket.core.strategy :as strategy]))
 
 (defprotocol Pour
-  "How :pour-type :auto combines a from-value with a to-value, dispatched on
+  "How :type :auto combines a from-value with a to-value, dispatched on
    the from-value's type (see the namespace doc's table). Extend it for your
    own types."
   (pour-value [from-value to-value]
-    "Combine `from-value` (older) with `to-value` (newer) for :pour-type :auto."))
+    "Combine `from-value` (older) with `to-value` (newer) for :type :auto."))
 
 (extend-protocol Pour
   nil
@@ -63,7 +64,7 @@
     (if (nil? to) from [from to])))
 
 (def pour-types
-  "Named pour types; :pour-type also accepts (fn [from-value to-value] ...)."
+  "Named pour types for pour-in's :type option, which also accepts (fn [from-value to-value] ...)."
   [:auto :stir-in :gather :drop])
 
 (defn combine
@@ -89,3 +90,12 @@
   (-> (or (:meta to-bucket) {})
       (update :previous-buckets (fnil conj [])
               {(:id from-bucket) (or (:meta from-bucket) {})})))
+
+(defn combine-meta
+  "The poured bucket's meta per pour-in's :meta `strategy`: :snapshot (see
+   `snapshot-meta`), or any bucket.core.strategy :meta strategy applied to
+   [from-meta to-meta], so :merge lets the to-bucket's keys win."
+  [strategy from-bucket to-bucket]
+  (if (= :snapshot strategy)
+    (snapshot-meta from-bucket to-bucket)
+    (strategy/combine-meta strategy [(:meta from-bucket) (:meta to-bucket)])))

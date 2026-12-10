@@ -96,7 +96,7 @@
     (let [resp (wrap/wrap identity (limit/unlimited (vec (range 30))))]
       (is (not (str/includes? (line resp "args:") "...")))))
   (testing "secrets are still redacted after cutting"
-    (let [resp (wrap/wrap {:secret-keys #{:pw} :args-check-secrets false}
+    (let [resp (wrap/wrap {:secret-keys #{:pw} :check-secrets? false}
                           identity {:user "ann" :pw "hunter2" :token (secret/mark "t")})]
       (is (= "args: [{:user \"ann\", :pw <redacted>, :token <redacted>}]" (line resp "args:")))))
   (testing "invalid limits throw"

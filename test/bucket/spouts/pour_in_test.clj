@@ -12,35 +12,35 @@
     (let [ts (Instant/parse "2024-01-15T10:30:00Z")
           old-bucket (bucket/grab :old-value :logs [{:indent 0 :time ts :level :info :value "old"}])
           new-bucket (bucket/grab :new-value :logs [{:indent 0 :time ts :level :info :value "new"}])
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= [:old-value :new-value] (:value result))
           "result should gather both old and new values by default"))))
 
-(deftest pour-in-pour-type-gather
+(deftest pour-in-type-gather
   (testing "gather combines both values into vector"
     (let [old-bucket (bucket/grab 42)
           new-bucket (bucket/grab 99)
-          result (spouts/pour-in new-bucket old-bucket :pour-type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :type :gather)]
       (is (= [42 99] (:value result))
           "gather should create vector [old new]"))))
 
-(deftest pour-in-pour-type-drop-old
+(deftest pour-in-type-drop-old
   (testing "drop-old uses only new bucket's value"
     (let [old-bucket (bucket/grab :old-value)
           new-bucket (bucket/grab :new-value)
-          result (spouts/pour-in new-bucket old-bucket :pour-type :drop)]
+          result (spouts/pour-in new-bucket old-bucket :type :drop)]
       (is (= :new-value (:value result))
           "drop-old should use new bucket's value only"))))
 
-(deftest pour-in-pour-type-drop-new
+(deftest pour-in-type-drop-new
   (testing "drop-new uses only old bucket's value"
     (let [old-bucket (bucket/grab :old-value)
           new-bucket (bucket/grab :new-value)
-          result (spouts/pour-in old-bucket new-bucket :pour-type :drop)]
+          result (spouts/pour-in old-bucket new-bucket :type :drop)]
       (is (= :old-value (:value result))
           "drop-new should use old bucket's result only"))))
 
-(deftest pour-in-pour-type-stir-in-old-to-new
+(deftest pour-in-type-stir-in-old-to-new
   (testing "stir-in-old->new applies old result as function to new bucket"
     (let [old-bucket (bucket/grab inc) ; old result is a function
           new-bucket (bucket/grab 42) ; new result is a value
@@ -51,22 +51,22 @@
   (testing "stir-in-old->new with more complex function"
     (let [old-bucket (bucket/grab (fn [x] (* x 2)))
           new-bucket (bucket/grab 10)
-          result (spouts/pour-in new-bucket old-bucket :pour-type :stir-in)]
+          result (spouts/pour-in new-bucket old-bucket :type :stir-in)]
       (is (= 20 (:value result))
           "should apply old function to new value"))))
 
-(deftest pour-in-pour-type-stir-in-new-to-old
+(deftest pour-in-type-stir-in-new-to-old
   (testing "stir-in-new->old applies new value as function to old bucket"
     (let [old-bucket (bucket/grab 42) ; old result is a value
           new-bucket (bucket/grab inc) ; new result is a function
-          result (spouts/pour-in old-bucket new-bucket :pour-type :stir-in)]
+          result (spouts/pour-in old-bucket new-bucket :type :stir-in)]
       (is (= 43 (:value result))
           "should apply new function (inc) to old bucket's value (42)")))
 
   (testing "stir-in-new->old with string manipulation"
     (let [old-bucket (bucket/grab "hello")
           new-bucket (bucket/grab clojure.string/upper-case)
-          result (spouts/pour-in old-bucket new-bucket :pour-type :stir-in)]
+          result (spouts/pour-in old-bucket new-bucket :type :stir-in)]
       (is (= "HELLO" (:value result))
           "should apply new function to old value"))))
 
@@ -75,7 +75,7 @@
     (let [ts (Instant/parse "2024-01-15T10:30:00Z")
           old-bucket (bucket/grab :old :logs [{:indent 0 :time ts :level :info :value "old"}])
           new-bucket (bucket/grab :new :logs [{:indent 0 :time ts :level :info :value "new"}])
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= (:id new-bucket) (:id result))
           "id should come from new bucket")
       (is (not= (:id old-bucket) (:id result))
@@ -85,15 +85,15 @@
   (testing "name comes from new bucket by default"
     (let [old-bucket (bucket/grab :old :name "old-bucket")
           new-bucket (bucket/grab :new :name "new-bucket")
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= "new-bucket" (:name result))
           "name should come from new bucket"))))
 
 (deftest pour-in-custom-name
-  (testing "name can be overridden with :new-name option"
+  (testing "name can be overridden with :name option"
     (let [old-bucket (bucket/grab :old :name "old-bucket")
           new-bucket (bucket/grab :new :name "new-bucket")
-          result (spouts/pour-in new-bucket old-bucket :new-name "custom-bucket" :pour-type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :name "custom-bucket" :type :gather)]
       (is (= "custom-bucket" (:name result))
           "name should be the custom name provided"))))
 
@@ -109,7 +109,7 @@
           new-bucket (bucket/grab :new
                                   :logs [{:indent 0 :time ts2 :level :info :value "second"}
                                          {:indent 2 :time ts4 :level :warn :value "fourth"}])
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather :logs :chronological})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
       (is (= 4 (count (:logs result))))
       (is (= ["first" "second" "third" "fourth"]
              (mapv :value (:logs result)))
@@ -121,7 +121,7 @@
           ts2 (Instant/parse "2024-01-15T10:29:00Z")
           old-bucket (bucket/grab :old :logs [{:indent 5 :time ts1 :level :error :value "later"}])
           new-bucket (bucket/grab :new :logs [{:indent 2 :time ts2 :level :debug :value "earlier"}])
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather :logs :chronological})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
       (is (= [{:indent 2 :time ts2 :level :debug :value "earlier"}
               {:indent 5 :time ts1 :level :error :value "later" :bucket (:id old-bucket)}]
              (:logs result))
@@ -131,16 +131,16 @@
   (testing "metadata is merged by default (new overrides old)"
     (let [old-bucket (bucket/grab :old :meta {:source :api :version 1 :user "alice"})
           new-bucket (bucket/grab :new :meta {:destination :db :version 2})
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= {:source :api :version 2 :destination :db :user "alice"}
              (:meta result))
           "new bucket meta should override old bucket meta, but preserve unique keys"))))
 
 (deftest pour-in-meta-merge-explicit
-  (testing "metadata is merged when :meta-merge-type is :merge"
+  (testing "metadata is merged when :meta is :merge"
     (let [old-bucket (bucket/grab :old :meta {:a 1 :b 2 :c 3})
           new-bucket (bucket/grab :new :meta {:b 99 :d 4})
-          result (spouts/pour-in new-bucket old-bucket :meta-merge-type :merge :pour-type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :meta :merge :type :gather)]
       (is (= {:a 1 :b 99 :c 3 :d 4}
              (:meta result))
           "merge should combine both metas with new values taking precedence"))))
@@ -150,7 +150,7 @@
     (let [old-bucket (bucket/grab :old :meta {:source :api :version 1})
           new-bucket (bucket/grab :new :meta {:destination :db})
           old-id (:id old-bucket)
-          result (spouts/pour-in new-bucket old-bucket :meta-merge-type :snapshot :pour-type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :meta :snapshot :type :gather)]
       (is (= {:destination :db
               :previous-buckets [{old-id {:source :api :version 1}}]}
              (:meta result))
@@ -161,7 +161,7 @@
     (let [old-bucket (bucket/grab :old :meta {})
           new-bucket (bucket/grab :new :meta {:destination :db})
           old-id (:id old-bucket)
-          result (spouts/pour-in new-bucket old-bucket :meta-merge-type :snapshot :pour-type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :meta :snapshot :type :gather)]
       (is (= {:destination :db
               :previous-buckets [{old-id {}}]}
              (:meta result))
@@ -173,7 +173,7 @@
           old-bucket (bucket/grab :old :meta {:source :api :version 1})
           new-bucket (bucket/grab :new :meta {:destination :db :previous-buckets [{first-old-id {:original :data}}]})
           old-id (:id old-bucket)
-          result (spouts/pour-in new-bucket old-bucket :meta-merge-type :snapshot :pour-type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :meta :snapshot :type :gather)]
       (is (= {:destination :db
               :previous-buckets [{first-old-id {:original :data}}
                                  {old-id {:source :api :version 1}}]}
@@ -186,7 +186,7 @@
           new-error (ex-info "new error" {})
           old-bucket (bucket/grab :old  :errors [{:exception old-error :message (ex-message old-error)} {:message "old msg"}])
           new-bucket (bucket/grab :new  :errors [{:exception new-error :message (ex-message new-error)} {:message "new msg"}])
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= [{:exception old-error :message "old error" :bucket (:id old-bucket)}
               {:message "old msg" :bucket (:id old-bucket)}
               {:exception new-error :message "new error"}
@@ -200,7 +200,7 @@
   (testing "handles buckets with no logs"
     (let [old-bucket (bucket/grab :old)
           new-bucket (bucket/grab :new)
-          result (spouts/pour-in new-bucket old-bucket {:pour-type :gather})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= [] (:logs result))
           "should handle empty logs gracefully"))))
 
@@ -220,17 +220,17 @@
       java.lang.String
       (pour-value [from to] (if (string? to) (str from " " to) [from to])))
     (is (= "hello world" (:value (spouts/pour-in (bucket/grab "world") (bucket/grab "hello"))))))
-  (testing ":pour-type accepts a function of [from to]"
-    (is (= 1 (:value (spouts/pour-in (bucket/grab 3) (bucket/grab 4) :pour-type -)))))
+  (testing ":type accepts a function of [from to]"
+    (is (= 1 (:value (spouts/pour-in (bucket/grab 3) (bucket/grab 4) :type -)))))
   (testing "an exception while combining becomes an error"
     (let [res (spouts/pour-in (bucket/grab 1) (bucket/grab (fn [_] (throw (ex-info "nope" {})))))]
       (is (bucket/failed? res))
       (is (= "nope" (:message (first (:errors res)))))))
   (testing "invalid pour types and options throw"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :pour-type :drop-old"
-                          (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :pour-type :drop-old)))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :pour-type"
-                          (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :pourtype :drop)))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :type :drop-old"
+                          (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :type :drop-old)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :type"
+                          (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :tpye :drop)))))
 
 (deftest pour-in-log-strategies
   (let [base (bucket/grab 1 :logs (log/log [] "shared"))
@@ -247,3 +247,13 @@
       (is (= [] (:logs (spouts/pour-in base other :logs :drop))))
       (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (nil? (:bucket x)))])))))
       (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (= "other" (:value x)))])))))))) 
+
+(deftest pour-in-meta-strategies
+  (let [from (bucket/grab 1 :meta {:a 1})
+        to (bucket/grab 2 :meta {:b 2})]
+    (testing ":meta takes the same strategies as gather"
+      (is (= {:a 1} (:meta (spouts/pour-in to from :meta :take-first))))
+      (is (= {:b 2} (:meta (spouts/pour-in to from :meta :take-last)))))
+    (testing "an invalid :meta throws"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in: invalid :meta :snapshoot"
+                            (spouts/pour-in to from :meta :snapshoot))))))

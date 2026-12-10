@@ -3,7 +3,8 @@
    bucket, see bucket.log.protocol). bucket.log is the public front door."
   (:require [bucket.log.protocol :as protocol]
             [bucket.log.secret :as secret]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            [util.opts :as opts])
   (:import [java.time Instant]))
 
 (def ^:dynamic *indent*
@@ -41,77 +42,49 @@
       (contains? last-entry :indent-next) (:indent-next last-entry)
       :else (:indent last-entry))))
 
-(defn make
-  "Create a log entry map.
+(def option-keys
+  "The options bucket.log/log takes after the message."
+  #{:level :indent :indent-next :check-secrets?})
 
-   Supports both positional and keyword arguments:
+(defn make
+  "Create a log entry map for the message `value`.
 
    Options:
-   - :value  - the message
    - :level  - one of :debug :info :warning :error :critical (default :info)
    - :indent - indentation level (default 0)
 
-   With an odd number of arguments the first is the value and the rest are
-   options; with an even number all are options.
-
    Examples:
-     (make \"Hello\")                              ; value only
-     (make \"Hello\" :level :warning)              ; value + options
+     (make \"Hello\")
      (make \"Hello\" :level :warning :indent 2)
-     (make :value \"Hello\")                       ; options only
-     (make :value \"Hello\" :level :warning :indent 2)
 
    A string value has any revealed secrets hidden (see
-   bucket.log.secret/*revealed*).
+   bucket.log.secret/*revealed*). Unknown options throw.
 
    Returns: {:indent int :time Long :level keyword :value string}"
-  ([value]
-   (make :value value))
-  ([a b & rest]
-   (let [args (if (odd? (+ 2 (count rest)))
-                (apply hash-map :value a b rest)
-                (apply hash-map a b rest))
-         {:keys [value level indent]} args]
-     {:indent (or indent 0)
-      :time (inst-ms (Instant/now))
-      :level (or level :info)
-      :value (if (and (string? value) (seq secret/*revealed*)) (secret/scrub value) value)})))
+  [value & args]
+  (let [{:keys [level indent] :as options} (opts/keyword-args "log-entry/make" args)]
+    (opts/check! "log-entry/make" #{:level :indent} (or options {}))
+    {:indent (or indent 0)
+     :time (inst-ms (Instant/now))
+     :level (or level :info)
+     :value (if (and (string? value) (seq secret/*revealed*)) (secret/scrub value) value)}))
 
 (defn append
   "Append a log entry built from `opts` to `sink` and return the sink.
 
    Options: :value, :level (default :info), :indent (default `next-indent`),
-   :indent-next, and :check-secrets (replace the message with
+   :indent-next, and :check-secrets? (replace the message with
    \"* log redacted *\" when it looks password-like)."
-  [sink {:keys [value level indent check-secrets indent-next]}]
+  [sink {:keys [value level indent check-secrets? indent-next]}]
   (let [logs (protocol/-current-logs sink)
         actual-indent (or indent (next-indent logs))
-        actual-message (if (and check-secrets (secret/likely-secret? value))
+        actual-message (if (and check-secrets? (secret/likely-secret? value))
                          "* log redacted *"
                          value)
-        base-entry (make :value actual-message
+        base-entry (make actual-message
                          :level (or level :info)
                          :indent actual-indent)
         entry (cond-> base-entry
                 (some? indent-next) (assoc :indent-next indent-next))
         updated-logs (conj logs entry)]
     (protocol/-with-logs sink updated-logs)))
-
-(defn ->log-opts
-  "Turn the arguments after the sink into an options map: with an odd count
-   the first is the :value, with an even count all are keyword options."
-  [a b rest]
-  (if (odd? (+ 2 (count rest)))
-    (apply hash-map :value a b rest)
-    (apply hash-map a b rest)))
-
-(defn append-level
-  "Internal helper used by level-specific logging functions.
-
-   Mirrors the `log` calling conventions while forcing the :level key."
-  ([level sink message]
-   (append sink {:value message :level level}))
-  ([level sink a b & rest]
-   (let [opts (->log-opts a b rest)
-         opts-with-level (assoc opts :level level)]
-     (append sink opts-with-level))))

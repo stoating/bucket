@@ -61,7 +61,7 @@
 
 (deftest bind-errors
   (testing "error stops computation"
-    (let [err (bucket/grab :errors [{:message "bad"}])
+    (let [err (bucket/grab nil :errors [{:message "bad"}])
           res (monad/bind err (fn [_] (monad/pure :never)))]
       (is (= err res)
           "bind short-circuits on error without calling function")))
@@ -69,7 +69,7 @@
   (testing "error with prior logs retained"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "pre"}
           res (-> (monad/pure 1 :logs [l])
-                  (monad/bind (fn [_] (bucket/grab :errors [{:message "boom"}]))))]
+                  (monad/bind (fn [_] (bucket/grab nil :errors [{:message "boom"}]))))]
       (is (= {:id (:id res)
               :meta {}
               :value nil

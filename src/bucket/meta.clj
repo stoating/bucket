@@ -4,6 +4,7 @@
    (see bucket.log.limit/printable) before printing."
   (:refer-clojure :exclude [print])
   (:require [bucket.meta.print :as print]
+            [util.opts :as opts]
             [util.output :as output]))
 
 (defn print
@@ -26,8 +27,12 @@
    - If both name and timestamp?: <timestamp>-<n>.edn
    - If only timestamp?: <timestamp>.edn
    - If only name: <n>.edn
-   - If neither: meta.edn"
-  [bucket & {:keys [out] :or {out :both} :as options}]
-  (output/emit! out
-                (fn [] (print/->stdout bucket))
-                (fn [] (apply print/->file bucket (output/file-args options)))))
+   - If neither: meta.edn
+
+   Unknown options and an invalid :out throw."
+  [bucket & args]
+  (let [{:keys [out] :or {out :both} :as options} (opts/keyword-args "meta/print" args)]
+    (output/check-options! "meta/print" #{} options)
+    (output/emit! out
+                  (fn [] (print/->stdout bucket))
+                  (fn [] (apply print/->file bucket (output/file-args options))))))

@@ -30,7 +30,7 @@
   (testing "left identity with logs and errors"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "run"}
           f-ok (fn [s] (monad/pure (str s "!") :logs [l]))
-          f-bad (fn [_] (bucket/grab :errors [{:message "bad"}]))
+          f-bad (fn [_] (bucket/grab nil :errors [{:message "bad"}]))
           monad-one (monad/pure "x")
           monad-two (monad/pure :x)
           r-ok (monad/bind monad-one f-ok)

@@ -7,7 +7,7 @@
 (deftest drain-errors-extracts-entries-test
   (testing "extracts normalized error entries"
     (let [ex (ex-info "Test error" {:code 500})
-          bucket (bucket/grab :errors [{:exception ex :message (ex-message ex)} {:message "context"}])]
+          bucket (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "context"}])]
       (is (= [{:exception ex :message "Test error"} {:message "context"}]
              (spouts/drain-errors bucket))))))
 
@@ -18,4 +18,4 @@
 (deftest drain-errors-map-and-nil-entries-test
   (testing "maps are kept, nil becomes an empty entry"
     (is (= [{:message "m" :code 1} {}]
-           (spouts/drain-errors (bucket/grab :errors [{:message "m" :code 1} nil]))))))
+           (spouts/drain-errors (bucket/grab nil :errors [{:message "m" :code 1} nil]))))))

@@ -37,7 +37,7 @@ src/
     error.clj  error/   error entries, printing, handle
     log.clj    log/     log entries, filters, size limits, printing, secrets
     meta.clj   meta/    meta printing
-    spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, print
+    spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, part (value/id/name printing), print
     wrap.clj   wrap/    wrap, trace (funnel!/fill), wrapper/ (the composable wrapper steps)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 examples/               runnable reports; each .clj regenerates the .md next to it
@@ -82,6 +82,11 @@ Rules for the layout:
 - Misuse detectable up front throws immediately: unknown options (via
   `util.opts/check!`, which suggests "did you mean ...?"), invalid
   strategies, non-bucket arguments. Validate options of every public function.
+- Public functions take keyword options as `& args` and read them with
+  `(util.opts/keyword-args "fn-name" args)`, not `& {:keys ...}`
+  destructuring: options that don't pair up then throw a clear message
+  instead of Clojure's "Don't know how to create ISeq from ...". The message
+  shows keywords but never values (they may be secrets).
 - Skipped steps on a failed bucket log a `:warning` unless `:log-skip?` is
   false or `bucket.core.step/*log-skips?*` is bound to false. The message
   names the operation and the function (`util.format/fn-name`), and tests
@@ -126,7 +131,7 @@ construct, even if it is a few lines longer.
 - No sentinel values to signal failure (`{::failed t}` then `(map? x)`):
   return a pair, `(let [[v failure] (type/attempt (fn [] ...))] ...)`.
 - Logic that appears in several places lives in one place: `util.output`
-  (the :out modes of the print functions), `compares?` (the log filters),
+  (the :out modes and option checks of the print functions), `compares?` (the log filters),
   `with-marker`. Config files (deps.edn) are the exception: repeating
   entries there is fine, so don't build aliases-of-aliases to dedupe them.
 
@@ -154,11 +159,21 @@ construct, even if it is a few lines longer.
   - a small helper meant for `partial` takes its fixed value first
     (`hide-secret`, `contains-word?`, `scrub-with`); see below.
   Name functions so they read right in a chain: `(-> order (pour-in shipping))`.
-- Write pipelines with `->` and `->>`, not nested inside-out calls:
-  `(->> xs (map f) (filter p) vec)`, `(-> x class .getName)`. When the
-  threaded value would land in the middle of an argument list, use a `let`
-  binding instead of `(#(f a % b))` or `as->`. Leave conditionals and
-  single calls as they are.
+- Write pipelines with `->` and `->>`, not nested inside-out calls. Put
+  every step on its own line, aligned under the first argument, even for a
+  single step (`cond->` bodies take the usual 2-space indent instead):
+  ```clojure
+  (->> xs
+       (map f)
+       (filter p)
+       vec)
+  ```
+  A threading form shouldn't close mid-line with more arguments after it:
+  when it sits inside a larger call, bind it in a `let` or break the outer
+  call too. When the threaded value would land in the middle of an argument
+  list, use a `let` binding instead of `(#(f a % b))` or `as->`. Leave
+  conditionals and single calls as they are. (Code inside docstrings and the
+  README stays on one line where it reads better.)
 - Don't use the `#(...)` anonymous function shorthand anywhere (source,
   tests, examples, docstrings). Write `(fn [entry] ...)` with a meaningful
   parameter name; avoid shadowing an outer binding.
