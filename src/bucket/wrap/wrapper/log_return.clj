@@ -1,4 +1,5 @@
 (ns bucket.wrap.wrapper.log-return
+  "The log-return wrapper of wrap's pipeline: the returning: line."
   (:require [bucket.core.type :as type]
             [bucket.log :as log]
             [bucket.log.entry :as entry]

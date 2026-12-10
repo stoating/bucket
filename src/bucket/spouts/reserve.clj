@@ -3,7 +3,16 @@
   (:require [bucket.spouts.helpers.transform :as transform]))
 
 (defn serialize-bucket
-  "Serialize and output a bucket in EDN or JSON format.
+  "Serialize a bucket to EDN or JSON, with secrets redacted, and output it.
+
+  Options:
+  - :format      :edn (default) | :json. EDN keeps log times as epoch millis
+                 and exceptions as maps; JSON writes exceptions as their class
+                 name, message and stack trace text
+  - :out         :stdout (default) | :file | :both | :none
+  - :dir         directory for the file (default .)
+  - :name        base file name (default bucket)
+  - :timestamp?  prefix the file name with a timestamp (default true)
 
   Returns the serialized string."
   [bucket & {:keys [format out dir name timestamp?]

@@ -1,4 +1,5 @@
 (ns bucket.wrap.wrapper.log-function
+  "The log-function wrapper of wrap's pipeline: the --> / <-- lines."
   (:require [util.defaults :as default]
             [util.format :as format]
             [bucket.log :as log]

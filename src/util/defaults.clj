@@ -1,3 +1,6 @@
-(ns util.defaults)
+(ns util.defaults
+  "Default settings shared across namespaces.")
 
-(def spacing 4)
+(def spacing
+  "Indent added per nesting level in wrap's and traced's log lines."
+  4)

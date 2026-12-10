@@ -27,6 +27,9 @@
    ```")
 
 (defprotocol Pour
+  "How :pour-type :auto combines a from-value with a to-value, dispatched on
+   the from-value's type (see the namespace doc's table). Extend it for your
+   own types."
   (pour-value [from-value to-value]
     "Combine `from-value` (older) with `to-value` (newer) for :pour-type :auto."))
 

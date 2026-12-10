@@ -1,5 +1,6 @@
 (ns bucket.spouts.helpers.extract
-  "Utilities for extracting data from buckets and emitting their contents.")
+  "The machinery behind bucket.spouts/spill: formatters that print parts of a
+   bucket, and returning the value.")
 
 (defn apply-formatter
   "Apply a formatter to data and print the value if non-nil.
@@ -17,15 +18,16 @@
         (println value)))))
 
 (defn spill-formatted
-  "Spill a bucket using custom formatters for logs, metadata, errors, and optionally the full bucket.
+  "Spill a bucket through formatters, in order logs, meta, errors, whole bucket.
 
-  Args (all keyword arguments):
-  - bucket: Bucket map (required as first positional arg)
+  Each formatter is called with the whole bucket and may print as a side effect
+  and/or return a string, which is printed to `out`; nil formatters are skipped.
+
+  Args (bucket positional, the rest keyword arguments):
+  - bucket: Bucket map
   - out: output stream/writer (optional, defaults to *out*)
-  - log-formatter: function (logs-vector -> nil or string) to handle log entries
-  - meta-formatter: function (meta-map -> nil or string) to handle metadata
-  - error-formatter: function (error-tuple -> nil or string) to handle error tuples
-  - bucket-formatter: function (bucket -> nil or string) to handle full bucket dumps
+  - log-formatter, meta-formatter, error-formatter, bucket-formatter:
+    functions (bucket -> nil or string)
   - require-value: boolean, when true checks if :value is nil (default false)
   - op: name of the public function, used in the error message (default \"spill\")
 

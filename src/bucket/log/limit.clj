@@ -35,6 +35,7 @@
             [clojure.string :as str]))
 
 (def default-limits
+  "The limits `*limits*` starts with (see namespace doc)."
   {:max-items 25
    :max-depth 6
    :max-string 200
@@ -46,11 +47,17 @@
   "Limits used when nothing more specific is given."
   default-limits)
 
-(def limit-keys (set (keys default-limits)))
+(def limit-keys
+  "Keys a limits map may contain."
+  (set (keys default-limits)))
 
-(def size-keys (disj limit-keys :realize))
+(def size-keys
+  "The limit keys that bound size (all but :realize)."
+  (disj limit-keys :realize))
 
-(def realize-choices [:never :shown :all])
+(def realize-choices
+  "Values of :realize (see namespace doc)."
+  [:never :shown :all])
 
 (defn check!
   "Validate a limits option value: a map of limit keys to positive integers or

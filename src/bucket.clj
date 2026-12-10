@@ -17,12 +17,19 @@
    - gather      - combine Buckets into a Bucket of a vector (monad/sequence-m)
    - gather-with - call a step on each item and gather (monad/map-m)
    - bucketize   - turn a plain function of N args into one on N Buckets (monad/lift)
+   - recover     - replace a failure with the bucket a handler returns (catchError)
+   - fail, failed?, bucket?
+
+   The monad names refer to bucket.core.monad, which builds these on the
+   plain monad in `monad`.
 
    Failures never escape as exceptions from these helpers: they become :errors.
    Misuse that can be detected up front (unknown options, invalid strategies,
    non-bucket arguments) throws immediately.
 
-   Output helpers live in bucket.spouts (spill, pour-into, drain-*)."
+   Output helpers live in bucket.spouts (spill, pour-into, drain-*), logging in
+   bucket.log, calling plain functions with tracing in bucket.wrap. `print`
+   and the tracing helpers (`instrument!`, `traced`) are also here."
   (:refer-clojure :exclude [print])
   (:require [util.format :as format]
             [util.opts :as opts]
@@ -265,7 +272,17 @@
   (apply monad/pure args))
 
 (defn print
-  "Print full bucket contents according to the requested output mode."
+  "Print the whole bucket (logs, errors, meta, value) with secrets redacted.
+
+   Options:
+   - :out        :both (default) | :stdout | :file | :none
+   - :dir        directory for the file (default out/<bucket-name>, or
+                 ./bucket for an unnamed bucket)
+   - :name       base file name (default the bucket's :name, else its :id);
+                 the file is <name>-bucket.edn
+   - :timestamp? prefix the file name with a timestamp (default true)
+
+   Unknown options throw."
   [bucket & {:keys [out dir name timestamp?]
              :or {out :both}
              :as options}]

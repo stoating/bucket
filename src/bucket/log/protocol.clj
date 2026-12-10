@@ -1,4 +1,6 @@
-(ns bucket.log.protocol)
+(ns bucket.log.protocol
+  "`LogSink`: reading and replacing the logs of a sink, which is a log vector,
+   a seq of entries, a bucket (any map with :logs) or nil.")
 
 (defn ensure-log-vector
   "Normalize a log collection into a vector."

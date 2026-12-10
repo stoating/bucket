@@ -29,9 +29,17 @@
    - (fn [error-vectors] ...)"
   (:require [util.opts :as opts]))
 
-(def meta-choices [:merge :take-first :take-last :take-if])
-(def log-choices [:concat :chronological :take-first :take-last :drop :keep-if])
-(def error-choices [:collect :take-first])
+(def meta-choices
+  "Named :meta strategies (:take-if is written [:take-if pred])."
+  [:merge :take-first :take-last :take-if])
+
+(def log-choices
+  "Named :logs strategies (:keep-if is written [:keep-if pred])."
+  [:concat :chronological :take-first :take-last :drop :keep-if])
+
+(def error-choices
+  "Named :errors strategies."
+  [:collect :take-first])
 
 (defn- tagged-pred? [tag s]
   (and (vector? s) (= tag (first s)) (ifn? (second s)) (= 2 (count s))))
@@ -40,18 +48,26 @@
 
 (defn- keep-if? [s] (tagged-pred? :keep-if s))
 
-(defn check-meta! [fn-name s]
+(defn check-meta!
+  "Throw unless `s` is a valid :meta strategy (see namespace doc)."
+  [fn-name s]
   (opts/check-choice! fn-name :meta (remove #{:take-if} meta-choices) s
                       (fn [s] (or (fn? s) (take-if? s))) "[:take-if pred], or a function"))
 
-(defn check-logs! [fn-name s]
+(defn check-logs!
+  "Throw unless `s` is a valid :logs strategy (see namespace doc)."
+  [fn-name s]
   (opts/check-choice! fn-name :logs (remove #{:keep-if} log-choices) s
                       (fn [s] (or (fn? s) (keep-if? s))) "[:keep-if pred], or a function"))
 
-(defn check-errors! [fn-name s]
+(defn check-errors!
+  "Throw unless `s` is a valid :errors strategy (see namespace doc)."
+  [fn-name s]
   (opts/check-choice! fn-name :errors error-choices s fn? "a function"))
 
 (defn combine-meta
+  "Combine the buckets' meta maps `metas` (in order) per :meta `strategy`.
+   Always returns a map."
   [strategy metas]
   (let [metas (vec metas)]
     (cond
@@ -75,6 +91,8 @@
       :else (into acc logs))))
 
 (defn combine-logs
+  "Combine the buckets' log vectors `log-vecs` (in order) per :logs
+   `strategy`. Returns a vector."
   [strategy log-vecs]
   (let [log-vecs (vec log-vecs)]
     (vec
@@ -89,6 +107,8 @@
                :drop [])))))
 
 (defn combine-errors
+  "Combine the buckets' error vectors `error-vecs` (in order) per :errors
+   `strategy`. Returns a vector."
   [strategy error-vecs]
   (let [error-vecs (vec error-vecs)]
     (vec

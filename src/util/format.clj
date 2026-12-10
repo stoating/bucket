@@ -1,11 +1,14 @@
 (ns util.format
-  "Date and time formatting utilities for filenames and logs."
+  "Text formatting: log lines, error lists, file names, and readable names for
+   functions (`fn-name`)."
   (:require [clojure.string :as str])
   (:import [java.time Instant]
            [java.time.format DateTimeFormatter]
            [java.time ZoneId]))
 
 (def date-text
+  "Formatter for the timestamp at the start of a printed log line, in the
+   system time zone, e.g. \"Mon Jan 15 10:30:00 2024\"."
   (-> (DateTimeFormatter/ofPattern "EEE MMM dd HH:mm:ss yyyy")
       (.withZone (ZoneId/systemDefault))))
 
@@ -43,6 +46,8 @@
          (str prefix))))
 
 (def file-date
+  "Formatter for timestamps in file names (yyMMddHHmmssSSS), in the system
+   time zone."
   (-> (DateTimeFormatter/ofPattern "yyMMddHHmmssSSS")
       (.withZone (ZoneId/systemDefault))))
 
@@ -63,7 +68,7 @@
    Recognised keyword options:
    - :name        -> base filename without extension
    - :timestamp?  -> prepend timestamp when true (default false)
-   - :type        -> fallback base name when no name/timestamp supplied (default \"filename\")
+   - :type        -> fallback base name when no name/timestamp supplied (default \"file\")
    - :ext         -> file extension without dot (default \"txt\")"
   [& args]
   (let [kw-args (if (odd? (count args))

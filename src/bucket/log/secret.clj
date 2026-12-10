@@ -223,6 +223,12 @@
          (redact-keys (into *secret-keys* extra-keys))))))
 
 (def sensitive-patterns
+  "What `likely-secret?` looks for:
+   - :exact-matches         the whole text, lower-cased
+   - :contains              substrings of the lower-cased text
+   - :word-boundaries       whole words in the lower-cased text
+   - :compound-patterns     regexes, matched ignoring case
+   - :url-with-credentials  a URL with user:password@"
   {:exact-matches #{"confidential" "encrypted" "hash" "pin"}
    :contains ["api" "auth" "cert" "cipher" "cred" "key" "pass" "pw" "secret" "sha" "signature" "token"]
    :word-boundaries ["pin" "sec" "sig"]

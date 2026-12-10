@@ -1,4 +1,5 @@
 (ns util.time
+  "Time conversions."
   (:import [java.time Instant]))
 
 (defn ->millis

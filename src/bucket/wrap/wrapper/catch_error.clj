@@ -1,4 +1,5 @@
 (ns bucket.wrap.wrapper.catch-error
+  "The catch-error wrapper of wrap's pipeline (see bucket.wrap.compose)."
   (:require [bucket.core.type :as type]))
 
 (defn catch-error

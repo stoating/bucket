@@ -1,4 +1,5 @@
 (ns schemas.helpers
+  "Validating values and function arguments/returns against malli schemas."
   (:require [malli.core :as m]))
 
 (defn valid?

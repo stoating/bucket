@@ -1,4 +1,5 @@
 (ns bucket.wrap.wrapper.log-args
+  "The log-args wrapper of wrap's pipeline: the args: line."
   (:require [bucket.core.type :as type]
             [bucket.log :as log]
             [bucket.log.entry :as entry]

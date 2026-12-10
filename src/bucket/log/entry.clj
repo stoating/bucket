@@ -1,4 +1,6 @@
 (ns bucket.log.entry
+  "Creating log entries and appending them to a log sink (a log vector or a
+   bucket, see bucket.log.protocol). bucket.log is the public front door."
   (:require [bucket.log.protocol :as protocol]
             [bucket.log.secret :as secret])
   (:import [java.time Instant]))
@@ -24,25 +26,20 @@
 
    Supports both positional and keyword arguments:
 
-   Single-arity form (positional value):
-   - value: log message string (defaults: level :info, indent 0)
-
-   Keyword arguments form:
-   - :value - log message string (required when using keywords)
-   - :level - one of :debug :info :warning :error :critical (default :info)
+   Options:
+   - :value  - the message
+   - :level  - one of :debug :info :warning :error :critical (default :info)
    - :indent - indentation level (default 0)
 
-   Multi-arity form (variadic):
-   - First arg not a keyword: treated as positional value, rest are keyword args
-   - First arg is a keyword: all args are keyword args
+   With an odd number of arguments the first is the value and the rest are
+   options; with an even number all are options.
 
    Examples:
-     (make-entry \"Hello\")                              ; positional value only
-     (make-entry \"Hello\" :level :warning)              ; positional value + keyword args
-     (make-entry \"Hello\" :level :warning :indent 2)    ; positional value + keyword args
-     (make-entry :value \"Hello\")                       ; keyword: value only
-     (make-entry :value \"Hello\" :level :warning)       ; keyword: value + level
-     (make-entry :value \"Hello\" :level :warning :indent 2)  ; keyword: all three
+     (make \"Hello\")                              ; value only
+     (make \"Hello\" :level :warning)              ; value + options
+     (make \"Hello\" :level :warning :indent 2)
+     (make :value \"Hello\")                       ; options only
+     (make :value \"Hello\" :level :warning :indent 2)
 
    A string value has any revealed secrets hidden (see
    bucket.log.secret/*revealed*).
@@ -61,7 +58,11 @@
       :value (if (and (string? value) (seq secret/*revealed*)) (secret/scrub value) value)})))
 
 (defn append
-  "Internal shared implementation for appending a log entry to a sink."
+  "Append a log entry built from `opts` to `sink` and return the sink.
+
+   Options: :value, :level (default :info), :indent (default `next-indent`),
+   :indent-next, and :check-secrets (replace the message with
+   \"* log redacted *\" when it looks password-like)."
   [sink {:keys [value level indent check-secrets indent-next]}]
   (let [logs (protocol/-current-logs sink)
         actual-indent (or indent (next-indent logs))
@@ -77,7 +78,8 @@
     (protocol/-with-logs sink updated-logs)))
 
 (defn ->log-opts
-  "Convert mixed positional/keyword arguments into a unified options map."
+  "Turn the arguments after the sink into an options map: with an odd count
+   the first is the :value, with an even count all are keyword options."
   [a b rest]
   (if (odd? (+ 2 (count rest)))
     (apply hash-map :value a b rest)

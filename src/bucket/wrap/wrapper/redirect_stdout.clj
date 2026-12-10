@@ -1,4 +1,6 @@
 (ns bucket.wrap.wrapper.redirect-stdout
+  "The redirect-stdout wrapper of wrap's pipeline: printed output becomes log
+   entries."
   (:require [util.defaults :as default]
             [bucket.log :as log]
             [bucket.log.entry :as entry]
@@ -321,7 +323,7 @@
      (def lifted (bucket/bucketize plain-fn))
      (def captured (redirect-stdout lifted
                                     :mode :depth-aware
-                                    :stack-exclude {:exclude [\"fb.actions.\"] :mode :append}))
+                                    :stack-exclude {:exclude [\"my.framework.\"] :mode :append}))
      (captured (bucket/grab 5 :logs []))
      ;; => Bucket with :value 10 and captured output in logs"
   [f & {:keys [mode spacing stack-exclude]

@@ -1,11 +1,7 @@
 (ns bucket.meta
-  "Logging helpers for building and printing log entries.
-
-   Log entry format: {:indent int :time inst :level keyword :value string}
-   - :indent: integer indentation level
-   - :time: java.time.Instant timestamp
-   - :level: one of :debug :info :warning :error :critical
-   - :value: string message content"
+  "Printing a bucket's :meta map (to stdout and/or an .edn file). The meta is
+   redacted (see bucket.log.secret/redact) and lazy values are not realized
+   (see bucket.log.limit/printable) before printing."
   (:refer-clojure :exclude [filter print])
   (:require [bucket.meta.print :as print]))
 

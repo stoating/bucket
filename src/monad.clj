@@ -14,6 +14,8 @@
                                               = (bind m mv (fn [x] (bind m (f x) g)))")
 
 (defprotocol Monad
+  "A monad instance. Implement it on an object that stands for the monad (not
+   on its values) and pass that object as `m` to every operation."
   (pure [m v]
     "Wrap the plain value `v` in the monad (return).")
   (bind [m mv f]

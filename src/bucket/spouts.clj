@@ -1,5 +1,11 @@
 (ns bucket.spouts
-  "High-level spout helpers intended for end-user consumption."
+  "Getting things out of a bucket:
+   - spill      print logs, meta and errors, optionally exit, return the value
+   - pour-into  combine two buckets into one
+   - drain-*    read one part of a bucket (value, logs, errors, meta, id,
+                name, creation timestamp)
+   Less common output (serialize, summarize, metrics) is in
+   bucket.spouts.reserve."
   (:require [util.opts :as opts]
             [bucket :as bucket]
             [bucket.error :as error]
@@ -13,22 +19,23 @@
             [clj-ulid :as ulid]))
 
 (defn spill
-  "Process a bucket: print logs, handle errors, optionally print metadata, dump bucket, return :value.
+  "Print a bucket's logs, meta and errors, optionally the whole bucket, and
+   return its :value.
 
-  Args:
-  - bucket: Bucket map
-  - log-out: output mode for logs - :none, :stdout, :file, or :both (default :both)
-  - meta-out: output mode for metadata - :none, :stdout, :file, or :both (default :both)
-  - error-out: output mode for errors - :none, :stdout, :file, or :both (default :both)
-  - bucket-out: output mode for the entire bucket - :none, :stdout, :file, or :both (default :none)
-  - exit: exit behavior on error - :success, :fail, or :continue (default :continue)
-  - out-dir: directory for file outputs (default: current directory)
-  - require-value: boolean, when true checks if :value is nil (default false)
+   Options (each output takes :none | :stdout | :file | :both):
+   - :log-out       logs (default :both)
+   - :meta-out      meta (default :both)
+   - :error-out     errors, printed only when there are any (default :both)
+   - :bucket-out    the whole bucket (default :none)
+   - :exit          when the bucket has errors: :continue (default) | :success
+                    | :fail. The last two end the process with System/exit
+                    (status 0 or 1); only use them in scripts
+   - :out-dir       directory for all files (default per output: out/<name>/
+                    for a named bucket, else ./logs, ./meta, ./errors, ./bucket)
+   - :require-value throw when :value is nil (default false)
 
-  Files are named after the bucket's :name, or its :id when it has no name.
-  Unknown options throw.
-
-  Returns the :value value (may throw if nil and require-value is true)"
+   Files are named after the bucket's :name, or its :id when it has no name.
+   Unknown options throw."
   [bucket & {:keys [log-out meta-out error-out bucket-out exit out-dir require-value]
              :or {log-out :both
                   meta-out :both

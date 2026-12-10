@@ -51,6 +51,8 @@
   (and (vector? s) (= :continue-if (first s)) (= 2 (count s)) (ifn? (second s))))
 
 (defn check-on-failure!
+  "Throw unless `s` is a valid :on-failure value: :skip, :continue or
+   [:continue-if pred]."
   [op s]
   (opts/check-choice! op :on-failure [:skip :continue] s continue-if? "[:continue-if pred]"))
 

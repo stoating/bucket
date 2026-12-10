@@ -1,4 +1,6 @@
 (ns bucket.error.protocol
+  "`ErrorSink`: reading and replacing the errors of a sink, which is an error
+   vector, a seq of errors, a bucket (any map with :errors) or nil."
   (:require [bucket.error.entry :as entry]))
 
 (defprotocol ErrorSink

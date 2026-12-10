@@ -1,4 +1,6 @@
 (ns bucket.spouts.print
+  "Printing a whole bucket, to stdout or an .edn file. bucket/print is the
+   public front door."
   (:require [util.format :as format]
             [bucket.error.entry :as error-entry]
             [bucket.log.limit :as limit]

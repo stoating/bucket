@@ -1,11 +1,15 @@
 (ns bucket.log
-  "Logging helpers for building and printing log entries.
+  "Logging helpers: append log entries to a log vector or a bucket, filter
+   them, and print them.
 
-   Log entry format: {:indent int :time inst :level keyword :value string}
-   - :indent: integer indentation level
-   - :time: java.time.Instant timestamp
-   - :level: one of :debug :info :warning :error :critical
-   - :value: string message content"
+   Log entry format: {:indent int :time long :level keyword :value string}
+   - :indent       indentation level (a non-negative integer)
+   - :time         creation time, epoch milliseconds
+   - :level        one of :debug :info :warning :error :critical
+   - :value        the message
+   - :indent-next  (optional) indent for the entry appended after this one
+   - :bucket       (optional) id of the bucket the entry came from, set when
+                   entries move into a different bucket (see bucket.core.type/tag)"
   (:refer-clojure :exclude [filter print])
   (:require [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
@@ -101,8 +105,11 @@
    - sink: log vector or Bucket map (first, positional)
    - message: log message string (positional or :value keyword)
    - :level - log level keyword (default :info)
-   - :indent - indentation level (default: same as last entry or 0)
-   - :check-secrets - whether to check for password-like content (default false)
+   - :indent - indentation level (default: the last entry's :indent-next, else
+     its :indent, else bucket.log.entry/*indent*, which is 0 outside wrap)
+   - :indent-next - indent for the entry appended after this one
+   - :check-secrets - replace the whole message with \"* log redacted *\" when it
+     looks password-like (see bucket.log.secret/likely-secret?) (default false)
 
    Examples:
      (log logs \"Hello\")                                  ; positional message only

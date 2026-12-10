@@ -1,4 +1,6 @@
 (ns bucket.wrap.wrapper.unmark-args
+  "The unmark-args wrapper of wrap's pipeline: marked arguments reach the
+   function unwrapped."
   (:require [bucket.log.secret :as secret]))
 
 (defn unmark-args

@@ -1,4 +1,6 @@
 (ns bucket.error.print
+  "Rendering error entries as text, to stdout or an .err file. bucket.error/handle
+   is the public front door."
   (:require [util.format :as format]
             [bucket.error.entry :as entry]
             [bucket.error.protocol :as protocol]

@@ -1,4 +1,6 @@
 (ns bucket.log.print
+  "Printing log entries, to stdout or a .log file. bucket.log/print is the
+   public front door."
   (:require [util.format :as format]
             [bucket.log.protocol :as protocol]
             [clojure.string :as str]

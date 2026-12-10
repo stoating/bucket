@@ -1,4 +1,5 @@
 (ns bucket.wrap.compose
+  "Assembling wrap's pipeline from the wrappers in bucket.wrap.wrapper.*."
   (:require [util.defaults :as default]
             [util.opts :as opts]
             [bucket.wrap.wrapper.redirect-stdout :refer [redirect-stdout]]
@@ -10,10 +11,15 @@
             [clojure.math :as math]))
 
 (defn wrappers
-  "Main decorator that combines error handling and function logging.
+  "Decorate `f` (call bucket -> Bucket, see bucket.wrap) with the wrappers the
+   options enable. From the inside out: catch-error, redirect-stdout,
+   log-return, unmark-args, log-args, log-function. So the args: line is
+   logged before arguments are unmarked, and the --> / <-- lines enclose
+   everything else.
 
    Args:
-   - f: function to wrap (should take opts map and return Bucket)
+   - f: function taking the call bucket (its :value is the argument vector)
+     and returning a Bucket
    - opts: optional map with keys:
      - :catch-error?       enable error-as-value wrapping (default true)
      - :log-args?          log sanitized arguments before invocation (default true)
@@ -27,6 +33,7 @@
      - :log-function?      enable entry/exit tracing (default true)
      - :spacing            indentation spacing used by log-function (default 4)
      - :redirect-stdout?   capture stdout output into logs (default true)
+     - :redirect-mode      :basic (default) or :depth-aware, see redirect-stdout
      - :unmark-args        :auto (default) pass marked arguments to f unwrapped,
                            hiding them in everything logged during the call |
                            :never pass them as they are

@@ -1,4 +1,6 @@
 (ns bucket.meta.print
+  "Printing a bucket's :meta, to stdout or an .edn file. bucket.meta/print is
+   the public front door."
   (:require [util.format :as format]
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
