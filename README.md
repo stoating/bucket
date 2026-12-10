@@ -378,37 +378,37 @@ redacted.
 The primary way to add logs to a bucket is with the `log` function, which appends log entries to a log vector:
 
 ```clojure
-(require '[bucket.logging :as logging])
+(require '[bucket.log :as log])
 
 ;; Start with an empty log vector
 (def logs [])
 
 ;; Add a basic log entry (defaults to :info level)
-(def logs (logging/log logs "Processing started"))
+(def logs (log/log logs "Processing started"))
 
 ;; Add logs with different levels
 (def logs (-> logs
-              (logging/log "Debug information" :level :debug)
-              (logging/log "Important info" :level :info)
-              (logging/log "Be careful!" :level :warning)
-              (logging/log "Something failed" :level :error)
-              (logging/log "System down!" :level :critical)))
+              (log/log "Debug information" :level :debug)
+              (log/log "Important info" :level :info)
+              (log/log "Be careful!" :level :warning)
+              (log/log "Something failed" :level :error)
+              (log/log "System down!" :level :critical)))
 
 ;; Add indented logs
 (def logs (-> logs
-              (logging/log "Main step")
-              (logging/log "Sub-step 1" :indent 2)
-              (logging/log "Sub-step 2" :indent 2)))
+              (log/log "Main step")
+              (log/log "Sub-step 1" :indent 2)
+              (log/log "Sub-step 2" :indent 2)))
 
 ;; Indent automatically inherits from previous entry
 (def logs (-> logs
-              (logging/log "Parent operation" :indent 1)
-              (logging/log "Child operation")))  ; Automatically indented at level 1
+              (log/log "Parent operation" :indent 1)
+              (log/log "Child operation")))  ; Automatically indented at level 1
 
 ;; Redact sensitive information (warning: not foolproof)
-(def logs (logging/log logs
-                       "password=secret123"
-                       :check-pass true))
+(def logs (log/log logs
+                   "password=secret123"
+                   :check-secrets true))
 ;; => Logs "* log redacted *" instead of the actual message
 ```
 
@@ -423,20 +423,25 @@ Logs are typically added when creating buckets:
 (def my-bucket
   (b/grab {:status "ok"}
     :logs (-> []
-              (logging/log "Started processing")
-              (logging/log "Validated input" :indent 2)
-              (logging/log "Processing complete"))))
+              (log/log "Started processing")
+              (log/log "Validated input" :indent 2)
+              (log/log "Processing complete"))))
 
 ;; Add logs when passing buckets
 (b/pass my-bucket
   (fn [data]
     (b/grab (assoc data :processed true)
-      :logs (logging/log [] "Data processed" :level :info))))
+      :logs (log/log [] "Data processed" :level :info))))
+
+;; log and the level helpers also append straight to a bucket
+(-> (b/grab 42)
+    (log/info "Loaded the answer")
+    (log/warning "It is a little large" :indent 2))
 ```
 
 #### Automatic password detection
 
-When `:check-pass true` is enabled, the `log` function automatically redacts messages that appear to contain sensitive information like passwords, API keys, tokens, and other secrets.
+When `:check-secrets true` is enabled, the `log` function automatically redacts messages that appear to contain sensitive information like passwords, API keys, tokens, and other secrets.
 
 ### Wrapping - Calling Plain Functions on Buckets
 
@@ -745,21 +750,22 @@ bucket/
 
 ```clojure
 (require '[bucket :as b]
+         '[bucket.log :as log]
          '[bucket.spouts :as spouts])
 
 (defn fetch-user [id]
   (if (pos? id)
     (b/grab {:id id :name "Alice"}
-      :logs [(logging/make-entry (str "Fetched user " id))])
+      :logs (log/log [] (str "Fetched user " id)))
     (b/grab nil :errors [(Exception. "Invalid ID") "ID must be positive"])))
 
 (defn enrich-user [user]
   (b/grab (assoc user :enriched true)
-    :logs [(logging/make-entry "Enriched user data")]))
+    :logs (log/log [] "Enriched user data")))
 
 (defn format-user [user]
   (b/grab (str "User: " (:name user))
-    :logs [(logging/make-entry "Formatted user")]))
+    :logs (log/log [] "Formatted user")))
 
 ;; Success case
 (-> (fetch-user 42)
@@ -781,7 +787,7 @@ bucket/
 ```clojure
 (defn process-item [item]
   (b/grab (* item 2)
-    :logs [(logging/make-entry (str "Processed " item))]))
+    :logs (log/log [] (str "Processed " item))))
 
 ;; Process multiple items
 (->> [1 2 3 4 5]
@@ -798,13 +804,13 @@ bucket/
       :meta {:user "alice" :request-id "xyz-123"})
     (b/pass (fn [data]
               (b/grab (update data :amount * 1.2)
-                :logs [(logging/make-entry "Applied tax")])))
+                :logs (log/log [] "Applied tax"))))
     (b/pass (fn [data]
               (b/grab (assoc data :formatted
                         (str (:currency data) " " (:amount data)))
-                :logs [(logging/make-entry "Formatted output")])))
+                :logs (log/log [] "Formatted output"))))
     (spouts/spill :meta-out :both))
-;; Result: {:amount 120 :currency "USD" :formatted "USD 120"}
+;; Result: {:amount 120.0 :currency "USD" :formatted "USD 120.0"}
 ;; Metadata preserved throughout
 ;; Logs written to both stdout and file
 ```
