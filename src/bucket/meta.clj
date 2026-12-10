@@ -2,7 +2,7 @@
   "Printing a bucket's :meta map (to stdout and/or an .edn file). The meta is
    redacted (see bucket.log.secret/redact) and lazy values are not realized
    (see bucket.log.limit/printable) before printing."
-  (:refer-clojure :exclude [filter print])
+  (:refer-clojure :exclude [print])
   (:require [bucket.meta.print :as print]))
 
 (defn print

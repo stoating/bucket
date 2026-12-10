@@ -1,6 +1,5 @@
 (ns bucket.error-test
-  (:require [util.format :as format]
-            [bucket :as bucket]
+  (:require [bucket :as bucket]
             [bucket.error :as error]
             [bucket.error.entry :as error-entry]
             [clojure.java.io :as io]
@@ -53,19 +52,6 @@
     (is (true? (error/? (bucket/grab :something :errors [(Exception. "x")]))))
     (is (true? (error/? (bucket/grab nil :errors [nil]))))
     (is (false? (error/? (bucket/grab :ok))))))
-
-(deftest format-error-text-test
-  (testing "one line per entry"
-    (is (= "Error: Format test error\nError: second"
-           (format/error-text [{:exception (Exception. "Format test error") :message "Format test error"}
-                               {:message "second"}]))))
-  (testing "falls back to the exception message, data, or a placeholder"
-    (is (= "Error: from ex" (format/error-text [{:exception (Exception. "from ex")}])))
-    (is (= "Error: {:k 1}" (format/error-text [{:data {:k 1}}])))
-    (is (= "Error: (no details)" (format/error-text [{}]))))
-  (testing "no errors gives nil"
-    (is (nil? (format/error-text [])))
-    (is (nil? (format/error-text nil)))))
 
 (deftest handle-stdout-test
   (testing "no errors prints nothing"

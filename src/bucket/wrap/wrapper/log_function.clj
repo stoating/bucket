@@ -3,8 +3,7 @@
   (:require [util.defaults :as default]
             [util.format :as format]
             [bucket.log :as log]
-            [bucket.log.entry :as entry]
-            [clojure.string :as str]))
+            [bucket.log.entry :as entry]))
 
 (def fn-name
   "Readable name for a function; see `util.format/fn-name`."

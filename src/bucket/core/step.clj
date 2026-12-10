@@ -59,7 +59,7 @@
 (defn check-step-opts!
   "Validate a step's options: only keys in `allowed`, and valid :meta,
    :on-failure and :log-skip? values."
-  [op allowed {:keys [meta on-failure log-skip?] :as options}]
+  [op allowed {:keys [meta on-failure] :as options}]
   (opts/check! op allowed options)
   (when (contains? options :meta) (strategy/check-meta! op meta))
   (when (contains? options :on-failure) (check-on-failure! op on-failure))

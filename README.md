@@ -887,7 +887,12 @@ clj -M:test
 
 ## Schema Validation
 
-Bucket uses [Malli](https://github.com/metosin/malli) for runtime schema validation. All core functions are annotated with schemas to help catch errors early.
+The public functions carry [Malli](https://github.com/metosin/malli) function
+schemas as `:malli/schema` metadata, and `src/schemas/` defines the Bucket,
+log entry and error entry schemas. They are plain data: Bucket doesn't depend
+on Malli or validate at runtime. To check calls during development, add Malli
+to your own project and instrument the functions, e.g. with
+`malli.instrument/collect!` and `malli.instrument/instrument!`.
 
 ## Contributing
 

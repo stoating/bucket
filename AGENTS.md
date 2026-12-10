@@ -27,7 +27,7 @@ src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, recover, print, tracing)
   util/                 option validation (opts), formatting (format), time, defaults
-  schemas/              malli schemas
+  schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
       type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, try-catching, tag
@@ -134,7 +134,10 @@ The machine runs NixOS; tools not on PATH can be run with comma: `, rg ...`.
 - REPL: `clojure -M:nrepl` starts nREPL with CIDER middleware (writes
   `.nrepl-port`); clojure-mcp (`:mcp` alias) connects through it. After moving
   or renaming namespaces, the running REPL still holds the old ones: restart
-  it or `(clojure.tools.namespace.repl/refresh)`.
+  it or `(clojure.tools.namespace.repl/refresh)` (tools.namespace is only on
+  the classpath with the `:dev` and `:nrepl` aliases).
+- Dependencies: keep `:deps` to what `src` loads at runtime (clj-ulid,
+  jsonista, clojure). Dev-only tools go in aliases.
 - Examples are not part of the test suite: run `clojure -M examples/usecases.clj`
   and `clojure -M examples/wrapping.clj` after changing behaviour or
   namespaces. Each regenerates its `.md`; a run should end with "0 flagged".

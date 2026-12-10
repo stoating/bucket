@@ -13,7 +13,6 @@
             [bucket.wrap :refer [wrap]]
             [clojure.java.io :as io]
             [clojure.java.shell :as sh]
-            [clojure.pprint :as pp]
             [clojure.string :as str]))
 
 ;;; ---------------------------------------------------------------- harness
@@ -279,14 +278,14 @@
 
 (uc "wrap a secret marked with secret/mark"
     :expect "the password is hidden in the logs, and the function receives the real string."
-    :code (wrap (fn [user pw] (count pw)) (b/grab "ann") (b/grab (secret/mark "correct horse battery staple")))
+    :code (wrap (fn [_user pw] (count pw)) (b/grab "ann") (b/grab (secret/mark "correct horse battery staple")))
     :check (fn [{:keys [value]}]
              (when (some (fn [x] (str/includes? (str (:value x)) "correct horse")) (:logs value))
                "a marked secret still shows up in the logs.")))
 
 (uc "wrap a secret passed as a plain argument without marking it"
     :expect "shown for contrast: an unmarked secret that the regex doesn't recognise is logged as is. Mark it (case above) or flag its key."
-    :code (wrap (fn [user pw] (count pw)) (b/grab "ann") (b/grab "correct horse battery staple")))
+    :code (wrap (fn [_user pw] (count pw)) (b/grab "ann") (b/grab "correct horse battery staple")))
 
 (reset! section "5. Pouring buckets into each other")
 

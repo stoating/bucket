@@ -8,8 +8,7 @@
    - logs the arguments (with optional secret redaction)
    - emits --> / <-- trace lines, nested for wrapped calls made inside `f`
    - captures anything `f` prints into the logs"
-  (:require [util.opts :as opts]
-            [bucket.core.step :as step]
+  (:require [bucket.core.step :as step]
             [bucket.core.type :as type]
             [bucket.log.limit :as limit]
             [bucket.core.strategy :as strategy]

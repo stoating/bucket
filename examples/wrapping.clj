@@ -8,7 +8,6 @@
 (ns wrapping
   (:require [bucket :as b]
             [bucket.log.secret :as secret]
-            [bucket.spouts :as spouts]
             [bucket.wrap :refer [wrap]]
             [clojure.java.shell :as sh]
             [clojure.string :as str]))

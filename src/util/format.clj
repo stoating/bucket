@@ -12,19 +12,6 @@
   (-> (DateTimeFormatter/ofPattern "EEE MMM dd HH:mm:ss yyyy")
       (.withZone (ZoneId/systemDefault))))
 
-(defn error-text
-  "Format a vector of error entries (see bucket.error.entry) as one string, or
-   nil when there are none. Each entry becomes \"Error: <message>\"."
-  [errors]
-  (when (seq errors)
-    (str/join "\n"
-              (for [{:keys [exception message data]} errors]
-                (str "Error: "
-                     (or message
-                         (some-> exception ex-message)
-                         (when (some? data) (pr-str data))
-                         "(no details)"))))))
-
 (defn log-text
   "Format a log entry for output.
 
