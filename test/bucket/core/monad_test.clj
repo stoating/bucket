@@ -56,7 +56,7 @@
 (deftest fmap-and-lift
   (testing "fmap transforms values and preserves logs"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
-          res (monad/fmap inc (monad/pure 5 :logs [l]))]
+          res (monad/fmap (monad/pure 5 :logs [l]) inc)]
       (is (= {:id (:id res)
               :meta {}
               :value 6
@@ -69,7 +69,7 @@
     (let [inc* (monad/lift inc)
           str* (monad/lift str)
           res (-> (monad/pure 9) inc* str*)
-          alt (monad/fmap (comp str inc) (monad/pure 9))]
+          alt (monad/fmap (monad/pure 9) (comp str inc))]
       (is (= {:id (:id res)
               :meta {}
               :value "10"
@@ -82,7 +82,7 @@
 
   (testing "fmap/lift short-circuit on error"
     (let [err (bucket/grab :errors [{:message "bad"}])
-          res1 (monad/fmap inc err)
+          res1 (monad/fmap err inc)
           res2 ((monad/lift inc) err)]
       (is (= err res1))
       (is (= err res2)

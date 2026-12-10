@@ -1,7 +1,7 @@
 (ns bucket.spouts
   "Getting things out of a bucket:
    - spill      print logs, meta and errors, optionally exit, return the value
-   - pour-into  combine two buckets into one
+   - pour-in    pour one bucket into another
    - drain-*    read one part of a bucket (value, logs, errors, meta, id,
                 name, creation timestamp)
    Less common output (serialize, summarize, metrics) is in
@@ -58,9 +58,15 @@
                              :bucket-formatter bucket-formatter
                              :require-value require-value)))
 
-(defn pour-into
-  "Pour `from-bucket` (the older one) into `to-bucket` (the newer one). The
-   result continues to-bucket: it keeps its :id and :name.
+(defn pour-in
+  "Fill `to-bucket` with `from-bucket`: the first argument is the bucket being
+   filled, so in a chain the threaded bucket is the one that continues.
+
+   (-> order (pour-in shipping))   ; the order, with the shipping details poured in
+
+   The result keeps to-bucket's :id and :name. In the combining rules below,
+   from is the bucket poured in (usually the older one) and to is the one
+   filled.
 
    Options:
    - :pour-type  how the values combine (see bucket.spouts.pour):
@@ -89,12 +95,12 @@
                                  logs :concat
                                  errors :collect}
                             :as options}]
-  (opts/check! "pour-into" #{:new-name :meta-merge-type :pour-type :logs :errors} (or options {}))
-  (opts/check-choice! "pour-into" :pour-type pour/pour-types pour-type fn? "a function")
-  (opts/check-choice! "pour-into" :meta-merge-type [:merge :snapshot] meta-merge-type)
-  (strategy/check-logs! "pour-into" logs)
-  (strategy/check-errors! "pour-into" errors)
-  (step/check-buckets! "pour-into" [to-bucket from-bucket])
+  (opts/check! "pour-in" #{:new-name :meta-merge-type :pour-type :logs :errors} (or options {}))
+  (opts/check-choice! "pour-in" :pour-type pour/pour-types pour-type fn? "a function")
+  (opts/check-choice! "pour-in" :meta-merge-type [:merge :snapshot] meta-merge-type)
+  (strategy/check-logs! "pour-in" logs)
+  (strategy/check-errors! "pour-in" errors)
+  (step/check-buckets! "pour-in" [to-bucket from-bucket])
   (let [;; only entries from a different bucket get an origin tag, so strategies
         ;; (e.g. [:keep-if pred]) see the entries as they end up in the result
         tagged (fn [k b] (if (= (:id b) (:id to-bucket))

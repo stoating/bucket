@@ -11,7 +11,7 @@
 (deftest fmap-basic
   (testing "value transformed"
     (let [monad-one (monad/pure 10)
-          result (monad/fmap (fn [x] (* x 2)) monad-one)]
+          result (monad/fmap monad-one (fn [x] (* x 2)))]
       (is (= {:id (:id monad-one)
               :meta {}
               :value 10
@@ -29,7 +29,7 @@
   (testing "logs preserved during transform"
     (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"}
           monad-one (monad/pure "abc" :logs [l])
-          result (monad/fmap count monad-one)]
+          result (monad/fmap monad-one count)]
       (is (= {:id (:id monad-one)
               :meta {}
               :value "abc"
@@ -47,6 +47,6 @@
 (deftest fmap-errors
   (testing "error bypasses function"
     (let [err (bucket/grab :errors [{:message "bad"}])]
-      (is (= err (monad/fmap inc err))
+      (is (= err (monad/fmap err inc))
           "fmap short-circuits on error without applying function"))))
 

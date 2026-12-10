@@ -27,7 +27,7 @@
    Misuse that can be detected up front (unknown options, invalid strategies,
    non-bucket arguments) throws immediately.
 
-   Output helpers live in bucket.spouts (spill, pour-into, drain-*), logging in
+   Output helpers live in bucket.spouts (spill, pour-in, drain-*), logging in
    bucket.log, calling plain functions with tracing in bucket.wrap. `print`
    and the tracing helpers (`instrument!`, `traced`) are also here."
   (:refer-clojure :exclude [print])
@@ -97,13 +97,21 @@
    If `f` throws, the exception is added to the bucket's :errors instead of
    escaping.
 
+   Takes the bucket first, like `pass`, so steps chain with ->:
+
+   ```clojure
+   (-> (grab \"  Hello \")
+       (stir-in clojure.string/trim)
+       (stir-in clojure.string/upper-case))   ; => \"HELLO\"
+   ```
+
    Schema:
    ```clojure
-   [:=> [:cat PureFunction Bucket] Bucket]
+   [:=> [:cat Bucket PureFunction] Bucket]
    ```"
-  {:malli/schema [:=> [:cat bs/PureFunction bs/Bucket] bs/Bucket]}
-  [f bucket]
-  (monad/fmap f bucket))
+  {:malli/schema [:=> [:cat bs/Bucket bs/PureFunction] bs/Bucket]}
+  [bucket f]
+  (monad/fmap bucket f))
 
 (defn consolidate
   "Flatten a Bucket whose value is a Bucket (monadic join).

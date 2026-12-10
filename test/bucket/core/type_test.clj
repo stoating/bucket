@@ -56,16 +56,16 @@
       (is (caught? (bucket.wrap/wrap pre -1)))
       (is (caught? ((bucket/bucketize pre) -1)))
       (is (caught? (bucket/pass (bucket/grab -1) pre)))
-      (is (caught? (bucket/stir-in pre (bucket/grab -1))))
+      (is (caught? (bucket/stir-in (bucket/grab -1) pre)))
       (is (caught? (bucket/recover (bucket/grab nil :errors ["x"]) (fn [_] (pre -1)))))
-      (is (caught? (spouts/pour-into (bucket/grab -1) (bucket/grab pre)))))
+      (is (caught? (spouts/pour-in (bucket/grab -1) (bucket/grab pre)))))
     (testing "StackOverflowError becomes an error"
       (let [r (bucket.wrap/wrap (fn f [n] (inc (f n))) 1)]
         (is (instance? StackOverflowError (:exception (first (:errors r)))))))
     (testing "JVM errors are rethrown"
       (is (thrown? OutOfMemoryError (bucket.wrap/wrap oom 1)))
       (is (thrown? OutOfMemoryError ((bucket/bucketize oom) 1)))
-      (is (thrown? OutOfMemoryError (bucket/stir-in oom (bucket/grab 1))))
+      (is (thrown? OutOfMemoryError (bucket/stir-in (bucket/grab 1) oom)))
       (is (thrown? OutOfMemoryError (bucket/pass (bucket/grab 1) oom))))))
 
 (deftest interrupts-are-recorded-and-kept

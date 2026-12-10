@@ -86,7 +86,7 @@
 (deftest gather-shared-history
   (testing "history shared by derived buckets is kept once"
     (let [base (bucket/grab 10 :logs (log/log [] "start"))
-          result (bucket/gather [(bucket/stir-in inc base) (bucket/stir-in dec base)])]
+          result (bucket/gather [(bucket/stir-in base inc) (bucket/stir-in base dec)])]
       (is (= [11 9] (:value result)))
       (is (= ["start"] (map :value (:logs result)))))))
 

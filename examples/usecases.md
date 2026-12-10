@@ -23,7 +23,7 @@ Every output below is real. Ids are shortened to their last 6 characters, and lo
 value:  42
 errors: none
 meta:   {}
-name:   (none)   id: …k3v374
+name:   (none)   id: …5va1eh
 logs:
   (no logs)
 ```
@@ -49,7 +49,7 @@ logs:
 value:  {:order 7}
 errors: none
 meta:   {:user "ann"}
-name:   "order-7"   id: …ra0cry
+name:   "order-7"   id: …7wk070
 logs:
   [info]    order received
 ```
@@ -78,7 +78,7 @@ logs:
 value:  :pending
 errors: none
 meta:   {:queue "jobs"}
-name:   (none)   id: …z531v1
+name:   (none)   id: …mem9v7
 logs:
   (no logs)
 ```
@@ -98,7 +98,7 @@ value:  nil
 errors: ExceptionInfo: db down
        could not connect
 meta:   {}
-name:   (none)   id: …ed9zm6
+name:   (none)   id: …yh62hy
 logs:
   (no logs)
 ```
@@ -117,7 +117,7 @@ logs:
 value:  1
 errors: none
 meta:   {}
-name:   (none)   id: …ctm6yw
+name:   (none)   id: …zg48wg
 logs:
   (no logs)
 ```
@@ -138,7 +138,7 @@ logs:
 value:  nil
 errors: validation failed: qty must be > 0
 meta:   {}
-name:   (none)   id: …8apcvg
+name:   (none)   id: …v40qmh
 logs:
   [warning] skipped pass usecases/fn: the bucket has 1 error
 ```
@@ -150,7 +150,7 @@ logs:
 **A person would expect:** the value goes through each function, and logs are untouched.
 
 ```clojure
-(->> (b/grab "  Hello ") (b/stir-in str/trim) (b/stir-in str/upper-case))
+(-> (b/grab "  Hello ") (b/stir-in str/trim) (b/stir-in str/upper-case))
 ```
 
 **Result:**
@@ -159,7 +159,7 @@ logs:
 value:  "HELLO"
 errors: none
 meta:   {}
-name:   (none)   id: …vjfbt5
+name:   (none)   id: …ky28z2
 logs:
   (no logs)
 ```
@@ -169,7 +169,7 @@ logs:
 **A person would expect:** the exception becomes the bucket's error, so the chain can carry on short-circuiting.
 
 ```clojure
-(->> (b/grab "abc") (b/stir-in parse-long) (b/stir-in inc))
+(-> (b/grab "abc") (b/stir-in parse-long) (b/stir-in inc))
 ```
 
 **Result:**
@@ -178,7 +178,7 @@ logs:
 value:  nil
 errors: NullPointerException: Cannot invoke "Object.getClass()" because "x" is null
 meta:   {}
-name:   (none)   id: …n80t28
+name:   (none)   id: …q8p6ek
 logs:
   (no logs)
 ```
@@ -199,7 +199,7 @@ logs:
 value:  20
 errors: none
 meta:   {}
-name:   (none)   id: …16r0r4
+name:   (none)   id: …gfefcw
 logs:
   [info]    start
   [info]    fetched user
@@ -220,7 +220,7 @@ logs:
 value:  nil
 errors: pass: the step must return a bucket (use grab), but it returned java.lang.Long
 meta:   {}
-name:   (none)   id: …0f8zp2
+name:   (none)   id: …aaebtd
 logs:
   (no logs)
 ```
@@ -241,7 +241,7 @@ logs:
 value:  2
 errors: none
 meta:   {:request-id "r-1", :cache :hit}
-name:   (none)   id: …fcjd1n
+name:   (none)   id: …e2hxwh
 logs:
   (no logs)
 ```
@@ -307,7 +307,7 @@ logs:
 value:  5
 errors: stale cache
 meta:   {}
-name:   (none)   id: …cjb5mc
+name:   (none)   id: …gks29b
 logs:
   [warning] skipped pass usecases/double: the bucket has 1 error
 
@@ -315,7 +315,7 @@ logs:
 value:  10
 errors: stale cache
 meta:   {}
-name:   (none)   id: …cjb5mc
+name:   (none)   id: …gks29b
 logs:
   [info]    doubled
 
@@ -323,7 +323,7 @@ logs:
 value:  10
 errors: stale cache
 meta:   {}
-name:   (none)   id: …cjb5mc
+name:   (none)   id: …gks29b
 logs:
   [info]    doubled
 
@@ -331,7 +331,7 @@ logs:
 value:  nil
 errors: db down
 meta:   {}
-name:   (none)   id: …v7ym4r
+name:   (none)   id: …tm23f2
 logs:
   [warning] skipped pass usecases/double: the bucket has 1 error
 ```
@@ -354,7 +354,7 @@ logs:
 value:  {:source :cache, :errors-seen 1, :ok true}
 errors: none
 meta:   {}
-name:   "order-7"   id: …27zadv
+name:   "order-7"   id: …1ja2f8
 logs:
   [warning] skipped pass usecases/fn: the bucket has 1 error
   [info]    recovered from 1 error: ExceptionInfo: db down
@@ -377,7 +377,7 @@ logs:
 value:  nil
 errors: ExceptionInfo: nope
 meta:   {}
-name:   (none)   id: …vzm3vm
+name:   (none)   id: …6gy8vb
 logs:
   [info]    before failure
   [warning] skipped pass usecases/fn: the bucket has 1 error
@@ -398,7 +398,7 @@ logs:
 value:  24
 errors: none
 meta:   {}
-name:   (none)   id: …2np8cg
+name:   (none)   id: …jypvdd
 logs:
   (no logs)
 ```
@@ -417,7 +417,7 @@ logs:
 value:  "ABC"
 errors: none
 meta:   {}
-name:   (none)   id: …dfngs0
+name:   (none)   id: …gbq4ev
 logs:
   (no logs)
 ```
@@ -436,7 +436,7 @@ logs:
 value:  3
 errors: none
 meta:   {}
-name:   (none)   id: …kpqw0c
+name:   (none)   id: …3jbja4
 logs:
   (no logs)
 ```
@@ -455,7 +455,7 @@ logs:
 value:  5
 errors: none
 meta:   {}
-name:   (none)   id: …7xf1ky
+name:   (none)   id: …yxgw11
 logs:
   [info]    outer
   [info]    inner
@@ -475,7 +475,7 @@ logs:
 value:  nil
 errors: consolidate: the value must be a bucket, but it is clojure.lang.PersistentArrayMap
 meta:   {}
-name:   (none)   id: …6wkmqb
+name:   (none)   id: …78515q
 logs:
   (no logs)
 ```
@@ -498,10 +498,10 @@ logs:
 value:  [1 2]
 errors: none
 meta:   {:a 1, :b 2}
-name:   (none)   id: …4sschy
+name:   (none)   id: …5vtkps
 logs:
-  [info]    one   [from …tjhjfm]
-  [info]    two   [from …4ggkn4]
+  [info]    one   [from …ywqq5j]
+  [info]    two   [from …6jjakp]
 ```
 
 ### 23. gather with failed buckets
@@ -519,14 +519,14 @@ logs:
 
 ```
 value:  [1 nil nil]
-errors: ExceptionInfo: two failed   [from …fyyf17]
-       three failed   [from …019za7]
+errors: ExceptionInfo: two failed   [from …407pr9]
+       three failed   [from …17qs58]
 meta:   {}
-name:   (none)   id: …xa9w4t
+name:   (none)   id: …b7q924
 logs:
-  [info]    one   [from …frg5nb]
-  [info]    two   [from …fyyf17]
-  [info]    three   [from …019za7]
+  [info]    one   [from …v08xt7]
+  [info]    two   [from …407pr9]
+  [info]    three   [from …17qs58]
 ```
 
 ### 24. gather with strategies
@@ -564,10 +564,10 @@ logs:
 value:  [{:id 1, :name "user-1", :tier :free} {:id 2, :name "user-2", :tier :pro}]
 errors: none
 meta:   {}
-name:   (none)   id: …a3cesm
+name:   (none)   id: …cch1p1
 logs:
-  [info]    fetched 1   [from …rxex2a]
-  [info]    fetched 2   [from …m43sna]
+  [info]    fetched 1   [from …98djc4]
+  [info]    fetched 2   [from …93xyk7]
 ```
 
 ### 26. gather buckets that share history
@@ -576,8 +576,8 @@ logs:
 
 ```clojure
 (let [base (b/grab 10 :logs (log/log [] "start"))
-      plus (b/stir-in inc base)
-      times (b/stir-in (fn [x] (* 2 x)) base)]
+      plus (b/stir-in base inc)
+      times (b/stir-in base (fn [x] (* 2 x)))]
   (b/gather [plus times]))
 ```
 
@@ -587,9 +587,9 @@ logs:
 value:  [11 20]
 errors: none
 meta:   {}
-name:   (none)   id: …3jx9t0
+name:   (none)   id: …4r9db1
 logs:
-  [info]    start   [from …1kkbaj]
+  [info]    start   [from …tv3ved]
 ```
 
 ## 4. Calling functions with wrap
@@ -608,7 +608,7 @@ logs:
 value:  5
 errors: none
 meta:   {}
-name:   (none)   id: …0qk4wx
+name:   (none)   id: …tad8m4
 logs:
   [info]    --> usecases/add
   [info]        args: [2 3]
@@ -633,7 +633,7 @@ logs:
 value:  nil
 errors: ExceptionInfo: card declined
 meta:   {:session "s-9"}
-name:   "checkout"   id: …cz8712
+name:   "checkout"   id: …a1xj91
 logs:
   [info]    --> usecases/fetch-user
   [info]        args: [1]
@@ -678,7 +678,7 @@ logs:
 value:  {:qty 2, :total 16}
 errors: none
 meta:   {}
-name:   (none)   id: …nw9ajb
+name:   (none)   id: …28sn98
 logs:
   [info]    --> usecases/checkout
   [info]        args: [2]
@@ -715,7 +715,7 @@ logs:
 value:  "db1"
 errors: none
 meta:   {}
-name:   (none)   id: …rc36sa
+name:   (none)   id: …w2e494
 logs:
   [info]    --> usecases/fn
   [info]        args: [{:host "db1", :conn-str <redacted>}]
@@ -749,15 +749,15 @@ logs:
 **stdout:**
 
 ```
-Thu Dec 10 11:10:53 2026 - INFO    :--> usecases/fn
-Thu Dec 10 11:10:53 2026 - INFO    :    args: [7]
-Thu Dec 10 11:10:53 2026 - INFO    :    returning: {:id 7,
+Thu Dec 10 11:35:00 2026 - INFO    :--> usecases/fn
+Thu Dec 10 11:35:00 2026 - INFO    :    args: [7]
+Thu Dec 10 11:35:00 2026 - INFO    :    returning: {:id 7,
                                                     :name "Ann Example",
                                                     :email "ann@example.com",
                                                     :roles [:admin :billing :support],
                                                     :tier :pro,
                                                     :address {:street "1 Main St", :city "Springfield"}}
-Thu Dec 10 11:10:53 2026 - INFO    :<-- usecases/fn
+Thu Dec 10 11:35:00 2026 - INFO    :<-- usecases/fn
 ```
 
 **Result:**
@@ -790,7 +790,7 @@ Thu Dec 10 11:10:53 2026 - INFO    :<-- usecases/fn
 value:  28
 errors: none
 meta:   {}
-name:   (none)   id: …bsc3wy
+name:   (none)   id: …6s561h
 logs:
   [info]    --> usecases/fn
   [info]        args: ["ann" <redacted>]
@@ -812,7 +812,7 @@ logs:
 value:  28
 errors: none
 meta:   {}
-name:   (none)   id: …1mkyj3
+name:   (none)   id: …2v1zxm
 logs:
   [info]    --> usecases/fn
   [info]        args: ["ann" "correct horse battery staple"]
@@ -822,12 +822,12 @@ logs:
 
 ## 5. Pouring buckets into each other
 
-### 34. pour-into with defaults
+### 34. pour-in with defaults
 
 **A person would expect:** `:auto` gathers two plain values into `[from to]`; the logs are from's then to's, the poured-in ones tagged with their origin.
 
 ```clojure
-(spouts/pour-into (b/grab 2 :logs (log/log [] "new")) (b/grab 1 :logs (log/log [] "old")))
+(spouts/pour-in (b/grab 2 :logs (log/log [] "new")) (b/grab 1 :logs (log/log [] "old")))
 ```
 
 **Result:**
@@ -836,18 +836,18 @@ logs:
 value:  [1 2]
 errors: none
 meta:   {}
-name:   (none)   id: …njbzd7
+name:   (none)   id: …4yrhqz
 logs:
-  [info]    old   [from …5n71rw]
+  [info]    old   [from …eks30a]
   [info]    new
 ```
 
-### 35. pour-into :auto by type
+### 35. pour-in :auto by type
 
 **A person would expect:** a function is applied, maps merge (to wins), sequences concatenate, sets union, nil gives the other value.
 
 ```clojure
-(let [pour (fn [x y] (:value (spouts/pour-into (b/grab x) (b/grab y))))]
+(let [pour (fn [x y] (:value (spouts/pour-in (b/grab x) (b/grab y))))]
   {:function (pour 41 inc),
    :maps (pour {:b 2, :c 3} {:a 1, :b 0}),
    :sequences (pour [3 4] [1 2]),
@@ -867,12 +867,12 @@ logs:
  :mismatched [{:a 1} [2]]}
 ```
 
-### 36. pour-into :gather
+### 36. pour-in :gather
 
 **A person would expect:** `[from-value to-value]`, logs from both, and meta merged.
 
 ```clojure
-(spouts/pour-into
+(spouts/pour-in
   (b/grab 2 :meta {:b 2} :logs (log/log [] "to"))
   (b/grab 1 :meta {:a 1} :logs (log/log [] "from"))
   :pour-type
@@ -885,18 +885,18 @@ logs:
 value:  [1 2]
 errors: none
 meta:   {:a 1, :b 2}
-name:   (none)   id: …jjm57s
+name:   (none)   id: …q8a7c7
 logs:
-  [info]    from   [from …0qq2v4]
+  [info]    from   [from …vtm1fv]
   [info]    to
 ```
 
-### 37. pour-into :drop
+### 37. pour-in :drop
 
 **A person would expect:** the to-bucket's value only.
 
 ```clojure
-(spouts/pour-into (b/grab :new) (b/grab :old) :pour-type :drop)
+(spouts/pour-in (b/grab :new) (b/grab :old) :pour-type :drop)
 ```
 
 **Result:**
@@ -905,17 +905,17 @@ logs:
 value:  :new
 errors: none
 meta:   {}
-name:   (none)   id: …nbhw3m
+name:   (none)   id: …sf5xnq
 logs:
   (no logs)
 ```
 
-### 38. pour-into :stir-in with a function
+### 38. pour-in :stir-in with a function
 
 **A person would expect:** the from-bucket's function is applied to the to-bucket's value.
 
 ```clojure
-(spouts/pour-into (b/grab 41) (b/grab inc) :pour-type :stir-in)
+(spouts/pour-in (b/grab 41) (b/grab inc) :pour-type :stir-in)
 ```
 
 **Result:**
@@ -924,27 +924,27 @@ logs:
 value:  42
 errors: none
 meta:   {}
-name:   (none)   id: …8q461v
+name:   (none)   id: …qe353g
 logs:
   (no logs)
 ```
 
-### 39. pour-into with README pour types
+### 39. pour-in with README pour types
 
 **A person would expect:** a clear error naming the valid pour types (the README used to document `:drop-old`).
 
 ```clojure
-(spouts/pour-into (b/grab :new) (b/grab :old) :pour-type :drop-old)
+(spouts/pour-in (b/grab :new) (b/grab :old) :pour-type :drop-old)
 ```
 
-**Threw:** `clojure.lang.ExceptionInfo`: pour-into: invalid :pour-type :drop-old. Expected one of :auto, :stir-in, :gather, :drop, or a function
+**Threw:** `clojure.lang.ExceptionInfo`: pour-in: invalid :pour-type :drop-old. Expected one of :auto, :stir-in, :gather, :drop, or a function
 
 ### 40. pour a failed bucket into a good one
 
 **A person would expect:** the result is failed. An error shouldn't vanish.
 
 ```clojure
-(spouts/pour-into
+(spouts/pour-in
   (b/grab 2)
   (b/grab nil :errors [(ex-info "upstream failed" {})])
   :pour-type
@@ -955,9 +955,9 @@ logs:
 
 ```
 value:  nil
-errors: ExceptionInfo: upstream failed   [from …npkk3z]
+errors: ExceptionInfo: upstream failed   [from …tanm5e]
 meta:   {}
-name:   (none)   id: …7rdghv
+name:   (none)   id: …dtmxy8
 logs:
   (no logs)
 ```
@@ -967,7 +967,7 @@ logs:
 **A person would expect:** the result is failed.
 
 ```clojure
-(spouts/pour-into
+(spouts/pour-in
   (b/grab nil :errors [(ex-info "this step failed" {})])
   (b/grab 1)
   :pour-type
@@ -980,7 +980,7 @@ logs:
 value:  nil
 errors: ExceptionInfo: this step failed
 meta:   {}
-name:   (none)   id: …2vxkqk
+name:   (none)   id: …d007r4
 logs:
   (no logs)
 ```
@@ -992,7 +992,7 @@ logs:
 ```clojure
 (let [loaded (b/grab [3 1 2] :logs (log/log [] "loaded"))
       sorted (b/pass loaded (fn [xs] (b/grab (sort xs) :logs (log/log [] "sorted"))))]
-  (spouts/pour-into sorted loaded :pour-type :drop))
+  (spouts/pour-in sorted loaded :pour-type :drop))
 ```
 
 **Result:**
@@ -1001,13 +1001,13 @@ logs:
 value:  (1 2 3)
 errors: none
 meta:   {}
-name:   (none)   id: …7kkms4
+name:   (none)   id: …ywbfgy
 logs:
   [info]    loaded
   [info]    sorted
 ```
 
-### 43. pour-into log strategies
+### 43. pour-in log strategies
 
 **A person would expect:** each strategy picks a different part of the combined logs.
 
@@ -1018,9 +1018,7 @@ logs:
              :logs
              (-> [] (log/log "from: ok") (log/log "from: retry" :level :warning)))
       logs (fn [& more]
-             (mapv
-               :value
-               (:logs (apply spouts/pour-into to from :pour-type :drop more))))]
+             (mapv :value (:logs (apply spouts/pour-in to from :pour-type :drop more))))]
   {:concat (logs),
    :take-first (logs :logs :take-first),
    :take-last (logs :logs :take-last),
@@ -1040,7 +1038,7 @@ logs:
  :keep-if-poured-in ["from: ok" "from: retry"]}
 ```
 
-### 44. pour-into with :logs :chronological
+### 44. pour-in with :logs :chronological
 
 **A person would expect:** the logs are interleaved by time, and indentation still reads sensibly.
 
@@ -1050,7 +1048,7 @@ logs:
       c (b/grab 2 :logs (log/log [] "c: second"))
       _ (Thread/sleep 2)
       a2 (b/pass a (fn [x] (b/grab x :logs (log/log [] "a: third" :indent 4))))]
-  (spouts/pour-into c a2 :pour-type :gather :logs :chronological))
+  (spouts/pour-in c a2 :pour-type :gather :logs :chronological))
 ```
 
 **Result:**
@@ -1059,19 +1057,19 @@ logs:
 value:  [1 2]
 errors: none
 meta:   {}
-name:   (none)   id: …p7t160
+name:   (none)   id: …nxahtm
 logs:
-  [info]    a: first   [from …n2xf30]
+  [info]    a: first   [from …z8nn2r]
   [info]    c: second
-  [info]        a: third   [from …n2xf30]
+  [info]        a: third   [from …z8nn2r]
 ```
 
-### 45. pour-into :snapshot meta
+### 45. pour-in :snapshot meta
 
 **A person would expect:** the from-bucket's meta is recorded under `:previous-buckets`.
 
 ```clojure
-(spouts/pour-into
+(spouts/pour-in
   (b/grab 2 :meta {:step 2})
   (b/grab 1 :meta {:step 1})
   :pour-type
@@ -1085,8 +1083,8 @@ logs:
 ```
 value:  2
 errors: none
-meta:   {:step 2, :previous-buckets [{"01m9fpyd8fg77gembdk37sprfc" {:step 1}}]}
-name:   (none)   id: …bm0fa5
+meta:   {:step 2, :previous-buckets [{"01m9frajbrbk9j3jjjcf090t6y" {:step 1}}]}
+name:   (none)   id: …fyt3rb
 logs:
   (no logs)
 ```
@@ -1132,10 +1130,10 @@ logs:
 **stdout:**
 
 ```
-Thu Dec 10 11:10:53 2026 - INFO    :--> usecases/add
-Thu Dec 10 11:10:53 2026 - INFO    :    args: [1 2]
-Thu Dec 10 11:10:53 2026 - INFO    :    returning: 3
-Thu Dec 10 11:10:53 2026 - INFO    :<-- usecases/add
+Thu Dec 10 11:35:00 2026 - INFO    :--> usecases/add
+Thu Dec 10 11:35:00 2026 - INFO    :    args: [1 2]
+Thu Dec 10 11:35:00 2026 - INFO    :    returning: 3
+Thu Dec 10 11:35:00 2026 - INFO    :<-- usecases/add
 
 === Bucket Metadata ===
 {}
@@ -1158,11 +1156,11 @@ Thu Dec 10 11:10:53 2026 - INFO    :<-- usecases/add
 **stdout:**
 
 ```
-Thu Dec 10 11:10:53 2026 - INFO    :done
+Thu Dec 10 11:35:00 2026 - INFO    :done
 
 === Bucket Metadata ===
 {}
-Metadata written to: /tmp/bucket-usecases12205811854436590812/261210111053334-job-1-meta.edn
+Metadata written to: /tmp/bucket-usecases1063442948081467697/261210113500353-job-1-meta.edn
 ```
 
 **Result:**
@@ -1182,7 +1180,7 @@ Metadata written to: /tmp/bucket-usecases12205811854436590812/261210111053334-jo
 **stdout:**
 
 ```
-Bucket written to: /tmp/bucket-usecases9303935561209053670/261210111053336-01m9fpyd8qy2c5qywdkd8tar13-bucket.edn
+Bucket written to: /tmp/bucket-usecases5482602298076872489/261210113500358-01m9frajc4c0q8ntkzb5pqkc2f-bucket.edn
 ```
 
 **Result:**
@@ -1190,8 +1188,8 @@ Bucket written to: /tmp/bucket-usecases9303935561209053670/261210111053336-01m9f
 ```
 {:value 1,
  :files
- ["<ts>-01m9fpyd8qy2c5qywdkd8tar13.log"
-  "<ts>-01m9fpyd8qy2c5qywdkd8tar13-bucket.edn"]}
+ ["<ts>-01m9frajc4c0q8ntkzb5pqkc2f.log"
+  "<ts>-01m9frajc4c0q8ntkzb5pqkc2f-bucket.edn"]}
 ```
 
 ### 50. spill a failed bucket and continue
@@ -1286,7 +1284,7 @@ error 2/2: boom happened
 
 ```
 {:value {:qty 2},
- :logs [{:indent 0, :time 1796897454353, :level :info, :value "x"}]}
+ :logs [{:indent 0, :time 1796898901621, :level :info, :value "x"}]}
 ```
 
 ### 54. serialize a failed bucket to EDN
@@ -1308,7 +1306,7 @@ value:  nil
 errors: PersistentArrayMap: boom
        trace
 meta:   {}
-name:   (none)   id: …w7pbpx
+name:   (none)   id: …h8gaev
 logs:
   (no logs)
 ```
@@ -1329,7 +1327,7 @@ logs:
 **Result:**
 
 ```
-"{\"id\":\"01m9fpye8k0g1nb67vh0n9f584\",\"meta\":{},\"value\":[\"a\"],\"logs\":[],\"errors\":[{\"message\":\"boom\",\"exception\":\"clojure.lang.ExceptionInfo\",\"stacktrace\":\"clojure.lang.ExceptionInfo: boom\\n{}\\n at usecases$eval2858$fn__2859.invoke (usecases.clj:456)\\n    harness$run_case$fn__2349.invoke (harness.clj:93)\\n    clojure.core$binding_conveyor_fn$fn__5844.invoke (core.clj:2051)\\n    clojure.lang.AFn.call (AFn.java:18)\\n    java.util.concurrent.FutureTask.run (FutureTask.java:330)\\n    java.util.concurrent.ThreadPoolExecutor.runWorker (ThreadPoolExecutor.java:1090)\\n    java.util.concurrent.ThreadPoolExecutor$Worker.run (ThreadPoolExecutor.java:614)\\n    java.lang.Thread.run (Thread.java:1527)\\n\"},{\"message\":\"trace\"}]}"
+"{\"id\":\"01m9frakkqnbw3fzzj7yjaab9n\",\"meta\":{},\"value\":[\"a\"],\"logs\":[],\"errors\":[{\"message\":\"boom\",\"exception\":\"clojure.lang.ExceptionInfo\",\"stacktrace\":\"clojure.lang.ExceptionInfo: boom\\n{}\\n at usecases$eval2858$fn__2859.invoke (usecases.clj:456)\\n    harness$run_case$fn__2349.invoke (harness.clj:93)\\n    clojure.core$binding_conveyor_fn$fn__5844.invoke (core.clj:2051)\\n    clojure.lang.AFn.call (AFn.java:18)\\n    java.util.concurrent.FutureTask.run (FutureTask.java:330)\\n    java.util.concurrent.ThreadPoolExecutor.runWorker (ThreadPoolExecutor.java:1090)\\n    java.util.concurrent.ThreadPoolExecutor$Worker.run (ThreadPoolExecutor.java:614)\\n    java.lang.Thread.run (Thread.java:1527)\\n\"},{\"message\":\"trace\"}]}"
 ```
 
 ### 56. summarize and collect-metrics
@@ -1349,7 +1347,7 @@ logs:
 
 ```
 ;; summarize
-{:id "01m9fpye98reawq6bcxrn41etd",
+{:id "01m9frakmd8kspy959r8atn42h",
  :meta {},
  :log-count 4,
  :error-count 0,
@@ -1358,8 +1356,8 @@ logs:
 ;; collect-metrics
 {:total-logs 4,
  :log-levels {:info 4},
- :first-timestamp 1796897454376,
- :last-timestamp 1796897454377,
+ :first-timestamp 1796898901646,
+ :last-timestamp 1796898901646,
  :time-span true}
 ```
 
@@ -1379,8 +1377,8 @@ logs:
 ```
 [{:exception #<ExceptionInfo: a>,
   :message "a",
-  :bucket "01m9fpye9919j5rr889m9errx6"}
- {:message "only a message", :bucket "01m9fpye9avgnx8w5bjkjxd12b"}]
+  :bucket "01m9frakmfnn96ad5n0xbzj9v8"}
+ {:message "only a message", :bucket "01m9frakmffkn8acyzs4vh2bv0"}]
 ```
 
 ### 58. secrets in printed output
@@ -1412,7 +1410,7 @@ logs:
 {:conn-str <redacted>}
 
 === Bucket ===
-{:id "01m9fpye9acaznynztfk1x82qx",
+{:id "01m9frakmftn3bc6wnv4z269pe",
  :meta {:conn-str <redacted>},
  :value {:host "db1", :conn-str <redacted>, :token <redacted>},
  :logs [],

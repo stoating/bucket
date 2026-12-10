@@ -8,7 +8,7 @@ Bucket is a Clojure library: a beginner-friendly monad that carries a value
 together with logs, errors and metadata. The public vocabulary avoids monad
 jargon: `grab` (pure), `pass` (bind), `stir-in` (fmap), `consolidate` (join),
 `gather` (sequence), `gather-with` (map-m), `bucketize` (lift), `recover`
-(catchError), `pass->` (Kleisli composition), and `spill` / `pour-into` /
+(catchError), `pass->` (Kleisli composition), and `spill` / `pour-in` /
 `drain-*` for getting things out.
 
 A Bucket is a plain map:
@@ -37,7 +37,7 @@ src/
     error.clj  error/   error entries, printing, handle
     log.clj    log/     log entries, filters, size limits, printing, secrets
     meta.clj   meta/    meta printing
-    spouts.clj spouts/  spill, pour-into, drain-*; reserve (serialize, summarize), pour, print
+    spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, print
     wrap.clj   wrap/    wrap, trace (instrument!/traced), wrapper/ (the composable wrapper steps)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 examples/               runnable reports; each .clj regenerates the .md next to it
@@ -140,6 +140,16 @@ construct, even if it is a few lines longer.
   macros left need the source of their argument, which a function can't
   get: `uc` in `examples/harness.clj` (shows each case's code verbatim), and
   the `a-macro` fixture in the trace tests. Ask before adding one.
+- Argument order follows clojure.core, so every function threads:
+  - a function that acts on one bucket or log sink takes it first, with
+    options (keyword args) last, like `assoc`/`update`: `pass`, `stir-in`,
+    `recover`, `pour-in`, `spill`, `log/log`. These chain with `->`:
+    `(-> (grab x) (pass step) (stir-in f) (recover fallback))`.
+  - a function over many items takes them last, like `map`: `gather-with`.
+    These chain with `->>`.
+  - a small helper meant for `partial` takes its fixed value first
+    (`hide-secret`, `contains-word?`, `scrub-with`); see below.
+  Name functions so they read right in a chain: `(-> order (pour-in shipping))`.
 - Write pipelines with `->` and `->>`, not nested inside-out calls:
   `(->> xs (map f) (filter p) vec)`, `(-> x class .getName)`. When the
   threaded value would land in the middle of an argument list, use a `let`

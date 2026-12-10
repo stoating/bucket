@@ -1,5 +1,5 @@
 (ns bucket.spouts.pour
-  "How `bucket.spouts/pour-into` combines two values.
+  "How `bucket.spouts/pour-in` combines two values.
 
    Pouring treats the from-bucket as the older side and the to-bucket as the
    newer one (the result continues the to-bucket), so where values conflict the

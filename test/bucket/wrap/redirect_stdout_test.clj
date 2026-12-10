@@ -360,7 +360,7 @@
   (testing "can compose with other bucket operations"
     (let [lifted (bucket/bucketize plain-fn-simple)
           captured (wrap/redirect-stdout lifted)
-          resp (bucket/stir-in inc (captured (bucket/grab 5)))
+          resp (bucket/stir-in (captured (bucket/grab 5)) inc)
           [log] (:logs resp)
           expected {:id (:id resp)
                     :meta (:meta resp)

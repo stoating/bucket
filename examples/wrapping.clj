@@ -292,7 +292,7 @@
               (def wfact2 (wrap (fn fact [n]
                                   (if (<= n 1)
                                     1
-                                    (b/stir-in (fn [x] (* n x)) (wfact2 (dec n)))))))
+                                    (b/stir-in (wfact2 (dec n)) (fn [x] (* n x)))))))
               (wfact2 3)))
 
 ;;; ------------------------------------------------- 4. composition
@@ -314,7 +314,7 @@
 (uc "three ways to put an ordinary function in a chain"
     :expect "all give 6; only the wrapped ones leave a trace."
     :code (let [b (b/grab 5)]
-            (multi :stir-in (b/stir-in inc b)
+            (multi :stir-in (b/stir-in b inc)
                    :thread-wrapped (-> b ((wrap inc)))
                    :pass-wrapped (b/pass b (wrap inc)))))
 

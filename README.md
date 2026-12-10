@@ -179,13 +179,13 @@ original errors are kept and the new one added.
 #### `stir-in` - Transforming Values
 
 ```clojure
-(->> (bucket/grab "hello")
-     (bucket/stir-in clojure.string/upper-case)
-     (bucket/stir-in (fn [x] (str x "!"))))
+(-> (bucket/grab "hello")
+    (bucket/stir-in clojure.string/upper-case)
+    (bucket/stir-in (fn [x] (str x "!"))))
 ;; => Bucket with :value "HELLO!"
 
 ;; an exception becomes an error, and later steps are skipped
-(->> (bucket/grab "abc") (bucket/stir-in parse-long) (bucket/stir-in inc))
+(-> (bucket/grab "abc") (bucket/stir-in parse-long) (bucket/stir-in inc))
 ;; => :errors [{:exception #error{...NullPointerException...} :message "..."}]
 ```
 
@@ -298,14 +298,16 @@ Spill your bucket to get the result, print logs, and handle errors:
 (spouts/drain-meta my-bucket)     ; Get the metadata
 ```
 
-#### `pour-into` - Combining Buckets
+#### `pour-in` - Combining Buckets
 
-Pour an older bucket into a newer one. The result continues the to-bucket (its
-`:id` and `:name`); entries poured in from the from-bucket record its id under
-`:bucket`.
+Fill one bucket with another. The first argument is the bucket being filled, so
+in a chain the threaded bucket is the one that continues (its `:id` and
+`:name`); entries poured in from the other bucket record its id under `:bucket`.
 
 ```clojure
-(spouts/pour-into to-bucket from-bucket & options)
+(spouts/pour-in to-bucket from-bucket & options)
+
+(-> order (spouts/pour-in shipping))   ; the order, with the shipping details poured in
 ```
 
 By default (`:pour-type :auto`) the values combine according to their types:
@@ -320,10 +322,10 @@ By default (`:pour-type :auto`) the values combine according to their types:
 | anything else | | `[from-value to-value]` |
 
 ```clojure
-(spouts/pour-into (bucket/grab 41) (bucket/grab inc))                 ; => 42
-(spouts/pour-into (bucket/grab {:b 2}) (bucket/grab {:a 1 :b 0}))     ; => {:a 1 :b 2}
-(spouts/pour-into (bucket/grab 2) (bucket/grab 1))                    ; => [1 2]
-(spouts/pour-into (bucket/grab 2) (bucket/grab 1) :pour-type :drop)   ; => 2
+(spouts/pour-in (bucket/grab 41) (bucket/grab inc))                 ; => 42
+(spouts/pour-in (bucket/grab {:b 2}) (bucket/grab {:a 1 :b 0}))     ; => {:a 1 :b 2}
+(spouts/pour-in (bucket/grab 2) (bucket/grab 1))                    ; => [1 2]
+(spouts/pour-in (bucket/grab 2) (bucket/grab 1) :pour-type :drop)   ; => 2
 ```
 
 | Option | Choices |
@@ -739,7 +741,7 @@ bucket/
 │       ├── error.clj, error/         # Error entries, printing, handle
 │       ├── log.clj, log/             # Log entries, filters, limits, printing, secrets
 │       ├── meta.clj, meta/           # Meta printing
-│       ├── spouts.clj, spouts/       # spill, pour-into, drain-*; reserve, pour, print
+│       ├── spouts.clj, spouts/       # spill, pour-in, drain-*; reserve, pour, print
 │       └── wrap.clj, wrap/           # wrap, trace (instrument!), wrapper/ steps
 ├── test/                             # clojure -M:test (mirrors src; test/bucket/api tests bucket.clj)
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
@@ -877,7 +879,7 @@ The library includes an extensive test suite with over 50 test namespaces coveri
 
 - Core operations (grab, pass, stir-in)
 - Combinators (gather, gather-with, consolidate)
-- Spouts (spill, pour-into, drain-*)
+- Spouts (spill, pour-in, drain-*)
 - Error handling
 - Logging
 - Wrappers

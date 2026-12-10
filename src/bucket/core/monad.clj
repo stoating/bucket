@@ -125,12 +125,14 @@
    A failed bucket skips f (logged per bucket.core.step/*log-skips?*). An exception
    thrown by f fails the bucket instead of escaping.
 
+   Takes the bucket first, like `bind`, so it threads with ->.
+
    Schema:
    ```clojure
-   [:=> [:cat ifn? Bucket] Bucket]
+   [:=> [:cat Bucket ifn?] Bucket]
    ```"
-  {:malli/schema [:=> [:cat ifn? bs/Bucket] bs/Bucket]}
-  [f bucket]
+  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
+  [bucket f]
   ;; the skip is handled here so its log names f, not fmap's inner step
   (if (type/failed? bucket)
     (step/skip bucket "stir-in" f step/*log-skips?*)

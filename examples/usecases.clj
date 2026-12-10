@@ -105,11 +105,11 @@
 
 (uc "stir-in pure functions"
     :expect "the value goes through each function, and logs are untouched."
-    :code (->> (b/grab "  Hello ") (b/stir-in str/trim) (b/stir-in str/upper-case)))
+    :code (-> (b/grab "  Hello ") (b/stir-in str/trim) (b/stir-in str/upper-case)))
 
 (uc "stir-in a function that throws"
     :expect "the exception becomes the bucket's error, so the chain can carry on short-circuiting."
-    :code (->> (b/grab "abc") (b/stir-in parse-long) (b/stir-in inc))
+    :code (-> (b/grab "abc") (b/stir-in parse-long) (b/stir-in inc))
     :check (fn [{:keys [thrown]}]
              (when thrown
                "an exception inside `stir-in` escapes as a raw throw instead of becoming one of the bucket's errors.")))
@@ -231,8 +231,8 @@
 (uc "gather buckets that share history"
     :expect "the shared \"start\" log appears once."
     :code (let [base (b/grab 10 :logs (log/log [] "start"))
-                plus (b/stir-in inc base)
-                times (b/stir-in (fn [x] (* 2 x)) base)]
+                plus (b/stir-in base inc)
+                times (b/stir-in base (fn [x] (* 2 x)))]
             (b/gather [plus times]))
     :check (fn [{:keys [value]}]
              (when (> (count (filter (fn [x] (= "start" (:value x))) (:logs value))) 1)
@@ -289,17 +289,17 @@
 
 (reset! section "5. Pouring buckets into each other")
 
-(uc "pour-into with defaults"
+(uc "pour-in with defaults"
     :expect "`:auto` gathers two plain values into `[from to]`; the logs are from's then to's, the poured-in ones tagged with their origin."
-    :code (spouts/pour-into (b/grab 2 :logs (log/log [] "new")) (b/grab 1 :logs (log/log [] "old")))
+    :code (spouts/pour-in (b/grab 2 :logs (log/log [] "new")) (b/grab 1 :logs (log/log [] "old")))
     :check (fn [{:keys [thrown value]}]
              (cond
                thrown (str "the default `:pour-type` throws `" (.getSimpleName (class thrown)) "`.")
                (not= [1 2] (:value value)) "the default `:pour-type` doesn't combine plain values sensibly.")))
 
-(uc "pour-into :auto by type"
+(uc "pour-in :auto by type"
     :expect "a function is applied, maps merge (to wins), sequences concatenate, sets union, nil gives the other value."
-    :code (let [pour (fn [x y] (:value (spouts/pour-into (b/grab x) (b/grab y))))]
+    :code (let [pour (fn [x y] (:value (spouts/pour-in (b/grab x) (b/grab y))))]
             {:function (pour 41 inc)
              :maps (pour {:b 2 :c 3} {:a 1 :b 0})
              :sequences (pour [3 4] [1 2])
@@ -307,52 +307,52 @@
              :nil-from (pour 5 nil)
              :mismatched (pour [2] {:a 1})}))
 
-(uc "pour-into :gather"
+(uc "pour-in :gather"
     :expect "`[from-value to-value]`, logs from both, and meta merged."
-    :code (spouts/pour-into (b/grab 2 :meta {:b 2} :logs (log/log [] "to"))
+    :code (spouts/pour-in (b/grab 2 :meta {:b 2} :logs (log/log [] "to"))
                             (b/grab 1 :meta {:a 1} :logs (log/log [] "from"))
                             :pour-type :gather))
 
-(uc "pour-into :drop"
+(uc "pour-in :drop"
     :expect "the to-bucket's value only."
-    :code (spouts/pour-into (b/grab :new) (b/grab :old) :pour-type :drop))
+    :code (spouts/pour-in (b/grab :new) (b/grab :old) :pour-type :drop))
 
-(uc "pour-into :stir-in with a function"
+(uc "pour-in :stir-in with a function"
     :expect "the from-bucket's function is applied to the to-bucket's value."
-    :code (spouts/pour-into (b/grab 41) (b/grab inc) :pour-type :stir-in))
+    :code (spouts/pour-in (b/grab 41) (b/grab inc) :pour-type :stir-in))
 
-(uc "pour-into with README pour types"
+(uc "pour-in with README pour types"
     :expect "a clear error naming the valid pour types (the README used to document `:drop-old`)."
-    :code (spouts/pour-into (b/grab :new) (b/grab :old) :pour-type :drop-old)
+    :code (spouts/pour-in (b/grab :new) (b/grab :old) :pour-type :drop-old)
     :check (fn [{:keys [thrown]}]
              (when (or (nil? thrown) (str/includes? (str (ex-message thrown)) "No matching clause"))
                "an unknown pour type isn't reported clearly.")))
 
 (uc "pour a failed bucket into a good one"
     :expect "the result is failed. An error shouldn't vanish."
-    :code (spouts/pour-into (b/grab 2) (b/grab nil :errors [(ex-info "upstream failed" {})]) :pour-type :gather)
+    :code (spouts/pour-in (b/grab 2) (b/grab nil :errors [(ex-info "upstream failed" {})]) :pour-type :gather)
     :check (fn [{:keys [value]}]
              (when (and (bucket-like? value) (not (b/failed? value)))
-               "`pour-into` silently drops the from-bucket's errors.")))
+               "`pour-in` silently drops the from-bucket's errors.")))
 
 (uc "pour a good bucket into a failed one"
     :expect "the result is failed."
-    :code (spouts/pour-into (b/grab nil :errors [(ex-info "this step failed" {})]) (b/grab 1) :pour-type :gather))
+    :code (spouts/pour-in (b/grab nil :errors [(ex-info "this step failed" {})]) (b/grab 1) :pour-type :gather))
 
 (uc "pour a bucket into one derived from it"
     :expect "`:concat` keeps every event, but the history the two share is the same entries, so \"loaded\" appears once."
     :code (let [loaded (b/grab [3 1 2] :logs (log/log [] "loaded"))
                 sorted (b/pass loaded (fn [xs] (b/grab (sort xs) :logs (log/log [] "sorted"))))]
-            (spouts/pour-into sorted loaded :pour-type :drop))
+            (spouts/pour-in sorted loaded :pour-type :drop))
     :check (fn [{:keys [value]}]
              (when (> (count (filter (fn [x] (= "loaded" (:value x))) (:logs value))) 1)
                "the history the two buckets share is duplicated.")))
 
-(uc "pour-into log strategies"
+(uc "pour-in log strategies"
     :expect "each strategy picks a different part of the combined logs."
     :code (let [to (b/grab 2 :logs (log/log [] "to: start"))
                 from (b/grab 1 :logs (-> [] (log/log "from: ok") (log/log "from: retry" :level :warning)))
-                logs (fn [& more] (mapv :value (:logs (apply spouts/pour-into to from :pour-type :drop more))))]
+                logs (fn [& more] (mapv :value (:logs (apply spouts/pour-in to from :pour-type :drop more))))]
             {:concat (logs)
              :take-first (logs :logs :take-first)
              :take-last (logs :logs :take-last)
@@ -360,18 +360,18 @@
              :keep-if-warning (logs :logs [:keep-if (fn [x] (= :warning (:level x)))])
              :keep-if-poured-in (logs :logs [:keep-if :bucket])}))
 
-(uc "pour-into with :logs :chronological"
+(uc "pour-in with :logs :chronological"
     :expect "the logs are interleaved by time, and indentation still reads sensibly."
     :code (let [a (b/grab 1 :logs (log/log [] "a: first"))
                 _ (Thread/sleep 2)
                 c (b/grab 2 :logs (log/log [] "c: second"))
                 _ (Thread/sleep 2)
                 a2 (b/pass a (fn [x] (b/grab x :logs (log/log [] "a: third" :indent 4))))]
-            (spouts/pour-into c a2 :pour-type :gather :logs :chronological)))
+            (spouts/pour-in c a2 :pour-type :gather :logs :chronological)))
 
-(uc "pour-into :snapshot meta"
+(uc "pour-in :snapshot meta"
     :expect "the from-bucket's meta is recorded under `:previous-buckets`."
-    :code (spouts/pour-into (b/grab 2 :meta {:step 2}) (b/grab 1 :meta {:step 1}) :pour-type :drop :meta-merge-type :snapshot))
+    :code (spouts/pour-in (b/grab 2 :meta {:step 2}) (b/grab 1 :meta {:step 1}) :pour-type :drop :meta-merge-type :snapshot))
 
 ;;; ---------------------------------------------------------------- 6. spouts
 
