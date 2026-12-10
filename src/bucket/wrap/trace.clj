@@ -41,12 +41,12 @@
    - macros, multimethods and protocol methods are skipped
    - funneling is global (every thread sees the funneled function)"
   (:require [util.defaults :as default]
-            [bucket.core.step :as step]
             [bucket.core.type :as type]
             [bucket.log :as log]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
+            [util.opts :as opts]
             [clojure.pprint :as pp]
             [clojure.string :as str]))
 
@@ -391,8 +391,20 @@
     [(or first-arg {}) (first more) (rest more)]
     [{} first-arg (rest arguments)]))
 
-(defn- check-traced-opts! [opts]
-  (step/check-step-opts! "fill" traced-keys opts)
+(defn- check-meta-map!
+  "fill's :meta is the new bucket's meta, so it must be a map (unlike the
+   :meta of pass or wrap, which is a combining strategy)."
+  [options]
+  (when (and (contains? options :meta) (not (map? (:meta options))))
+    (throw (ex-info (str "fill: :meta must be a map, the meta of the new bucket, got "
+                         (type/type-name (:meta options)))
+                    {:option :meta}))))
+
+(defn- check-traced-opts!
+  "Validate fill's options: known keys, a :meta map, valid limits."
+  [opts]
+  (opts/check! "fill" traced-keys opts)
+  (check-meta-map! opts)
   (doseq [k [:log-limits :args-limits :return-limits]
           :when (contains? opts k)]
     (limit/check! "fill" k (get opts k))))

@@ -43,5 +43,5 @@
   (testing "functions pass"
     (is (nil? (step/check-steps! "brigade" [inc (fn [x] x) :k]))))
   (testing "a non-function names its position and type"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: argument 1 is not a function \(java.lang.Long\)"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: step 2 is not a function \(java.lang.Long\)"
                           (step/check-steps! "brigade" [inc 42])))))

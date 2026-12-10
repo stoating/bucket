@@ -133,20 +133,22 @@
 ;;; several buckets
 
 (defn check-buckets!
-  "Throw unless every element of `buckets` is a Bucket."
+  "Throw unless every element of `buckets` is a Bucket. The message counts
+   arguments from 1; ex-data's :index counts from 0."
   [op buckets]
   (doseq [[i b] (map-indexed vector buckets)]
     (when-not (type/bucket? b)
-      (throw (ex-info (str op ": argument " i " is not a bucket (" (type/type-name b)
+      (throw (ex-info (str op ": argument " (inc i) " is not a bucket (" (type/type-name b)
                            "); wrap plain values with (bucket/grab x)")
                       {:index i :arg b})))))
 
 (defn check-steps!
-  "Throw unless every element of `steps` is a function."
+  "Throw unless every element of `steps` is a function. The message counts
+   steps from 1; ex-data's :index counts from 0."
   [op steps]
   (doseq [[i f] (map-indexed vector steps)]
     (when-not (ifn? f)
-      (throw (ex-info (str op ": argument " i " is not a function (" (type/type-name f)
+      (throw (ex-info (str op ": step " (inc i) " is not a function (" (type/type-name f)
                            "); a step takes a value and returns a bucket")
                       {:index i :arg f})))))
 

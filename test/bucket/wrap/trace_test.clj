@@ -155,6 +155,8 @@
       (is (= ["job" 3] [(:name b) (:value b)]))))
   (testing "nil options are no options"
     (is (= 3 (:value (bucket/fill nil total [1 2])))))
+  (testing ":meta is the new bucket's meta"
+    (is (= {:source :legacy} (:meta (bucket/fill {:meta {:source :legacy}} total [1 2])))))
   (testing "a var can be filled"
     (is (= 3 (:value (bucket/fill #'total [1 2])))))
   (testing "a thunk is the zero-argument case"
@@ -166,6 +168,13 @@
       (is (= 4 (:value ((bucket/brigade step (fn [n] (bucket/grab (inc n)))) [1 2]))))))
   (testing "an exception from f becomes the bucket's error"
     (is (bucket/failed? (bucket/fill risky -1)))))
+
+(deftest check-meta-map!
+  (let [check-meta-map! @#'trace/check-meta-map!]
+    (is (nil? (check-meta-map! {})))
+    (is (nil? (check-meta-map! {:meta {:a 1}})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: :meta must be a map"
+                          (check-meta-map! {:meta :merge})))))
 
 (deftest callable?
   (is (true? (@#'trace/callable? inc)))

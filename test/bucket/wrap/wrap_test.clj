@@ -332,7 +332,7 @@
   (testing "a failed bucket argument still short-circuits"
     (is (bucket/failed? (wrap/wrap inc (bucket/grab nil :errors ["x"])))))
   (testing ":never requires buckets"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: argument 0 is not a bucket"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: argument 1 is not a bucket"
                           (wrap/wrap {:grab-args :never} inc 1)))
     (is (= 2 (:value (wrap/wrap {:grab-args :never} inc (bucket/grab 1))))))
   (testing ":always grabs buckets too, so f sees the bucket itself"

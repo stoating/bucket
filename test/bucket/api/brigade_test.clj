@@ -129,5 +129,5 @@
       (is (= [4 6] (:value (bucket/gather-with both [1 2])))))))
 
 (deftest brigade-checks-its-steps
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: argument 1 is not a function"
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: step 2 is not a function"
                         (bucket/brigade (fn [x] (bucket/grab x)) 42))))

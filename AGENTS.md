@@ -41,6 +41,7 @@ src/
     wrap.clj   wrap/    wrap, trace (funnel!/fill), wrapper/ (the composable wrapper steps)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 examples/               runnable reports; each .clj regenerates the .md next to it
+docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 ```
 
 Rules for the layout:
@@ -202,7 +203,13 @@ construct, even if it is a few lines longer.
   var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the
   helper.
 - Keep docs in step with code: README (including its repository tree),
-  namespace docstrings, AGENTS.md and the examples.
+  namespace docstrings, AGENTS.md, the examples and the pages in `docs/`.
+- A `docs/` page has the sections Basic usage, Starting from legacy code,
+  In a bucket-friendly codebase, With other bucket functions, See also. Its
+  examples use `legacy.shop` and `shop` from `docs/setup.clj`, and state
+  results as `;; =>` and output as `;; prints:` comments, which
+  `docs/check.clj` verifies. A new public function gets a page and a line in
+  `docs/README.md`.
 
 ### How to work with the maintainer
 
@@ -236,6 +243,8 @@ The machine runs NixOS; tools not on PATH can be run with comma: `, rg ...`.
   file when nothing but ids changed. The runs may create output directories
   (`out/`, `logs/`, ...) in the repo root; check what they contain before
   deleting them.
+- Docs pages are checked, not generated: run `clojure -M docs/check.clj`
+  after changing behaviour; it should end with "0 failing".
 - Moving namespaces: use `git mv`, then update every reference (`src`,
   `test`, `examples`, README, docstrings, fully qualified symbols like
   `bucket.core.step/*log-skips?*`), and also strings that embed namespace

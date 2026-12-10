@@ -97,5 +97,5 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :logs :sorted"
                           (bucket/gather [] :logs :sorted))))
   (testing "non-bucket inputs throw"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 1 is not a bucket"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 2 is not a bucket"
                           (bucket/gather [(bucket/grab 1) 2])))))

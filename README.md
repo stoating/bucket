@@ -1,48 +1,269 @@
 # 🪣 Bucket
 
-A useful, beginner-friendly monad.
+Clojure code that can fail, and has to explain itself afterwards.
 
-Instead of talking about monads, functors, and applicatives, we talk about **buckets**. You **grab** a bucket, **pass** it around, **stir** things into it, and eventually **spill** out the results.
+A bucket carries a value together with everything that happened to it: a log
+of each step, any errors, and metadata you attach. Each step either adds to
+the bucket or, once something has failed, is skipped and says so. At the end
+you **spill** the bucket: get the value, print or save the logs, report the
+errors, and decide whether the process exits.
 
-## Why Bucket?
+It's a monad, but you don't need to know that to use it. The API talks about
+buckets: you **grab** one, **pass** it through steps, **stir in** plain
+functions, **gather** many, and **spill** the result.
 
-Traditional monad libraries can be intimidating with their academic terminology. Bucket makes functional programming patterns accessible by using intuitive, everyday metaphors:
+## What it's for
 
-- ✅ **Automatic error handling** - errors short-circuit the computation chain
-- ✅ **Log accumulation** - track what happened at each step
-- ✅ **Metadata support** - attach context to your computations
-- ✅ **Composable operations** - chain transformations naturally
-- ✅ **Beginner-friendly API** - no PhD required
+- **Pipelines that tell you what happened.** Every step logs into the bucket,
+  so when something goes wrong you have the story, not just a stack trace.
+- **No exceptions escaping.** A step that throws, or returns the wrong thing,
+  becomes an error in the bucket; the steps after it are skipped and the skip
+  is logged. No `try`/`catch` around every call.
+- **Every error, not just the first.** Process a batch and get all of its
+  failures back at once, each tagged with the input it came from.
+- **Calling code you don't control.** `wrap` calls any plain function,
+  traces it, logs its arguments and result, captures what it prints, and keeps
+  secrets out of the logs.
+- **Seeing inside existing code.** `funnel!` and `fill` record what legacy
+  functions call, with which arguments, without changing them.
+- **Scripts and jobs.** `spill` writes the logs, errors and result to the
+  console and to files, and can end the process with a failing status.
 
-## Quick Start
+## A first look
+
+A small checkout: parse an order line, price it, add shipping.
 
 ```clojure
-(require '[bucket :as bucket])
+(require '[bucket :as b]
+         '[bucket.log :as log]
+         '[bucket.spouts :as spouts]
+         '[clojure.string :as str])
 
-;; Grab a fresh bucket with a value
-(def my-bucket (bucket/grab 42))
+(def prices {"apple" 0.50 "pear" 0.75})
 
-;; Pass the value through a series of steps
-(-> (bucket/grab 5)
-    (bucket/pass (fn [x] (bucket/grab (* x 2))))  ; 10
-    (bucket/pass (fn [x] (bucket/grab (+ x 3))))  ; 13
-    (bucket/stir-in inc))                         ; 14
+;; a step takes a plain value and returns a bucket
+(defn parse-line [line]
+  (let [[sku qty-text] (str/split line #":")
+        qty (when qty-text (parse-long qty-text))]
+    (if qty
+      (-> (b/grab {:sku sku :qty qty})
+          (log/info (str "parsed " line)))
+      (b/grab nil :errors [(str "bad quantity in " (pr-str line))]))))
 
-;; Errors short-circuit: later steps are skipped (and the skip is logged)
-(-> (bucket/grab 5)
-    (bucket/pass (fn [_] (bucket/grab nil :errors ["Oops!"])))
-    (bucket/pass (fn [x] (bucket/grab (* x 2))))) ; never runs
-;; => Bucket with :errors [{:message "Oops!"}]
+(defn price [{:keys [sku qty] :as item}]
+  (if-let [unit (prices sku)]
+    (-> (b/grab (assoc item :total (* unit qty)))
+        (log/info (str "priced " qty " x " sku " at " unit)))
+    (b/grab nil :errors [(str "no price for " sku)])))
 
-;; ...until you recover
-(-> (bucket/grab nil :errors ["Oops!"])
-    (bucket/recover (fn [errors] (bucket/grab 0)))
-    (bucket/pass (fn [x] (bucket/grab (inc x))))) ; => 1
+;; a plain function, no bucket needed
+(defn add-shipping [item]
+  (update item :total + 4.99))
 
-;; Spill the bucket to get the result
-(require '[bucket.spouts :as spouts])
-(spouts/spill my-bucket)
+;; line the steps up into one
+(def checkout (b/brigade parse-line price))
 ```
+
+When everything works, you get the value and the story of how it was made:
+
+```clojure
+(-> (checkout "apple:4")
+    (b/stir-in add-shipping)
+    (spouts/spill :out :stdout))
+;; prints:
+;;   ... INFO    :parsed apple:4
+;;   ... INFO    :priced 4 x apple at 0.5
+;;   === Bucket Value ===
+;;   {:sku "apple", :qty 4, :total 6.99}
+;; => {:sku "apple", :qty 4, :total 6.99}
+```
+
+When a step fails, the rest are skipped, and the logs say which ones:
+
+```clojure
+(-> (checkout "kiwi:2")
+    (b/stir-in add-shipping)
+    (spouts/spill :out :stdout))
+;; prints:
+;;   ... INFO    :parsed kiwi:2
+;;   ... WARNING :skipped stir-in user/add-shipping: the bucket has 1 error
+;;   error 1/1: no price for kiwi
+;; => nil
+```
+
+Without `:out :stdout`, `spill` also writes the logs, errors and value to
+files.
+
+## Use cases
+
+### Report every problem in a batch
+
+Exceptions stop at the first failure. `gather-with` runs a step on every input
+and collects all the failures, each tagged with the bucket it came from:
+
+```clojure
+(def batch (b/gather-with checkout ["apple:4" "kiwi:2" "pear:two" "pear:2"]))
+
+(b/failed? batch)                              ; => true
+(map :message (spouts/drain-errors batch))
+;; => ("no price for kiwi" "bad quantity in \"pear:two\"")
+
+(spouts/spill batch :out :stdout :value-out :none)
+;; prints the logs of all four lines, then:
+;;   error 1/2: no price for kiwi
+;;     from bucket: 01m9h3bqar...
+;;   error 2/2: bad quantity in "pear:two"
+;;     from bucket: 01m9h3bqas...
+```
+
+Or keep what worked and set the rest aside:
+
+```clojure
+(->> ["apple:4" "kiwi:2" "pear:2"]
+     (map checkout)
+     (remove b/failed?)
+     (map spouts/drain-value))
+;; => ({:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5})
+```
+
+### Call code you don't control, on the record
+
+`wrap` calls an ordinary function, such as a client library, and returns a
+bucket. It traces the call, logs the arguments and the result, captures what
+the function prints, and turns an exception into an error. Values marked
+secret reach the function as they are but are logged as `<redacted>`:
+
+```clojure
+(require '[bucket.wrap :refer [wrap]]
+         '[bucket.log.secret :as secret])
+
+(defn charge-card [card-number amount]
+  (println "contacting payment provider")
+  (when (> amount 100)
+    (throw (ex-info "amount over limit" {:amount amount})))
+  {:charge-id "ch_123" :amount amount :last4 (subs card-number 15)})
+
+(def card (secret/mark "4242 4242 4242 4242"))
+
+(wrap charge-card card 6.99)
+;; value: {:charge-id "ch_123", :amount 6.99, :last4 "4242"}
+;; logs:
+;;   --> user/charge-card
+;;       args: [<redacted> 6.99]
+;;       contacting payment provider
+;;       returning: {:charge-id "ch_123", :amount 6.99, :last4 "4242"}
+;;   <-- user/charge-card
+
+(wrap charge-card card 250)
+;; failed, with the error "amount over limit"; the logs show the call and its args
+```
+
+A wrapped call can be a step in a pipeline like any other:
+
+```clojure
+(-> (checkout "apple:4")
+    (b/pass (fn [item] (wrap charge-card card (:total item)))))
+```
+
+### See what existing code does, without changing it
+
+`wrap` changes what a function returns, so it can't go inside code that
+expects the original. To look inside legacy code instead, funnel its
+namespace and call it through `fill`:
+
+```clojure
+(ns legacy.billing)
+(def rates {"DE" 0.19 "FR" 0.20})
+(defn vat [country net] (* net (get rates country 0)))
+(defn invoice-total [{:keys [country net]}]
+  (println "computing invoice for" country)
+  (+ net (vat country net)))
+
+(ns user)
+(b/funnel! 'legacy.billing)
+
+(legacy.billing/invoice-total {:country "DE" :net 100})
+;; => 119.0, exactly as before, nothing recorded
+
+(b/fill legacy.billing/invoice-total {:country "DE" :net 100})
+;; value: 119.0
+;; logs:
+;;   --> legacy.billing/invoice-total
+;;       args: [{:country "DE", :net 100}]
+;;       computing invoice for DE
+;;       --> legacy.billing/vat
+;;           args: ["DE" 100]
+;;           returning: 19.0
+;;       <-- legacy.billing/vat (legacy.billing/invoice-total)
+;;       returning: 119.0
+;;   <-- legacy.billing/invoice-total
+
+(b/unfunnel!)
+```
+
+`(partial b/fill legacy.billing/invoice-total)` is a step, so legacy code can
+sit in the middle of a new pipeline while you replace it piece by piece.
+
+### Fall back when something fails
+
+`recover` sees the errors and can replace the failure with something usable.
+The logs keep a record of what was recovered from:
+
+```clojure
+(def cached-rates {:eur 0.92})
+
+(defn fetch-rates []
+  (b/grab nil :errors [(ex-info "rates service timed out" {:status 504})]))
+
+(-> (fetch-rates)
+    (b/recover (fn [errors] (b/grab cached-rates)))
+    (spouts/spill :out :stdout))
+;; prints:
+;;   ... INFO    :recovered from 1 error: ExceptionInfo: rates service timed out
+;;   === Bucket Value ===
+;;   {:eur 0.92}
+```
+
+### Scripts and scheduled jobs
+
+At the end of a script, `spill` prints what happened and writes it to files,
+so a cron job or CI run leaves a record. With `:exit :fail`, a failed bucket
+ends the process with status 1:
+
+```clojure
+(defn import-file [path]
+  (if (str/ends-with? path ".csv")
+    (-> (b/grab {:path path :rows (count (str/split-lines (slurp path)))})
+        (log/info (str "imported " path)))
+    (b/grab nil :errors [(str "not a csv: " path)])))
+
+(defn -main [& paths]
+  (-> (b/gather-with import-file paths)
+      (spouts/spill :dir "out/import" :name "nightly" :exit :fail)))
+;; out/import/<timestamp>-nightly.log         the logs
+;; out/import/<timestamp>-nightly.err         the errors, when there are any
+;; out/import/<timestamp>-nightly-value.edn   the result
+```
+
+Every function has its own page in [docs/](docs/README.md): basic usage,
+starting from legacy code, in a bucket-friendly codebase, and combined with
+the other functions. More worked cases, each with its output, are in
+[examples/usecases.md](examples/usecases.md) (the core API) and
+[examples/wrapping.md](examples/wrapping.md) (`wrap`, `fill`, secrets).
+
+## Vocabulary
+
+| Bucket | What it does | Monad term |
+|---|---|---|
+| `grab` | put a value in a bucket | `pure` / `return` |
+| `pass` | run a step (value → bucket) on the bucket's value | `bind` |
+| `stir-in` | apply a plain function to the value | `fmap` |
+| `brigade` | line steps up into one step | Kleisli composition (`>=>`) |
+| `gather`, `gather-with` | combine many buckets, or map a step and combine | `sequence`, `mapM` |
+| `consolidate` | flatten a bucket holding a bucket | `join` |
+| `bucketize` | turn a plain function into one on buckets | `lift` |
+| `recover` | handle a failure | `catchError` |
+| `spill`, `drain-*`, `pour-in` | get things out, or pour one bucket into another | |
 
 ## Core Concepts
 
@@ -113,14 +334,18 @@ nil: `(bucket/grab nil :errors [...])`. A single map after the value, as in
 A step takes the value and returns a bucket. Its value and errors are taken and
 its logs appended; the result keeps the original bucket's `:id` and `:name`.
 
-```clojure
-(-> (bucket/grab 10)
-    (bucket/pass (fn [x] (bucket/grab (+ x 5))))
-    (bucket/pass (fn [x] (bucket/grab (* x 2)))))
+With the steps from "A first look":
 
-;; a step that forgets to grab fails gracefully
-(bucket/pass (bucket/grab 5) (fn [x] (* x 2)))
-;; => :errors [{:message "pass: the step must return a bucket (use grab), but it returned java.lang.Long"}]
+```clojure
+(-> (bucket/grab "apple:4")
+    (bucket/pass parse-line)
+    (bucket/pass price))
+;; => :value {:sku "apple", :qty 4, :total 2.0}
+;;    :logs  "parsed apple:4", "priced 4 x apple at 0.5"
+
+;; a plain function where a step goes fails gracefully (use stir-in for those)
+(bucket/pass (bucket/grab {:sku "apple" :qty 4 :total 2.0}) add-shipping)
+;; => :errors [{:message "pass: the step must return a bucket (use grab), but it returned clojure.lang.PersistentArrayMap"}]
 ```
 
 #### `brigade` - Lining Steps Up
@@ -238,8 +463,8 @@ looks at every input: by default it collects all their errors, all their logs
 #### `gather-with` - Map and Gather
 
 ```clojure
-(bucket/gather-with (fn [x] (bucket/grab (* x 2))) [1 2 3 4 5])
-;; => :value [2 4 6 8 10]
+(bucket/gather-with checkout ["apple:4" "pear:2"])
+;; => :value [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
 ```
 
 Each call is protected like a `pass` step, and the options are the same as `gather`'s.
@@ -838,81 +1063,12 @@ bucket/
 │       └── wrap.clj, wrap/           # wrap, trace (funnel!), wrapper/ steps
 ├── test/                             # clojure -M:test (mirrors src; test/bucket/api tests bucket.clj)
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
+├── examples/wrapping.clj             # clojure -M examples/wrapping.clj -> examples/wrapping.md
+├── docs/                             # a page per function; clojure -M docs/check.clj runs them
 ├── deps.edn
 └── README.md
 ```
 
-
-## Examples
-
-### Example 1: Data Pipeline with Error Handling
-
-```clojure
-(require '[bucket :as b]
-         '[bucket.log :as log]
-         '[bucket.spouts :as spouts])
-
-(defn fetch-user [id]
-  (if (pos? id)
-    (b/grab {:id id :name "Alice"}
-      :logs (log/log [] (str "Fetched user " id)))
-    (b/grab nil :errors [(Exception. "Invalid ID") "ID must be positive"])))
-
-(defn enrich-user [user]
-  (b/grab (assoc user :enriched true)
-    :logs (log/log [] "Enriched user data")))
-
-(defn format-user [user]
-  (b/grab (str "User: " (:name user))
-    :logs (log/log [] "Formatted user")))
-
-;; Success case
-(-> (fetch-user 42)
-    (b/pass enrich-user)
-    (b/pass format-user)
-    (spouts/spill))
-;; Prints all logs, returns: "User: Alice"
-
-;; Error case - short-circuits after fetch
-(-> (fetch-user -1)
-    (b/pass enrich-user)      ; Never runs
-    (b/pass format-user)      ; Never runs
-    (spouts/spill :exit :fail))
-;; Prints error, exits with code 1
-```
-
-### Example 2: Parallel Processing with gather
-
-```clojure
-(defn process-item [item]
-  (b/grab (* item 2)
-    :logs (log/log [] (str "Processed " item))))
-
-;; Process multiple items
-(->> [1 2 3 4 5]
-     (b/gather-with process-item)
-     (spouts/spill))
-;; Returns: [2 4 6 8 10]
-;; Logs show all processing steps
-```
-
-### Example 3: Complex Computation with Metadata
-
-```clojure
-(-> (b/grab {:amount 100 :currency "USD"}
-      :meta {:user "alice" :request-id "xyz-123"})
-    (b/pass (fn [data]
-              (b/grab (update data :amount * 1.2)
-                :logs (log/log [] "Applied tax"))))
-    (b/pass (fn [data]
-              (b/grab (assoc data :formatted
-                        (str (:currency data) " " (:amount data)))
-                :logs (log/log [] "Formatted output"))))
-    (spouts/spill))
-;; Result: {:amount 120.0 :currency "USD" :formatted "USD 120.0"}
-;; Metadata preserved throughout
-;; Value and logs written to both stdout and files (spill's default)
-```
 
 ## Installation
 
@@ -954,22 +1110,9 @@ Add to your `deps.edn`:
 
 4. **Read the tests** - The `test/` directory contains comprehensive examples showing every feature in action
 
-## Why "Bucket"?
-
-Academic monad terminology can be intimidating:
-
-- **return/pure** → **grab** (grab a bucket)
-- **bind/flatMap** → **pass** (pass the bucket along)
-- **fmap/map** → **stir-in** (stir something into the bucket)
-- **join/flatten** → **consolidate** (consolidate nested buckets)
-- **sequence** → **gather** (gather multiple buckets)
-- **Kleisli composition (>=>)** → **brigade** (a line of steps passing the bucket hand to hand)
-
-We prefer metaphors that make sense: you grab a bucket, pass it around, stir things into it, pour it into other buckets, and eventually spill out the contents. Much more intuitive than "monadic bind operations"!
-
 ## Testing
 
-The library includes an extensive test suite with over 50 test namespaces covering:
+The test suite covers:
 
 - Core operations (grab, pass, stir-in)
 - Combinators (gather, gather-with, consolidate, brigade)

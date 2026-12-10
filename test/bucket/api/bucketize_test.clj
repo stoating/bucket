@@ -97,12 +97,12 @@
   (testing "no tracing logs are added (that is what wrap is for)"
     (is (= [] (:logs ((bucket/bucketize inc) (bucket/grab 1))))))
   (testing "non-bucket arguments throw with :grab-args :never"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 0 is not a bucket"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 1 is not a bucket"
                           ((bucket/bucketize inc :grab-args :never) 1)))))
 
 (deftest bucketize-grab-args
   (is (= 3 (:value ((bucket/bucketize +) 1 (bucket/grab 2)))) "plain values are grabbed by default")
   (is (= [] (:logs ((bucket/bucketize +) 1 2))) "still no tracing")
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 0 is not a bucket"
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 1 is not a bucket"
                         ((bucket/bucketize + :grab-args :never) 1)))
   (is (= [true] (:value ((bucket/bucketize (comp vector bucket/bucket?) :grab-args :always) (bucket/grab 1))))))
