@@ -191,14 +191,12 @@ construct, even if it is a few lines longer.
 
 ### How to work with the maintainer
 
-- A question ("why a protocol?", "what is the tradeoff of ...?") wants an
-  explanation, not a code change. Answer it and wait.
-- For a refactor, preserve behaviour exactly: run the tests before and after
-  and report the counts. Add tests for new helpers in the same change.
+- The library is not released (pre-1.0), so there are no users to keep
+  compatible with: breaking changes are fine. Replace old names and options
+  outright; don't keep deprecated aliases, shims or "old syntax" paths.
 - Changes to the public API (names, arguments, macros to functions) are
   fine when asked for, but say what breaks and update the README, examples
   and tests in the same pass.
-- Implement everything yourself; never leave TODOs for the maintainer.
 - Nothing is committed unless asked.
 
 ## Working on it

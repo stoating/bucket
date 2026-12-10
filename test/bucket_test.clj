@@ -17,7 +17,7 @@
   (testing "spill prints logs to stdout and returns value"
     (let [resp (monad/pure :ok :logs (sample-logs))
           out-str (with-out-str
-                    (let [ret (spouts/spill resp :log-out :stdout :meta-out :none :out-dir th/test-temp-root)]
+                    (let [ret (spouts/spill resp :out :none :log-out :stdout :out-dir th/test-temp-root)]
                       (is (= :ok ret))))]
       (is (re-find #"INFO" out-str))
       (is (re-find #"WARNING" out-str)
@@ -28,7 +28,7 @@
     (let [e (ex-info "boom" {})
           resp (bucket/grab :errors [{:exception e :message (ex-message e)}])
           out-str (with-out-str
-                    (let [ret (spouts/spill resp :log-out :stdout :meta-out :none :out-dir th/test-temp-root :exit :continue :require-value false)]
+                    (let [ret (spouts/spill resp :out :stdout :meta-out :none :out-dir th/test-temp-root :exit :continue :require-value false)]
                       (is (nil? ret))))]
       (is (re-find #"error 1/1: ExceptionInfo: boom" out-str)
           "spill prints error information and returns nil without exiting"))))

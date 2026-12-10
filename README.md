@@ -292,11 +292,16 @@ Spill your bucket to get the result, print logs, and handle errors:
 ;; Basic usage - returns the result
 (spouts/spill my-bucket)
 
-;; Control where logs go
-(spouts/spill my-bucket :log-out :stdout)  ; Print to console
-(spouts/spill my-bucket :log-out :file)    ; Write to file
-(spouts/spill my-bucket :log-out :both)    ; Both!
-(spouts/spill my-bucket :log-out :none)    ; Silent
+;; Logs, meta and errors go to both stdout and files by default.
+;; :out sends all three to one place
+(spouts/spill my-bucket :out :stdout)      ; Print to console
+(spouts/spill my-bucket :out :file)        ; Write to files
+(spouts/spill my-bucket :out :none)        ; Silent
+
+;; Each part can still be set on its own (:log-out, :meta-out, :error-out),
+;; and that wins over :out
+(spouts/spill my-bucket :log-out :stdout)              ; Logs to console, rest to both
+(spouts/spill my-bucket :out :file :error-out :both)   ; All to file, errors also printed
 
 ;; Require a non-nil result
 (spouts/spill my-bucket :require-value true)  ; Fails if result is nil
@@ -842,10 +847,10 @@ bucket/
               (b/grab (assoc data :formatted
                         (str (:currency data) " " (:amount data)))
                 :logs (log/log [] "Formatted output"))))
-    (spouts/spill :meta-out :both))
+    (spouts/spill))
 ;; Result: {:amount 120.0 :currency "USD" :formatted "USD 120.0"}
 ;; Metadata preserved throughout
-;; Logs written to both stdout and file
+;; Logs and metadata written to both stdout and files (spill's default)
 ```
 
 ## Installation

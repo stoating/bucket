@@ -274,7 +274,7 @@
                                         :roles [:admin :billing :support] :tier :pro
                                         :address {:street "1 Main St" :city "Springfield"}})
                               (b/grab 7))
-                        :log-out :stdout :meta-out :none :error-out :none))
+                        :out :none :log-out :stdout))
 
 (uc "wrap a secret marked with secret/mark"
     :expect "the password is hidden in the logs, and the function receives the real string."
@@ -389,7 +389,7 @@
 (uc "spill to stdout only"
     :expect "the logs and meta are printed and the value is returned, with no files."
     :code (spill-to-tmp (wrap add (b/grab 1) (b/grab 2))
-                        :log-out :stdout :meta-out :stdout :error-out :stdout :bucket-out :none))
+                        :out :stdout))
 
 (uc "spill with default options"
     :expect "per the docstring, logs, meta and errors to stdout and files, and the full bucket only if asked (`:bucket-out` defaults to `:none`)."
@@ -406,7 +406,7 @@
 
 (uc "spill a bucket that has the default name"
     :expect "readable file names."
-    :code (spill-to-tmp (b/grab 1) :log-out :file :meta-out :none :bucket-out :file)
+    :code (spill-to-tmp (b/grab 1) :out :none :log-out :file :bucket-out :file)
     :check (fn [{:keys [value]}]
              (when (some (fn [x] (str/includes? x "-bucket-bucket")) (:files value))
                "the full-bucket dump of a default-named bucket is called `<ts>-<id>-bucket-bucket.edn`, because `bucket.spouts.print/->file` appends `-bucket` to a name that already ends in `-bucket`.")))
@@ -414,7 +414,7 @@
 (uc "spill a failed bucket and continue"
     :expect "both errors are printed (the exception with its stack trace, the message as a message) and nil is returned, without exiting the JVM."
     :code (spill-to-tmp (b/grab nil :errors [(ex-info "boom" {}) "boom happened"])
-                        :log-out :none :meta-out :none :bucket-out :none :error-out :stdout)
+                        :out :none :error-out :stdout)
     :check (fn [{:keys [out]}]
              (when (str/includes? out "stacktrace:\nboom happened")
                "a message is printed as a stacktrace.")))
@@ -432,7 +432,7 @@
 
 (uc "spill with :require-value on a nil value"
     :expect "a clear exception that names `spill`."
-    :code (spouts/spill (b/grab nil) :log-out :none :meta-out :none :error-out :none :require-value true)
+    :code (spouts/spill (b/grab nil) :out :none :require-value true)
     :check (fn [{:keys [out thrown]}]
              (when (or (str/includes? (str out (some-> thrown ex-message)) "spill-formatted")
                        (not (str/starts-with? (str (some-> thrown ex-message)) "spill:")))
@@ -472,7 +472,7 @@
     :code (binding [secret/*secret-keys* #{:conn-str}]
             (spill-to-tmp (b/grab {:host "db1" :conn-str "postgres://app:pw@db1/x" :token (secret/mark "t0k")}
                                   :meta {:conn-str "also secret"})
-                          :log-out :none :meta-out :stdout :error-out :none :bucket-out :stdout))
+                          :out :none :meta-out :stdout :bucket-out :stdout))
     :check (fn [{:keys [out]}]
              (when (re-find #"postgres|t0k|also secret" out)
                "a flagged key or marked value was printed.")))

@@ -15,7 +15,7 @@
                 (log-entry/make "Second message" :level :debug :indent 4)]
           bucket (bucket/grab "value" :logs logs)
           out-before (with-out-str
-                       (let [value (spouts/spill bucket :log-out :stdout :meta-out :none :out-dir th/test-temp-root)]
+                       (let [value (spouts/spill bucket :out :none :log-out :stdout :out-dir th/test-temp-root)]
                          (is (= "value" value))))]
       (is (.contains out-before "First message"))
       (is (.contains out-before "Second message"))
@@ -30,7 +30,7 @@
           bucket (bucket/grab "file-value" :logs logs)
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :file :bucket-out :none :meta-out :none :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :out :none :log-out :file :out-dir temp-dir)]
                       (is (= "file-value" value))))]
       (is (not (.contains out-str "Log to file")))
       (let [log-files (filter (fn [x] (.endsWith (.getName x) ".log"))
@@ -50,7 +50,7 @@
           bucket (bucket/grab "both-value" :logs logs)
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :both :meta-out :none :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :out :none :log-out :both :out-dir temp-dir)]
                       (is (= "both-value" value))))]
       (is (.contains out-str "First log"))
       (is (.contains out-str "Second log"))
@@ -70,7 +70,7 @@
           bucket (bucket/grab "data" :logs logs)
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :bucket-out :none :meta-out :none :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :log-out :none :meta-out :none :out-dir temp-dir)]
                       (is (= "data" value))))]
       (is (not (.contains out-str "Should not appear")))
       (is (zero? (count (.listFiles (io/file temp-dir))))
@@ -83,7 +83,7 @@
           bucket (bucket/grab "partial-value" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "Error context"}])
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :stdout :meta-out :none :out-dir temp-dir :exit :continue)]
+                    (let [value (spouts/spill bucket :out :stdout :meta-out :none :out-dir temp-dir :exit :continue)]
                       (is (= "partial-value" value))))]
       (is (.contains out-str "Processing..."))
       (is (.contains out-str "Something went wrong"))
@@ -95,7 +95,7 @@
     (let [logs [(log-entry/make "With meta")]
           bucket (bucket/grab "value" :logs logs :meta {:user "alice" :operation "test"})
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :meta-out :stdout :out-dir th/test-temp-root)]
+                    (let [value (spouts/spill bucket :out :none :meta-out :stdout :out-dir th/test-temp-root)]
                       (is (= "value" value))))]
       (is (.contains out-str "=== Bucket Metadata ==="))
       (is (.contains out-str ":user"))
@@ -111,7 +111,7 @@
           bucket (bucket/grab "value" :logs logs :meta {:env "prod" :version "1.0"} :name "file-test-bucket")
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :bucket-out :none :meta-out :file :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :out :none :meta-out :file :out-dir temp-dir)]
                       (is (= "value" value))))]
       (is (not (.contains out-str "=== Bucket Metadata ===")))
       (is (not (.contains out-str ":env")))
@@ -126,7 +126,7 @@
           bucket (bucket/grab "value" :logs logs :meta {:service "api" :request-id "123"} :name "both-output-bucket")
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :bucket-out :none :meta-out :both :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :out :none :meta-out :both :out-dir temp-dir)]
                       (is (= "value" value))))]
       (is (.contains out-str "=== Bucket Metadata ==="))
       (is (.contains out-str ":service"))
@@ -144,7 +144,7 @@
           bucket (bucket/grab "value" :logs logs :meta {:should-not-appear "in output"})
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :bucket-out :none :meta-out :none :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :log-out :none :meta-out :none :out-dir temp-dir)]
                       (is (= "value" value))))]
       (is (not (.contains out-str "=== Bucket Metadata ===")))
       (is (not (.contains out-str "should-not-appear")))
@@ -157,7 +157,7 @@
     (let [logs [(log-entry/make "Empty meta" :info 0)]
           bucket (bucket/grab "value" :logs logs :meta {})
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :bucket-out :none :meta-out :stdout :out-dir th/test-temp-root)]
+                    (let [value (spouts/spill bucket :out :none :meta-out :stdout :out-dir th/test-temp-root)]
                       (is (= "value" value))))]
       (is (.contains out-str "=== Bucket Metadata ===")
           "spill prints metadata header even when metadata is empty"))))
@@ -169,7 +169,7 @@
                                                         :context {:env "staging" :region "us-west"}
                                                         :tags ["critical" "monitored"]})
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :none :bucket-out :none :meta-out :stdout :out-dir th/test-temp-root)]
+                    (let [value (spouts/spill bucket :out :none :meta-out :stdout :out-dir th/test-temp-root)]
                       (is (= "value" value))))]
       (is (.contains out-str ":user"))
       (is (.contains out-str ":name"))
@@ -187,7 +187,7 @@
           bucket (bucket/grab "combined-value" :logs logs :meta {:combined "test" :count 2})
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :stdout :bucket-out :none :meta-out :stdout :out-dir temp-dir)]
+                    (let [value (spouts/spill bucket :out :stdout :out-dir temp-dir)]
                       (is (= "combined-value" value))))]
       (is (.contains out-str "Log entry 1"))
       (is (.contains out-str "Log entry 2"))
@@ -210,7 +210,7 @@
                               :name "everything-bucket")
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :both :bucket-out :none :meta-out :both :out-dir temp-dir :exit :continue)]
+                    (let [value (spouts/spill bucket :out-dir temp-dir :exit :continue)]
                       (is (= "partial-data" value))))]
       (is (.contains out-str "Starting"))
       (is (.contains out-str "Processing"))
@@ -230,7 +230,7 @@
     (let [logs [(log-entry/make "Returning nil" :info 0)]
           bucket (bucket/grab nil :logs logs)
           out-str (with-out-str
-                    (let [value (spouts/spill bucket :log-out :stdout :bucket-out :none :meta-out :none :out-dir th/test-temp-root)]
+                    (let [value (spouts/spill bucket :out :none :log-out :stdout :out-dir th/test-temp-root)]
                       (is (nil? value))))]
       (is (.contains out-str "Returning nil")
           "spill returns nil without throwing by default"))))
@@ -239,15 +239,15 @@
   (testing "spill throws exception when value is nil and require-value is true"
     (let [bucket (bucket/grab nil)]
       (is (thrown-with-msg? Exception #"spill: the bucket's value is nil, but :require-value is true"
-                            (spouts/spill bucket :log-out :none :meta-out :none :require-value true :out-dir th/test-temp-root))))))
+                            (spouts/spill bucket :out :none :require-value true :out-dir th/test-temp-root))))))
 
 (deftest spill-require-value-false-test
   (testing "spill returns nil when value is nil and require-value is false"
     (let [logs [(log-entry/make "Returning nil" :info 0)]
           bucket (bucket/grab nil :logs logs)
           out-str (with-out-str
-                    (let [value (spouts/spill bucket {:log-out :stdout
-                                                      :meta-out :none
+                    (let [value (spouts/spill bucket {:out :none
+                                                      :log-out :stdout
                                                       :require-value false
                                                       :out-dir th/test-temp-root})]
                       (is (nil? value))))]
@@ -260,10 +260,81 @@
           bucket (bucket/grab "value" :logs logs :meta {:test "default"})
           temp-dir th/test-temp-root
           out-str (with-out-str
-                    (spouts/spill bucket :bucket-out :none :out-dir temp-dir))]
+                    (spouts/spill bucket :out-dir temp-dir))]
       (is (.contains out-str "Default test"))
       (is (.contains out-str "=== Bucket Metadata ==="))
       (is (.contains out-str ":test"))
       (is (.contains out-str "Metadata written to:"))
       (is (= 2 (count (.listFiles (io/file temp-dir))))
           "spill with no output options defaults to both logs and metadata to both stdout and file"))))
+
+(deftest part-out-test
+  (testing "a part's own output mode wins over :out"
+    (is (= :file (@#'bucket.spouts/part-out :stdout :file)))
+    (is (= :none (@#'bucket.spouts/part-out :both :none))))
+  (testing "a part without its own mode takes :out"
+    (is (= :stdout (@#'bucket.spouts/part-out :stdout nil)))))
+
+(defn- failed-bucket-with-everything
+  "A bucket with a log, meta and an error, to see where each part is spilled."
+  []
+  (bucket/grab "value"
+               :logs [(log-entry/make "A log line")]
+               :meta {:owner "alice"}
+               :errors [{:message "An error line"}]))
+
+(deftest spill-out-stdout-sends-every-part-to-stdout-test
+  (testing ":out :stdout prints logs, meta and errors and writes no files"
+    (let [temp-dir th/test-temp-root
+          out-str (with-out-str
+                    (is (= "value" (spouts/spill (failed-bucket-with-everything)
+                                                 :out :stdout :out-dir temp-dir))))]
+      (is (.contains out-str "A log line"))
+      (is (.contains out-str "alice"))
+      (is (.contains out-str "An error line"))
+      (is (zero? (count (.listFiles (io/file temp-dir))))))))
+
+(deftest spill-out-file-sends-every-part-to-files-test
+  (testing ":out :file writes logs, meta and errors to files, not stdout"
+    (let [temp-dir th/test-temp-root
+          out-str (with-out-str
+                    (spouts/spill (failed-bucket-with-everything) :out :file :out-dir temp-dir))
+          file-names (->> (.listFiles (io/file temp-dir)) (map (fn [file] (.getName file))))]
+      (is (not (.contains out-str "A log line")))
+      (is (not (.contains out-str "alice")))
+      (is (not (.contains out-str "An error line")))
+      (is (= 3 (count file-names))))))
+
+(deftest spill-out-none-is-silent-test
+  (testing ":out :none prints nothing and writes no files"
+    (let [temp-dir th/test-temp-root
+          out-str (with-out-str
+                    (is (= "value" (spouts/spill (failed-bucket-with-everything)
+                                                 :out :none :out-dir temp-dir))))]
+      (is (= "" out-str))
+      (is (zero? (count (.listFiles (io/file temp-dir))))))))
+
+(deftest spill-part-option-overrides-out-test
+  (testing "a part's own option wins over :out"
+    (let [temp-dir th/test-temp-root
+          out-str (with-out-str
+                    (spouts/spill (failed-bucket-with-everything)
+                                  :out :none :error-out :stdout :out-dir temp-dir))]
+      (is (.contains out-str "An error line"))
+      (is (not (.contains out-str "A log line")))
+      (is (not (.contains out-str "alice"))))))
+
+(deftest spill-out-leaves-bucket-out-alone-test
+  (testing ":out does not turn on printing the whole bucket"
+    (let [out-str (with-out-str
+                    (spouts/spill (bucket/grab "value" :name "quiet-bucket")
+                                  :out :stdout :out-dir th/test-temp-root))]
+      (is (not (.contains out-str ":id"))))))
+
+(deftest spill-invalid-out-test
+  (testing "an invalid :out throws, naming the allowed modes"
+    (let [thrown (try (spouts/spill (bucket/grab 1) :out :console)
+                      (catch clojure.lang.ExceptionInfo e e))]
+      (is (some? thrown))
+      (is (.contains (ex-message thrown) "spill: invalid :out :console"))
+      (is (.contains (ex-message thrown) ":stdout")))))

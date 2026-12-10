@@ -7,6 +7,7 @@
    Less common output (serialize, summarize, metrics) is in
    bucket.spouts.reserve."
   (:require [util.opts :as opts]
+            [util.output :as output]
             [bucket :as bucket]
             [bucket.error :as error]
             [bucket.log :as log]
@@ -18,14 +19,22 @@
             [bucket.spouts.helpers.extract :as extract]
             [clj-ulid :as ulid]))
 
+(defn- part-out
+  "The output mode of one part of spill: its own option when given, else :out."
+  [out own-out]
+  (or own-out out))
+
 (defn spill
   "Print a bucket's logs, meta and errors, optionally the whole bucket, and
    return its :value.
 
    Options (each output takes :none | :stdout | :file | :both):
-   - :log-out       logs (default :both)
-   - :meta-out      meta (default :both)
-   - :error-out     errors, printed only when there are any (default :both)
+   - :out           where logs, meta and errors go unless their own option
+                    says otherwise (default :both). Does not affect
+                    :bucket-out
+   - :log-out       logs (default :out)
+   - :meta-out      meta (default :out)
+   - :error-out     errors, printed only when there are any (default :out)
    - :bucket-out    the whole bucket (default :none)
    - :exit          when the bucket has errors: :continue (default) | :success
                     | :fail. The last two end the process with System/exit
@@ -34,19 +43,24 @@
                     for a named bucket, else ./logs, ./meta, ./errors, ./bucket)
    - :require-value throw when :value is nil (default false)
 
+   (spill b :out :stdout)                  ; logs, meta and errors to stdout
+   (spill b :out :file :error-out :both)   ; all to file, errors also to stdout
+
    Files are named after the bucket's :name, or its :id when it has no name.
-   Unknown options throw."
-  [bucket & {:keys [log-out meta-out error-out bucket-out exit out-dir require-value]
-             :or {log-out :both
-                  meta-out :both
-                  error-out :both
+   Unknown options and an invalid :out throw."
+  [bucket & {:keys [out log-out meta-out error-out bucket-out exit out-dir require-value]
+             :or {out :both
                   bucket-out :none
                   exit :continue
                   require-value false}
              :as options}]
-  (opts/check! "spill" #{:log-out :meta-out :error-out :bucket-out :exit :out-dir :require-value}
+  (opts/check! "spill" #{:out :log-out :meta-out :error-out :bucket-out :exit :out-dir :require-value}
                (or options {}))
+  (opts/check-choice! "spill" :out output/modes out)
   (let [name (or (:name bucket) (:id bucket))
+        log-out (part-out out log-out)
+        meta-out (part-out out meta-out)
+        error-out (part-out out error-out)
         log-formatter (extract/output-formatter log-out log/print {:out log-out :dir out-dir :name name})
         meta-formatter (extract/output-formatter meta-out meta/print {:out meta-out :dir out-dir :name name})
         bucket-formatter (extract/output-formatter bucket-out bucket/print {:out bucket-out :dir out-dir :name name})
