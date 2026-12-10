@@ -334,11 +334,19 @@
   (apply trace/unfunnel! targets))
 
 (defn fill
-  "Fill a bucket by calling `thunk` (a function of no arguments): its value
-   (or error), what it printed, and every funneled call it made. An
-   options map may come first: (fill opts thunk). See `bucket.wrap.trace/fill`."
-  ([thunk] (trace/fill thunk))
-  ([opts thunk] (trace/fill opts thunk)))
+  "Fill a bucket by calling `f` with `args`: its value (or error), what it
+   printed, and every funneled call it made. An options map may come first.
+
+   ```clojure
+   (fill legacy/checkout cart)
+   (fill {:name \"nightly\"} legacy/checkout cart)
+   (fill (fn [] ...))                ; a block of code
+   (partial fill legacy/checkout)    ; a step, for pass, brigade, gather-with
+   ```
+
+   See `bucket.wrap.trace/fill`."
+  [& arguments]
+  (apply trace/fill arguments))
 
 (defn with-funnels
   "Funnel `targets` while calling `thunk`, then undo it. See

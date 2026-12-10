@@ -317,13 +317,43 @@
 
 (defn- check-thunk!
   "Throw unless `thunk` is a function, so passing code directly
-   ((fill (report x)) instead of (fill (fn [] (report x)))) fails up
-   front instead of running untraced."
+   ((with-funnels vars (report x)) instead of
+   (with-funnels vars (fn [] (report x)))) fails up front."
   [op thunk]
   (when-not (fn? thunk)
     (throw (ex-info (str op ": expected a function of no arguments, e.g. (" op
                          " (fn [] ...)), got " (type/type-name thunk))
                     {:thunk thunk}))))
+
+(defn- callable?
+  "A function or a var holding one: what fill can call. Not any IFn, so a
+   value passed by mistake (a map, a keyword) isn't called."
+  [f]
+  (or (fn? f) (var? f)))
+
+(defn- check-callable!
+  "Throw unless `f` is callable, so passing a call's result
+   ((fill (report x)) instead of (fill report x)) fails up front instead of
+   having run unrecorded."
+  [f]
+  (when-not (callable? f)
+    (throw (ex-info (str "fill: expected a function to call, e.g. (fill f x) or (fill (fn [] ...)), got "
+                         (type/type-name f)
+                         (when (map? f) " (a map comes first only as options)"))
+                    {:f f}))))
+
+(defn- options-first?
+  "Whether fill's first argument is its options map (nil counts as no options)."
+  [first-arg]
+  (or (map? first-arg) (nil? first-arg)))
+
+(defn- split-fill-args
+  "fill's arguments as [opts f args]: an optional options map, the function,
+   and the arguments to call it with."
+  [[first-arg & more :as arguments]]
+  (if (options-first? first-arg)
+    [(or first-arg {}) (first more) (rest more)]
+    [{} first-arg (rest arguments)]))
 
 (defn- check-traced-opts! [opts]
   (step/check-step-opts! "fill" traced-keys opts)
@@ -339,13 +369,22 @@
     (thunk)))
 
 (defn fill
-  "Fill a bucket by calling `thunk` (a function of no arguments): its value,
-   or its error if an exception escapes it, with everything it printed and
-   every call it made to a funneled function (see `funnel!`) as logs.
+  "Fill a bucket by calling `f` with `args`: its value, or its error if an
+   exception escapes it, with everything it printed and every call it made
+   to a funneled function (see `funnel!`) as logs.
 
-   (fill (fn [] (legacy/checkout cart)))   ; => Bucket
+   ```clojure
+   (fill legacy/checkout cart)                  ; => Bucket
+   (fill {:name \"nightly\"} legacy/checkout cart)
+   (fill (fn [] (load-cart) (legacy/checkout cart)))   ; a block of code
+   (partial fill legacy/checkout)               ; a step: value -> Bucket
+   ```
 
-   `opts` (optional, first):
+   Pass the function and its arguments, not the result of calling it: in
+   (fill (legacy/checkout cart)) the call has already run, unrecorded, by
+   the time fill sees it, so that throws.
+
+   `opts` (optional, first, so `args` can come last):
    - :log-limits / :args-limits / :return-limits  limits for logged values
                                     (see bucket.log.limit)
    - :secret-keys    map keys always logged as <redacted>
@@ -354,23 +393,23 @@
    - :spacing        indent per nesting level (default 4)
    - :capture-stdout? record printed output in the trace (default true)
    - :name, :meta    for the resulting bucket"
-  ([thunk] (fill {} thunk))
-  ([opts thunk]
-   (check-thunk! "fill" thunk)
-   (let [opts (or opts {})
-         _ (check-traced-opts! opts)
-         trace {:logs (atom []) :opts opts :seen (atom #{})}
-         out (when (:capture-stdout? opts true) (capture-writer trace))
-         [value failure] (binding [*trace* trace
-                                   entry/*indent* 0]
-                           (type/attempt (fn [] (call-capturing thunk out))))]
-     (when out (.close ^java.io.Writer out))
-     (type/make "fill"
-                (cond-> {:value value
-                         :logs @(:logs trace)
-                         :meta (:meta opts {})
-                         :errors (if failure [failure] [])}
-                  (:name opts) (assoc :name (:name opts)))))))
+  [& arguments]
+  (let [[opts f args] (split-fill-args arguments)
+        _ (check-callable! f)
+        _ (check-traced-opts! opts)
+        call (fn [] (apply f args))
+        trace {:logs (atom []) :opts opts :seen (atom #{})}
+        out (when (:capture-stdout? opts true) (capture-writer trace))
+        [value failure] (binding [*trace* trace
+                                  entry/*indent* 0]
+                          (type/attempt (fn [] (call-capturing call out))))]
+    (when out (.close ^java.io.Writer out))
+    (type/make "fill"
+               (cond-> {:value value
+                        :logs @(:logs trace)
+                        :meta (:meta opts {})
+                        :errors (if failure [failure] [])}
+                 (:name opts) (assoc :name (:name opts))))))
 
 (defn with-funnels
   "Funnel `targets` (vars or namespaces, see `funnel!`), call `thunk`

@@ -550,8 +550,7 @@ name yourself, pass `:fn-name` to `wrap` or `bucketize`:
 
 `wrap` changes a function's contract (it returns a bucket), so it can't be
 dropped into code that expects the original. To see what existing code does
-without changing it, funnel its functions and call it from a function
-passed to `fill`:
+without changing it, funnel its functions and call them through `fill`:
 
 ```clojure
 (defn total [xs] (reduce + xs))
@@ -561,7 +560,7 @@ passed to `fill`:
 
 (report [1 2 3])                    ; => "total=6", unchanged, nothing recorded
 
-(bucket/fill (fn [] (report [1 2 3])))
+(bucket/fill report [1 2 3])        ; like (report [1 2 3]), but fills a bucket
 ;; => Bucket with :value "total=6" and logs:
 ;;    --> my.app/report
 ;;        args: [[1 2 3]]
@@ -575,7 +574,7 @@ passed to `fill`:
 (bucket/unfunnel!)                  ; everything, or name vars/namespaces
 
 (bucket/with-funnels [#'total #'report]   ; scoped
-  (fn [] (bucket/fill (fn [] (report [1 2 3])))))
+  (fn [] (bucket/fill report [1 2 3])))
 ```
 
 - Funneled functions take, return and throw exactly what they did before.
@@ -585,10 +584,19 @@ passed to `fill`:
   that escapes the function given to `fill` becomes the bucket's error.
   Printed output is captured.
 - The trace follows `future` and `pmap`; other threads are unaffected.
-- `fill` takes a function of no arguments, and optionally an options map
-  before it, `(bucket/fill {:name "job"} (fn [] ...))`: `:log-limits`, `:args-limits`,
-  `:return-limits`, `:secret-keys`, `:check-secrets`, `:log-return?`,
-  `:spacing`, `:capture-stdout?`, `:name`, `:meta`.
+- `fill` takes a function and its arguments, like `apply`. Pass the function,
+  not the result of calling it: in `(bucket/fill (report [1 2 3]))` the call has
+  already run, unrecorded, before `fill` sees it, so that throws. For a block of
+  code, pass a function of no arguments: `(bucket/fill (fn [] (load) (report xs)))`.
+- `(partial bucket/fill report)` is a step, so funneled code drops into `pass`,
+  `brigade` and `gather-with`:
+  ```clojure
+  (def bill (bucket/brigade (partial bucket/fill legacy/checkout) add-tax charge))
+  ```
+- An options map may come first, `(bucket/fill {:name "job"} report xs)`:
+  `:log-limits`, `:args-limits`, `:return-limits`, `:secret-keys`,
+  `:check-secrets`, `:log-return?`, `:spacing`, `:capture-stdout?`, `:name`,
+  `:meta`.
 
 It works by replacing the var's function, so only calls through the var are
 seen: not inlined functions (`+`, `inc`, most of `clojure.core`), code compiled

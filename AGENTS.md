@@ -114,7 +114,7 @@ construct, even if it is a few lines longer.
     ...)
   ```
   See `bucket.log.limit/limit`, `bucket.log.secret/reveal-walk`,
-  `bucket.wrap.trace/fill-call`.
+  `bucket.wrap.trace/traced-call`.
 - Long bodies of public functions (option checks, message building, the
   inside of a `reduce`) go into named helpers: `check-wrap-opts!`,
   `unknown-options-message`, `next-row`.
@@ -135,8 +135,10 @@ construct, even if it is a few lines longer.
 - No macros. A function taking a thunk does the same job and is easier to
   read, test and compose: `(type/try-catching handler (fn [] ...))`,
   `(type/attempt (fn [] ...))`, `(secret/with-revealed values (fn [] ...))`,
-  `(bucket/fill opts (fn [] ...))`. Functions that take a thunk check it
-  up front (`fn?`) so passing code by mistake throws a clear error. The only
+  `(bucket/with-funnels vars (fn [] ...))`. Functions that take a thunk check it
+  up front (`fn?`) so passing code by mistake throws a clear error. Where the
+  work is usually one call, take the function and its arguments instead,
+  like `apply`: `(bucket/fill f x y)` (a thunk is then the zero-argument case). The only
   macros left need the source of their argument, which a function can't
   get: `uc` in `examples/harness.clj` (shows each case's code verbatim), and
   the `a-macro` fixture in the trace tests. Ask before adding one.
@@ -147,6 +149,8 @@ construct, even if it is a few lines longer.
     `(-> (grab x) (pass step) (stir-in f) (recover fallback))`.
   - a function over many items takes them last, like `map`: `gather-with`.
     These chain with `->>`.
+  - a function that calls another with arguments takes them last, like
+    `apply`/`swap!`, so its options come first: `(fill {:name "job"} f x)`.
   - a small helper meant for `partial` takes its fixed value first
     (`hide-secret`, `contains-word?`, `scrub-with`); see below.
   Name functions so they read right in a chain: `(-> order (pour-in shipping))`.

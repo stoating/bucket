@@ -373,7 +373,7 @@
     :code (b/with-funnels [#'total #'report]
             (fn []
               (multi :untraced-call (report [1 2 3])
-                     :filled (b/fill (fn [] (report [1 2 3]))))))
+                     :filled (b/fill report [1 2 3]))))
     :check (fn [{:keys [value thrown]}]
              (when (or thrown (not= "total=6" (:untraced-call value)))
                "funneling changed what the function returns.")))
@@ -384,7 +384,7 @@
             (fn []
               (reset! attempts 0)
               (multi :caught-by-the-code (b/fill (fn [] (try (flaky-fetch 7) (catch Exception _ :fallback))))
-                     :escaping (b/fill (fn [] (flaky-fetch 7)))))))
+                     :escaping (b/fill flaky-fetch 7)))))
 
 ;;; ------------------------------------------------ 7. infinite data
 

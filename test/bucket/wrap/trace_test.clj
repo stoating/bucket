@@ -90,9 +90,13 @@
   (testing "unknown options throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :log-limits"
                           (bucket/fill {:log-limit {}} (fn [] 1)))))
-  (testing "passing code instead of a function throws"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: expected a function of no arguments"
+  (testing "passing a call's result instead of the function throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: expected a function to call, e.g. \(fill f x\)"
                           (bucket/fill (+ 1 2))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"got clojure.lang.PersistentArrayMap \(a map comes first only as options\)"
+                          (bucket/fill {:name "x"} {:total 6})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: expected a function to call.*got java.lang.String"
+                          (bucket/fill (report [1 2 3]))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"with-funnels: expected a function"
                           (bucket/with-funnels [#'total] (+ 1 2))))))
 
@@ -139,3 +143,44 @@
   (bucket/funnel! #'total)
   (is (= "bucket.wrap.trace-test/total" (format/fn-name total))
       "wrap and the <-- lines name a funneled function after its var"))
+
+(deftest fill-calls-a-function-with-its-arguments
+  (bucket/funnel! #'total #'report)
+  (testing "f and args, like apply"
+    (let [b (bucket/fill report [1 2 3])]
+      (is (= "total=6" (:value b)))
+      (is (= [0 "--> bucket.wrap.trace-test/report"] (first (lines b))))))
+  (testing "options first, then f and args"
+    (let [b (bucket/fill {:name "job" :log-return? false} total [1 2])]
+      (is (= ["job" 3] [(:name b) (:value b)]))))
+  (testing "nil options are no options"
+    (is (= 3 (:value (bucket/fill nil total [1 2])))))
+  (testing "a var can be filled"
+    (is (= 3 (:value (bucket/fill #'total [1 2])))))
+  (testing "a thunk is the zero-argument case"
+    (is (= "total=6" (:value (bucket/fill (fn [] (report [1 2 3])))))))
+  (testing "(partial fill f) is a step"
+    (let [step (partial bucket/fill total)]
+      (is (= 3 (:value (bucket/pass (bucket/grab [1 2]) step))))
+      (is (= [3 7] (:value (bucket/gather-with step [[1 2] [3 4]]))))
+      (is (= 4 (:value ((bucket/brigade step (fn [n] (bucket/grab (inc n)))) [1 2]))))))
+  (testing "an exception from f becomes the bucket's error"
+    (is (bucket/failed? (bucket/fill risky -1)))))
+
+(deftest callable?
+  (is (true? (@#'trace/callable? inc)))
+  (is (true? (@#'trace/callable? #'total)))
+  (is (false? (@#'trace/callable? {:a 1})))
+  (is (false? (@#'trace/callable? :k)))
+  (is (false? (@#'trace/callable? nil))))
+
+(deftest options-first?
+  (is (true? (@#'trace/options-first? {:name "x"})))
+  (is (true? (@#'trace/options-first? nil)))
+  (is (false? (@#'trace/options-first? inc))))
+
+(deftest split-fill-args
+  (is (= [{} inc [1 2]] (@#'trace/split-fill-args [inc 1 2])))
+  (is (= [{:name "x"} inc [1]] (@#'trace/split-fill-args [{:name "x"} inc 1])))
+  (is (= [{} inc []] (@#'trace/split-fill-args [nil inc])))
+  (is (= [{} inc []] (@#'trace/split-fill-args [inc]))))
