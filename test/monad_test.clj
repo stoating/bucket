@@ -1,177 +1,54 @@
 (ns monad-test
-  (:require [bucket :as bucket]
-            [bucket.core :as core]
-            [clojure.test :refer [deftest is testing use-fixtures]]
-            [monad :as monad])
-  (:import [java.time Instant]))
+  "The generic operations in `monad`, checked on a small Maybe instance and on
+   the bare Bucket instance."
+  (:require [bucket.core.monad :as bm]
+            [bucket.core.type :as type]
+            [clojure.test :refer [deftest is testing]]
+            [monad :as m]))
 
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [core/*log-skips?* false] (t))))
+;; Maybe: nil is Nothing, [:just x] is Just x
+(def maybe
+  (reify m/Monad
+    (pure [_ v] [:just v])
+    (bind [_ mv f] (when mv (f (second mv))))))
 
-(deftest pure-and-bind
-  (testing "pure wraps values and optional logs"
-    (let [log {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "note"}
-          monad-one (monad/pure 42)
-          monad-two (monad/pure "hi" :logs [log])]
-      (is (= {:id (:id monad-one)
-              :meta {}
-              :value 42
-              :errors []
-              :logs []}
-             monad-one))
-      (is (= {:id (:id monad-two)
-              :meta {}
-              :value "hi"
-              :errors []
-              :logs [log]}
-             monad-two)
-          "pure creates bucket with value and optional logs")))
+(defn- safe-div [d] (fn [n] (if (zero? d) nil [:just (/ n d)])))
 
-  (testing "bind chains values and accumulates logs"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "first"}
-          l2 {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "second"}
-          monad-one (monad/pure 5 :logs [l1])
-          res (-> monad-one
-                  (monad/bind (fn [x] (monad/pure (* x 2) :logs [l2]))))]
-      (is (= {:id (:id monad-one)
-              :meta {}
-              :value 5
-              :errors []
-              :logs [l1]}
-             monad-one))
-      (is (= {:id (:id res)
-              :meta {}
-              :value 10
-              :errors []
-              :logs [l1 l2]}
-             res)
-          "bind chains computations and accumulates logs from all steps")))
+(deftest maybe-instance
+  (testing "bind and pure"
+    (is (= [:just 5] (m/bind maybe [:just 10] (safe-div 2))))
+    (is (nil? (m/bind maybe [:just 10] (safe-div 0))))
+    (is (nil? (m/bind maybe nil (safe-div 2)))))
 
-  (testing "bind short-circuits on error"
-    (let [err (bucket/grab :errors [{:message "boom"}])
-          res (monad/bind err (fn [_] (monad/pure :never)))]
-      (is (= err res)
-          "bind returns error immediately without executing function"))))
+  (testing "derived operations"
+    (is (= [:just 11] (m/fmap maybe inc [:just 10])))
+    (is (= [:just 3] (m/join maybe [:just [:just 3]])))
+    (is (= [:just 5/2] ((m/>=> maybe (safe-div 2) (safe-div 2)) 10)))
+    (is (= [:just [1 2 3]] (m/sequence-m maybe [[:just 1] [:just 2] [:just 3]])))
+    (is (nil? (m/sequence-m maybe [[:just 1] nil [:just 3]])))
+    (is (= [:just []] (m/sequence-m maybe [])))
+    (is (= [:just [5 2]] (m/map-m maybe (fn [d] ((safe-div d) 10)) [2 5])))
+    (is (= [:just 6] ((m/lift maybe +) [:just 1] [:just 2] [:just 3])))
+    (is (nil? ((m/lift maybe +) [:just 1] nil)))))
 
-(deftest fmap-and-lift
-  (testing "fmap transforms values and preserves logs"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
-          res (monad/fmap inc (monad/pure 5 :logs [l]))]
-      (is (= {:id (:id res)
-              :meta {}
-              :value 6
-              :errors []
-              :logs [l]}
-             res)
-          "fmap applies function to value while preserving logs")))
+(defn- check-laws
+  "Check the monad laws for instance `mon` with `same?` as equality."
+  [mon same? a f g]
+  (is (same? (f a) (m/bind mon (m/pure mon a) f)) "left identity")
+  (let [mv (m/pure mon a)]
+    (is (same? mv (m/bind mon mv (fn [x] (m/pure mon x)))) "right identity")
+    (is (same? (m/bind mon (m/bind mon mv f) g)
+               (m/bind mon mv (fn [x] (m/bind mon (f x) g))))
+        "associativity")))
 
-  (testing "lift composes like fmap"
-    (let [inc* (monad/lift inc)
-          str* (monad/lift str)
-          res (-> (monad/pure 9) inc* str*)
-          alt (monad/fmap (comp str inc) (monad/pure 9))]
-      (is (= {:id (:id res)
-              :meta {}
-              :value "10"
-              :errors []
-              :logs []}
-             res))
-      (is (= (select-keys res [:value :errors :logs :meta])
-             (select-keys alt [:value :errors :logs :meta]))
-          "lift creates composable monadic functions equivalent to fmap")))
+(deftest laws
+  (testing "Maybe"
+    (check-laws maybe = 10 (safe-div 2) (safe-div 5))
+    (check-laws maybe = 10 (safe-div 0) (safe-div 5)))
 
-  (testing "fmap/lift short-circuit on error"
-    (let [err (bucket/grab :errors [{:message "bad"}])
-          res1 (monad/fmap inc err)
-          res2 ((monad/lift inc) err)]
-      (is (= err res1))
-      (is (= err res2)
-          "fmap and lift propagate errors without applying function"))))
-
-(deftest join-sequence-and-mapm
-  (testing "join flattens and merges logs"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "outer"}
-          l2 {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "inner"}
-          monad-one (monad/pure 7 :logs [l2])
-          monad-two (monad/pure monad-one :logs [l1])
-          res (monad/join monad-two)]
-      (is (= {:id (:id monad-one)
-              :meta {}
-              :value 7
-              :errors []
-              :logs [l2]}
-             monad-one))
-      (is (= {:id (:id monad-two)
-              :meta {}
-              :value monad-one
-              :errors []
-              :logs [l1]}
-             monad-two))
-      (is (= {:id (:id res)
-              :meta {}
-              :value 7
-              :errors []
-              :logs [l1 l2]}
-             res)
-          "join flattens nested bucket and merges all logs")))
-
-  (testing "sequence-m collects values and all errors"
-    (let [ok (monad/pure 1)
-          err (bucket/grab :errors [{:message "oops"}])
-          r1 (monad/sequence-m [(monad/pure 1) (monad/pure 2) (monad/pure 3)])
-          r2 (monad/sequence-m [ok err ok])]
-      (is (= {:id (:id r1)
-              :meta {}
-              :value [1 2 3]
-              :errors []
-              :logs []}
-             r1))
-      (is (= {:id (:id r2)
-              :meta {}
-              :value [1 nil 1]
-              :errors [{:message "oops" :bucket (:id err)}]
-              :logs []}
-             r2)
-          "sequence-m collects every value and every error, tagged with its origin")))
-
-  (testing "map-m applies monadic fn"
-    (let [f (fn [x] (monad/pure (* x 2)))
-          g (fn [_] (bucket/grab :errors [{:message "x"}]))
-          r-ok (monad/map-m f [1 2])
-          r-err (monad/map-m g [1 2])]
-      (is (= {:id (:id r-ok)
-              :meta {}
-              :value [2 4]
-              :errors []
-              :logs []}
-             r-ok))
-      (is (= [nil nil] (:value r-err)))
-      (is (= ["x" "x"] (map :message (:errors r-err)))
-          "map-m collects the errors of every element"))))
-
-(deftest kleisli-composition
-  (testing ">> composes monadic fns"
-    (let [f (fn [x] (monad/pure (+ x 1)))
-          g (fn [x] (monad/pure (* x 3)))
-          h (monad/>> f g)
-          r (h 3)]
-      (is (= {:id (:id r)
-              :meta {}
-              :value 12
-              :errors []
-              :logs []}
-             r)
-          ">> composes monadic functions left-to-right")))
-
-  (testing ">> short-circuits on error"
-    (let [bad (fn [_] (bucket/grab :errors [{:message "bad"}]))
-          never (fn [_] (monad/pure :never))
-          h (monad/>> bad never)
-          r (h :x)]
-      (is (= {:id (:id r)
-              :meta {}
-              :value nil
-              :errors [{:message "bad"}]
-              :logs []}
-             r)
-          ">> stops at first error without executing remaining functions"))))
+  (testing "Bucket (equal up to :id, which pure makes fresh)"
+    (let [same? (fn [x y] (= (dissoc x :id) (dissoc y :id)))
+          f (fn [x] (m/pure bm/instance (* x 2)))
+          g (fn [x] (type/make "test" {:value x :errors ["boom"]}))]
+      (check-laws bm/instance same? 21 f g)
+      (check-laws bm/instance same? 21 g f))))

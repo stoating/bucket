@@ -3,7 +3,7 @@
 
    A bucket's :errors is a vector of entries (see bucket.error.entry); the
    bucket has failed when it is non-empty."
-  (:require [bin.opts :as opts]
+  (:require [util.opts :as opts]
             [bucket.error.print :as print]
             [bucket.error.protocol :as protocol]))
 
@@ -48,4 +48,4 @@
 (defn ?
   "True when the sink (error vector or bucket) has any errors."
   [sink]
-  (boolean (seq (protocol/-current-errors sink))))
+  (->> sink protocol/-current-errors seq boolean))

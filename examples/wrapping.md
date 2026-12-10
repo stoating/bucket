@@ -189,10 +189,10 @@ logs:
    "inc"
    "(comp inc inc)"
    "(partial + 1)"
-   "#(inc %)"]
+   "(fn [x] (inc x))"]
   (map
     (fn [f] (subs (first (values (wrap f 1))) 4))
-    [/ Math/abs String/.toUpperCase inc (comp inc inc) (partial + 1) #(inc %)]))
+    [/ Math/abs String/.toUpperCase inc (comp inc inc) (partial + 1) (fn [x] (inc x))]))
 ```
 
 **Result:**
@@ -204,7 +204,7 @@ logs:
  "inc" "clojure.core/inc",
  "(comp inc inc)" "clojure.core/comp/fn",
  "(partial + 1)" "clojure.core/partial/fn",
- "#(inc %)" "wrapping/fn"}
+ "(fn [x] (inc x))" "wrapping/fn"}
 ```
 
 ### 7. naming a function yourself
@@ -470,7 +470,7 @@ logs:
 **A person would expect:** nothing is realized by default: the bucket succeeds, the log shows the sequence as unrealized, and the error is thrown later by whoever consumes it.
 
 ```clojure
-(let [r (wrap (fn [xs] (map #(/ 10 %) xs)) [1 0 2])]
+(let [r (wrap (fn [xs] (map (fn [x] (/ 10 x)) xs)) [1 0 2])]
   {:failed? (b/failed? r),
    :logs (values r),
    :consuming-the-value
@@ -496,7 +496,7 @@ logs:
 **A person would expect:** the result is realized inside `wrap`, so the error lands in the bucket.
 
 ```clojure
-(wrap {:return-limits {:realize :all}} (fn [xs] (map #(/ 10 %) xs)) [1 0 2])
+(wrap {:return-limits {:realize :all}} (fn [xs] (map (fn [x] (/ 10 x)) xs)) [1 0 2])
 ```
 
 **Result:**
@@ -524,7 +524,7 @@ logs:
       r (r)]
   {:calls-before-logging 32,
    :calls-after @calls,
-   :returning (first (filter #(str/starts-with? % "returning") (values r)))})
+   :returning (first (filter (fn [x] (str/starts-with? x "returning")) (values r)))})
 ```
 
 **Result:**
@@ -563,7 +563,7 @@ logs:
 **A person would expect:** each step is traced, the failure stops the rest, and the skipped steps are logged.
 
 ```clojure
-(-> " 12x " ((wrap str/trim)) ((wrap parse-long)) ((wrap #(* % 2))) ((wrap str)))
+(-> " 12x " ((wrap str/trim)) ((wrap parse-long)) ((wrap (fn [x] (* x 2)))) ((wrap str)))
 ```
 
 **Result:**
@@ -593,7 +593,7 @@ logs:
 **A person would expect:** the exception stops the rest.
 
 ```clojure
-(-> " 12x " ((wrap str/trim)) ((wrap Long/parseLong)) ((wrap #(* % 2))))
+(-> " 12x " ((wrap str/trim)) ((wrap Long/parseLong)) ((wrap (fn [x] (* x 2)))))
 ```
 
 **Result:**
@@ -621,7 +621,7 @@ logs:
 ```clojure
 (do
   (reset! attempts 0)
-  (let [fetch #(wrap flaky-fetch 7)]
+  (let [fetch (fn [] (wrap flaky-fetch 7))]
     (-> (fetch) (b/recover (fn [_] (fetch))) (b/recover (fn [_] (fetch))))))
 ```
 
@@ -725,7 +725,7 @@ logs:
 (let [r (wrap
           (fn [xs]
             (let [squares (doall (pmap (fn [x] (println "pmap squaring" x) (* x x)) xs))
-                  t (Thread. #(println "raw thread says hi"))]
+                  t (Thread. (fn [] (println "raw thread says hi")))]
               (.start t)
               (.join t)
               @(future (println "future says hi"))
@@ -755,7 +755,7 @@ logs:
 
 ```clojure
 (let [r ((wrap (fn [] (vec (range 5000)))))
-      line (first (filter #(str/starts-with? % "returning") (values r)))]
+      line (first (filter (fn [x] (str/starts-with? x "returning")) (values r)))]
   {:returning-line-chars (count line),
    :lines (count (str/split-lines line)),
    :last-lines (take-last 2 (str/split-lines line))})
@@ -777,7 +777,7 @@ logs:
 (let [data {:rows (vec (range 100)),
             :note (str/join (repeat 300 "x")),
             :deep [[[[[[[[1]]]]]]]]}
-      args (fn [r] (first (filter #(str/starts-with? % "args") (values r))))]
+      args (fn [r] (first (filter (fn [x] (str/starts-with? x "args")) (values r))))]
   (array-map
     :defaults
     (args (wrap {:log-return? false} identity data))
@@ -849,7 +849,7 @@ logs:
 ```clojure
 (do
   (declare wfact2)
-  (def wfact2 (wrap (fn fact [n] (if (<= n 1) 1 (b/stir-in #(* n %) (wfact2 (dec n)))))))
+  (def wfact2 (wrap (fn fact [n] (if (<= n 1) 1 (b/stir-in (fn [x] (* n x)) (wfact2 (dec n)))))))
   (wfact2 3))
 ```
 
@@ -997,8 +997,8 @@ logs:
 
 ```clojure
 (mapv
-  #(first (values (wrap % " Hi ")))
-  [(comp str/upper-case str/trim) (partial str "x") #(str/trim %) str/trim])
+  (fn [x] (first (values (wrap x " Hi "))))
+  [(comp str/upper-case str/trim) (partial str "x") (fn [x] (str/trim x)) str/trim])
 ```
 
 **Result:**
@@ -1238,7 +1238,7 @@ logs:
 **A person would expect:** the function gets the lazy sequence; `args:` shows only what exists.
 
 ```clojure
-(in-fresh-jvm 30 "(println (:value (wrap #(take 3 %) (range))))")
+(in-fresh-jvm 30 "(println (:value (wrap (fn [xs] (take 3 xs)) (range))))")
 ```
 
 **Result:**
@@ -1254,7 +1254,7 @@ logs:
 ```clojure
 (in-fresh-jvm
   30
-  "(println (:value (wrap {:log-args? false :log-return? false} #(take 3 %) (range))))")
+  "(println (:value (wrap {:log-args? false :log-return? false} (fn [xs] (take 3 xs)) (range))))")
 ```
 
 **Result:**
@@ -1268,7 +1268,7 @@ logs:
 **A person would expect:** the printout shows what exists, without realizing more.
 
 ```clojure
-(in-fresh-jvm 30 "(bucket.print/->stdout (b/grab (range)))")
+(in-fresh-jvm 30 "(bucket.spouts.print/->stdout (b/grab (range)))")
 ```
 
 **Result:**
@@ -1297,13 +1297,13 @@ logs:
               +)]
   (array-map
     :plain-us
-    (us-per-call 20000 #(+ 1 2))
+    (us-per-call 20000 (fn [] (+ 1 2)))
     :bucketize-us
-    (us-per-call 20000 #(bz b1 b2))
+    (us-per-call 20000 (fn [] (bz b1 b2)))
     :wrap-quiet-us
-    (us-per-call 20000 #(quiet b1 b2))
+    (us-per-call 20000 (fn [] (quiet b1 b2)))
     :wrap-us
-    (us-per-call 20000 #(wz b1 b2))))
+    (us-per-call 20000 (fn [] (wz b1 b2)))))
 ```
 
 **Result:**

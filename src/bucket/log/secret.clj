@@ -86,7 +86,7 @@
   (cond
     (string? x) [x]
     (instance? Secret x) (strings-in @x)
-    (map? x) (mapcat strings-in (concat (keys x) (vals x)))
+    (map? x) (->> (concat (keys x) (vals x)) (mapcat strings-in))
     (realized-coll? x) (mapcat strings-in x)
     :else nil))
 
@@ -105,14 +105,14 @@
                              (let [v' (reveal-walk v found)]
                                (if (identical? v v') acc (assoc acc i v'))))
                            x x)
-    (set? x) (let [items (map #(reveal-walk % found) x)]
+    (set? x) (let [items (map (fn [item] (reveal-walk item found)) x)]
                (if (every? true? (map identical? x items))
                  x
-                 (with-meta (into (empty x) items) (meta x))))
-    (list? x) (let [items (mapv #(reveal-walk % found) x)]
+                 (-> (empty x) (into items) (with-meta (meta x)))))
+    (list? x) (let [items (mapv (fn [item] (reveal-walk item found)) x)]
                 (if (every? true? (map identical? x items))
                   x
-                  (with-meta (apply list items) (meta x))))
+                  (-> (apply list items) (with-meta (meta x)))))
     :else x))
 
 (defn reveal-all
@@ -129,7 +129,7 @@
 (defn revealed-strings
   "The strings to hide for `values` that were revealed."
   [values]
-  (set (mapcat strings-in values)))
+  (->> values (mapcat strings-in) set))
 
 (defmacro with-revealed
   "Run `body` with the strings in `values` (revealed secrets) added to
@@ -144,9 +144,10 @@
   [strings s]
   (if (or (empty? strings) (not (string? s)))
     s
-    (reduce (fn [text secret] (str/replace text secret (str redacted)))
-            s
-            (sort-by (comp - count) (filter #(>= (count %) min-scrub-length) strings)))))
+    (->> strings
+         (filter (fn [string] (>= (count string) min-scrub-length)))
+         (sort-by (comp - count))
+         (reduce (fn [text secret] (str/replace text secret (str redacted))) s))))
 
 (defn scrub
   "`scrub-with` the strings currently in `*revealed*`."
@@ -169,7 +170,7 @@
   ([strings data]
    (if (empty? strings)
      data
-     (walk/postwalk #(if (string? %) (scrub-value strings %) %) data))))
+     (walk/postwalk (fn [form] (if (string? form) (scrub-value strings form) form)) data))))
 
 (def ^:dynamic *secret-keys*
   "Keys whose values are redacted wherever bucket logs or prints data, in
@@ -186,7 +187,7 @@
 (defn unflag-keys!
   "Remove `ks` from the global set of flagged secret keys."
   [& ks]
-  (alter-var-root #'*secret-keys* #(apply disj % ks)))
+  (alter-var-root #'*secret-keys* (fn [flagged] (apply disj flagged ks))))
 
 (defn redact-keys
   "Replace the value of every map entry whose key is in `ks` with `redacted`,
@@ -200,6 +201,16 @@
                        x))
                    data)))
 
+(defn hide-secret
+  "`form` ready to print: a marked Secret becomes the <redacted> placeholder, a
+   string has the `revealed` strings hidden (see `scrub-value`), anything else
+   is returned unchanged."
+  [revealed form]
+  (cond
+    (instance? Secret form) redacted
+    (and (string? form) (seq revealed)) (scrub-value revealed form)
+    :else form))
+
 (defn redact
   "Prepare `data` for logging or printing: redact flagged keys (the global
    `*secret-keys*` plus `extra-keys`) and replace marked Secrets with the
@@ -207,14 +218,9 @@
    don't see the value either)."
   ([data] (redact data #{}))
   ([data extra-keys]
-   (let [ks (into *secret-keys* extra-keys)
-         revealed *revealed*
-         unmarked (walk/postwalk #(cond
-                                    (instance? Secret %) redacted
-                                    (and (string? %) (seq revealed)) (scrub-value revealed %)
-                                    :else %)
-                                 data)]
-     (redact-keys unmarked ks))))
+   (let [revealed *revealed*]
+     (-> (walk/postwalk (fn [form] (hide-secret revealed form)) data)
+         (redact-keys (into *secret-keys* extra-keys))))))
 
 (def sensitive-patterns
   {:exact-matches #{"confidential" "encrypted" "hash" "pin"}
@@ -223,16 +229,32 @@
    :compound-patterns ["api.*key" "api.*val" "key.*val"]
    :url-with-credentials #"(http|https):\/\/.*:(.*)@"})
 
+(defn contains-word?
+  "True when regex `word` matches in `text` as a whole word: not directly
+   preceded or followed by a letter or digit. Case-sensitive."
+  [text word]
+  (-> (str "(?<![a-zA-Z0-9])" word "(?![a-zA-Z0-9])")
+      re-pattern
+      (re-find text)
+      boolean))
+
+(defn matches-ignoring-case?
+  "True when regex `pattern` matches somewhere in `text`, ignoring case."
+  [text pattern]
+  (-> (str "(?i)" pattern)
+      re-pattern
+      (re-find text)
+      boolean))
+
 (defn likely-secret?
   "Check if a string likely contains sensitive information."
   [input]
-  (let [lower-input (str/lower-case input)]
-    (or
-     (contains? (:exact-matches sensitive-patterns) lower-input)
-     (some #(str/includes? lower-input %)
-           (:contains sensitive-patterns))
-     (boolean (some #(re-find (re-pattern (str "(?<![a-zA-Z0-9])" % "(?![a-zA-Z0-9])")) lower-input)
-                    (:word-boundaries sensitive-patterns)))
-     (some #(re-find (re-pattern (str "(?i)" %)) input)
-           (:compound-patterns sensitive-patterns))
-     (boolean (re-find (:url-with-credentials sensitive-patterns) input)))))
+  (let [lower-input (str/lower-case input)
+        {:keys [exact-matches contains word-boundaries compound-patterns url-with-credentials]}
+        sensitive-patterns]
+    (boolean
+     (or (contains? exact-matches lower-input)
+         (some (partial str/includes? lower-input) contains)
+         (some (partial contains-word? lower-input) word-boundaries)
+         (some (partial matches-ignoring-case? input) compound-patterns)
+         (re-find url-with-credentials input)))))

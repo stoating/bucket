@@ -1,0 +1,118 @@
+(ns util.format
+  "Date and time formatting utilities for filenames and logs."
+  (:require [clojure.string :as str])
+  (:import [java.time Instant]
+           [java.time.format DateTimeFormatter]
+           [java.time ZoneId]))
+
+(def date-text
+  (-> (DateTimeFormatter/ofPattern "EEE MMM dd HH:mm:ss yyyy")
+      (.withZone (ZoneId/systemDefault))))
+
+(defn error-text
+  "Format a vector of error entries (see bucket.error.entry) as one string, or
+   nil when there are none. Each entry becomes \"Error: <message>\"."
+  [errors]
+  (when (seq errors)
+    (str/join "\n"
+              (for [{:keys [exception message data]} errors]
+                (str "Error: "
+                     (or message
+                         (some-> exception ex-message)
+                         (when (some? data) (pr-str data))
+                         "(no details)"))))))
+
+(defn log-text
+  "Format a log entry for output.
+
+   Args:
+   - log-entry: log entry map with :indent, :time, :level, :value keys
+
+   Returns: formatted string"
+  [{:keys [indent time level value]}]
+  (let [instant (if (instance? Long time)
+                  (Instant/ofEpochMilli time)
+                  time)
+        timestamp (.format date-text instant)
+        log-level (str/upper-case (name level))
+        spaces (str/join (repeat indent " "))
+        prefix (format "%s - %-8s:%s" timestamp log-level spaces)
+        ;; continuation lines of a multi-line message line up under its start
+        continuation (->> " " (repeat (count prefix)) str/join (str "\n"))]
+    (->> (str/replace (str value) #"\r?\n" continuation)
+         (str prefix))))
+
+(def file-date
+  (-> (DateTimeFormatter/ofPattern "yyMMddHHmmssSSS")
+      (.withZone (ZoneId/systemDefault))))
+
+(defn filename-timestamp
+  "Generate a timestamp string for filenames using the standard format."
+  []
+  (.format file-date (Instant/now)))
+
+(defn filename
+  "Generate a filename string using timestamp, name, and formatting options.
+
+   Invocation styles:
+   - Positional mode (odd arity): first argument is treated as the `:name`
+     and the remaining args must be keyword pairs.
+   - Keyword mode   (even arity): all arguments are interpreted as keyword
+     pairs, allowing `:name` to be omitted entirely.
+
+   Recognised keyword options:
+   - :name        -> base filename without extension
+   - :timestamp?  -> prepend timestamp when true (default false)
+   - :type        -> fallback base name when no name/timestamp supplied (default \"filename\")
+   - :ext         -> file extension without dot (default \"txt\")"
+  [& args]
+  (let [kw-args (if (odd? (count args))
+                  (apply hash-map :name (first args) (rest args))
+                  (apply hash-map args))
+        {:keys [name timestamp? type ext]
+         :or {timestamp? false type "file" ext "txt"}} kw-args
+        ts (when timestamp? (filename-timestamp))]
+    (cond
+      (and ts name) (str ts "-" name "." ext)
+      ts (str ts "." ext)
+      name (str name "." ext)
+      :else (str type "." ext))))
+
+(def ^:private java-method-piece
+  ;; Clojure 1.12 compiles a method value like Math/abs or String/.toUpperCase
+  ;; to a fn class named invoke__Math_abs or invoke__String__DOT_toUpperCase
+  #"^invoke__([^_]+)_(_DOT_)?(.+)$")
+
+(defn- java-method-name [piece]
+  (when-let [[_ cls dot method] (re-matches java-method-piece piece)]
+    (str cls "/" (when dot ".") (clojure.lang.Compiler/demunge method))))
+
+(defn fn-name
+  "Readable name for `f`: its :name metadata, else a name rebuilt from the
+   class the compiler generated for it:
+   - a var's function: \"clojure.core/inc\", \"clojure.core//\"
+   - a named local (letfn, (fn name [...]), a let-bound fn): \"my.ns/name\"
+   - an anonymous fn: \"my.ns/fn\", or \"my.ns/outer/fn\" when made inside the
+     named function outer, e.g. \"clojure.core/comp/fn\" for (comp f g)
+   - a Java method value (Clojure 1.12): \"Math/abs\", \"String/.toUpperCase\",
+     \"ArrayList/new\" (the package isn't recorded, so it isn't shown)
+   The compiler's eval123 and __456 parts are dropped. Anything else (a
+   keyword, a set, a Java object) is named by its class."
+  [f]
+  (or (some-> f meta :name str)
+      (let [[ns-raw & pieces] (-> f class .getName (str/split #"\$"))
+            ns-part (if (seq pieces) (clojure.lang.Compiler/demunge ns-raw) ns-raw)
+            pieces (->> pieces
+                        (map (fn [piece] (str/replace piece #"__\d+$" "")))
+                        (remove (fn [piece] (re-matches #"eval\d+" piece))))
+            innermost (last pieces)]
+        (cond
+          (nil? innermost) ns-part
+          (java-method-name innermost) (java-method-name innermost)
+          :else
+          (let [names (map (fn [piece] (clojure.lang.Compiler/demunge piece)) pieces)
+                local (last names)
+                parent (->> names butlast (remove #{"fn"}) last)]
+            (str ns-part "/" (if (and (= "fn" local) parent)
+                               (str parent "/fn")
+                               local)))))))

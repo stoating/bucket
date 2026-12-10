@@ -30,7 +30,7 @@
       applies to that value and everything inside it
    At levels 2 and 3, a map overrides the given keys and `false` turns all
    size limits off (:realize is kept)."
-  (:require [bin.opts :as opts]
+  (:require [util.opts :as opts]
             [bucket.log.secret :as secret]
             [clojure.string :as str]))
 
@@ -75,7 +75,8 @@
   [limits v]
   (cond
     (nil? v) limits
-    (false? v) (assoc (zipmap size-keys (repeat nil)) :realize (:realize limits :never))
+    (false? v) (-> (zipmap size-keys (repeat nil))
+                   (assoc :realize (:realize limits :never)))
     :else (merge limits v)))
 
 (defn resolve-limits
@@ -95,7 +96,7 @@
   (with-limits x false))
 
 (defn- own-limits [x limits]
-  (if-let [entry (when (instance? clojure.lang.IMeta x) (find (meta x) ::limits))]
+  (if-let [entry (when (instance? clojure.lang.IMeta x) (-> x meta (find ::limits)))]
     (layer limits (val entry))
     limits))
 
@@ -163,7 +164,7 @@
   ([x limits depth]
    (let [limits (own-limits x limits)
          {:keys [max-items max-depth max-string realize]} limits
-         sub #(limit % limits (inc depth))]
+         sub (fn [child] (limit child limits (inc depth)))]
      (cond
        (nil? limits) x
        ;; hide revealed secrets before cutting, so no prefix of one survives
@@ -173,11 +174,15 @@
        (and max-depth (>= depth max-depth)) depth-marker
        (record? x) (reduce-kv (fn [r k v] (assoc r k (sub v))) x x)
        ;; built in one step so the entries (and the marker) keep their order
-       (map? x) (let [[items more] (shown x max-items)]
-                  (apply array-map (cond-> (vec (mapcat (fn [[k v]] [(sub k) (sub v)]) items))
-                                     more (conj '... (symbol (subs (str more) 3))))))
+       (map? x) (let [[items more] (shown x max-items)
+                      kvs (->> items
+                               (mapcat (fn [[k v]] [(sub k) (sub v)]))
+                               vec)]
+                  (apply array-map (cond-> kvs
+                                     more (conj '... (-> more str (subs 3) symbol)))))
        (set? x) (let [[items more] (shown x max-items)]
-                  (cond-> (set (map sub items)) more (conj more)))
+                  (cond-> (->> items (map sub) set)
+                    more (conj more)))
        (vector? x) (let [[items more] (shown x max-items)]
                      (cond-> (mapv sub items) more (conj more)))
        (and (seq? x) (= :never (or realize :never)))
@@ -192,7 +197,9 @@
    rest with a \"...+N lines\" line."
   [lines max-lines]
   (if (and max-lines (> (count lines) max-lines))
-    (conj (subvec lines 0 max-lines) (str "...+" (- (count lines) max-lines) " lines"))
+    (-> lines
+        (subvec 0 max-lines)
+        (conj (str "...+" (- (count lines) max-lines) " lines")))
     lines))
 
 (defn cap-chars
@@ -209,9 +216,14 @@
    lines and characters. May throw while realizing (see :realize)."
   [x limits prepare print-fn]
   (when (= :all (:realize limits)) (realize-all x))
-  (let [text (print-fn (prepare (if limits (limit x limits) x)))
-        lines (cap-lines (vec (str/split-lines text)) (:max-lines limits))]
-    (cap-chars (str/join "\n" lines) (:max-chars limits))))
+  (let [lines (-> (cond-> x limits (limit limits))
+                  prepare
+                  print-fn
+                  str/split-lines
+                  vec
+                  (cap-lines (:max-lines limits)))]
+    (-> (str/join "\n" lines)
+        (cap-chars (:max-chars limits)))))
 
 (defn printable
   "`x` ready for a full printout (spill's bucket and meta output): no size

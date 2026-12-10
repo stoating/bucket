@@ -26,8 +26,8 @@
     (if (empty? revealed)
       entry
       (cond-> entry
-        (string? (:message entry)) (update :message #(secret/scrub-with revealed %))
-        (contains? entry :data) (update :data #(secret/scrub-data revealed %))
+        (string? (:message entry)) (update :message (fn [message] (secret/scrub-with revealed message)))
+        (contains? entry :data) (update :data (fn [data] (secret/scrub-data revealed data)))
         (:exception entry) (assoc ::scrub (secret/mark revealed))))))
 
 (defn make
@@ -41,21 +41,23 @@
      (nil? x) {}
      :else {:data x})))
 
+(defn- scrub-strings [entry]
+  (let [sc (::scrub entry)]
+    (if (secret/secret? sc) @sc #{})))
+
 (defn printable
   "`entry` ready to be printed whole: when it hides strings (see ::scrub), its
    exception is replaced by a map of class and hidden message, since printing
    the exception itself would show them."
   [entry]
-  (if-let [sc (::scrub entry)]
-    (cond-> (dissoc entry ::scrub)
-      (:exception entry) (assoc :exception {:class (.getName (class (:exception entry)))
-                                            :message (secret/scrub-with (if (secret/secret? sc) @sc #{})
-                                                                        (ex-message (:exception entry)))}))
-    entry))
-
-(defn- scrub-strings [entry]
-  (let [sc (::scrub entry)]
-    (if (secret/secret? sc) @sc #{})))
+  (if-let [exception (and (::scrub entry) (:exception entry))]
+    (-> entry
+        (dissoc ::scrub)
+        (assoc :exception {:class (-> exception class .getName)
+                           :message (->> exception
+                                         ex-message
+                                         (secret/scrub-with (scrub-strings entry)))}))
+    (dissoc entry ::scrub)))
 
 (defn scrub-text
   "Text about `entry`'s exception with the entry's hidden strings replaced."
@@ -83,7 +85,7 @@
   (cond
     (nil? errors) []
     (sequential? errors) (mapv make errors)
-    :else (throw (ex-info (str ":errors must be a vector of errors, got " (.getName (class errors))
+    :else (throw (ex-info (str ":errors must be a vector of errors, got " (-> errors class .getName)
                                "; wrap a single error in a vector: [x]")
                           {:errors errors}))))
 
@@ -91,10 +93,12 @@
   "Stack trace text for an entry's exception, or nil."
   [{:keys [exception] :as entry}]
   (when exception
-    (scrub-text entry (with-out-str (st/print-stack-trace exception)))))
+    (->> (st/print-stack-trace exception)
+         with-out-str
+         (scrub-text entry))))
 
 (defn describe
   "One-line description of an entry."
   [{:keys [exception message data]}]
-  (str (when exception (str (.getSimpleName (class exception)) ": "))
+  (str (when exception (str (-> exception class .getSimpleName) ": "))
        (or message (when (some? data) (pr-str data)) "(no details)")))

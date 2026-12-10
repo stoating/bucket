@@ -8,12 +8,13 @@
    - logs the arguments (with optional secret redaction)
    - emits --> / <-- trace lines, nested for wrapped calls made inside `f`
    - captures anything `f` prints into the logs"
-  (:require [bin.opts :as opts]
-            [bucket.core :as core]
+  (:require [util.opts :as opts]
+            [bucket.core.step :as step]
+            [bucket.core.type :as type]
             [bucket.log.limit :as limit]
-            [bucket.strategy :as strategy]
-            [bucket.wraps.compose :as compose]
-            [bucket.wraps.wrapper.log-function :as log-function]
+            [bucket.core.strategy :as strategy]
+            [bucket.wrap.compose :as compose]
+            [bucket.wrap.wrapper.log-function :as log-function]
             [clojure.string :as str]))
 
 (def ^:private wrap-keys
@@ -35,25 +36,26 @@
    lets them propagate)."
   [f fname meta-strategy]
   (with-meta
-    (fn [call] (core/invoke f call {:meta meta-strategy :catch? false}))
+    (fn [call] (step/invoke f call {:meta meta-strategy :catch? false}))
     {:name fname}))
 
 (defn- wrapped-fn
   [f {:keys [meta log-skip? grab-args fn-name] :or {meta :merge grab-args :auto} :as options}]
-  (core/check-step-opts! "wrap" wrap-keys options)
+  (step/check-step-opts! "wrap" wrap-keys options)
   (when (contains? options :fn-name) (check-fn-name! "wrap" fn-name))
   (doseq [k [:log-limits :args-limits :return-limits]
           :when (contains? options k)]
     (limit/check! "wrap" k (get options k)))
   (strategy/check-meta! "wrap" meta)
   (let [fname (or fn-name (log-function/fn-name f))
-        pipeline (compose/wrappers (->action f fname meta) (dissoc options :meta :log-skip? :grab-args :fn-name))]
+        pipeline (->> (dissoc options :meta :log-skip? :grab-args :fn-name)
+                      (compose/wrappers (->action f fname meta)))]
     (with-meta
       (fn [& args]
-        (let [buckets (core/grab-args "wrap" grab-args args)
-              call (core/combine-args "wrap" buckets {:meta meta})]
-          (if (core/failed? call)
-            (core/skip call "wrap" fname (if (some? log-skip?) log-skip? core/*log-skips?*))
+        (let [buckets (step/grab-args "wrap" grab-args args)
+              call (step/combine-args "wrap" buckets {:meta meta})]
+          (if (type/failed? call)
+            (step/skip call "wrap" fname (if (some? log-skip?) log-skip? step/*log-skips?*))
             (pipeline call))))
       {:name fname})))
 
@@ -101,14 +103,14 @@
                                           :always grab every argument, so a bucket
                                                   reaches f as a value
    - :meta               (default :merge)  combine arguments' and returned meta;
-                                           see bucket.strategy
+                                           see bucket.core.strategy
    - :log-skip?          (default true)   log a :warning when f is skipped
                                           because an argument failed
    - :fn-name            (default: from f) the name shown in the --> / <-- lines
                                           and skip warnings, e.g. \"abs\"; by
                                           default f's :name metadata or a name
                                           rebuilt from its class (see
-                                          bin.format/fn-name)
+                                          util.format/fn-name)
    - :catch-error?       (default true)   exceptions become :errors
    - :log-args?          (default true)   log \"args: [v1 v2 ...]\"
    - :log-return?        (default true)   log \"returning: <value>\", pretty-printed;
@@ -145,13 +147,13 @@
    ```"
   [& args]
   (let [[opts f & more] (if (and (map? (first args))
-                                 (not (core/bucket? (first args))))
+                                 (not (type/bucket? (first args))))
                           args
                           (cons {} args))]
     (when-not (ifn? f)
       (throw (ex-info (str "wrap: expected a function"
                            (when (seq opts) " after the options map")
-                           ", got " (core/type-name f))
+                           ", got " (type/type-name f))
                       {:f f})))
     (let [g (wrapped-fn f opts)]
       (if (empty? more)

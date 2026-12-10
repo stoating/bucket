@@ -1,5 +1,5 @@
 (ns bucket.error-test
-  (:require [bin.format :as format]
+  (:require [util.format :as format]
             [bucket :as bucket]
             [bucket.error :as error]
             [bucket.error.entry :as error-entry]

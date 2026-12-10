@@ -144,8 +144,8 @@ are **skipped**, and each skip leaves a `:warning` log entry such as
 steps never ran. Turn it off per call with `:log-skip? false`, or everywhere:
 
 ```clojure
-(binding [bucket.core/*log-skips?* false] ...)
-(alter-var-root #'bucket.core/*log-skips?* (constantly false))
+(binding [bucket.core.step/*log-skips?* false] ...)
+(alter-var-root #'bucket.core.step/*log-skips?* (constantly false))
 ```
 
 `pass` decides what to do with a failed bucket through `:on-failure`:
@@ -158,7 +158,7 @@ steps never ran. Turn it off per call with `:log-skip? false`, or everywhere:
 
 ```clojure
 ;; treat recoverable errors as warnings: keep them, but keep going
-(bucket/pass b step :on-failure [:continue-if #(every? :recoverable? %)])
+(bucket/pass b step :on-failure [:continue-if (fn [x] (every? :recoverable? x))])
 ```
 
 `recover` handles a failure. `(f errors)` gets the errors vector and returns a
@@ -170,7 +170,7 @@ original errors are kept and the new one added.
 ```clojure
 (-> (fetch-user id)
     (bucket/recover (fn [errors]
-                      (if (some #(= 404 (:status %)) errors)
+                      (if (some (fn [x] (= 404 (:status x))) errors)
                         (bucket/grab guest-user)
                         (bucket/grab nil :errors errors))))   ; re-fail with the same errors
     (bucket/pass greet))
@@ -181,7 +181,7 @@ original errors are kept and the new one added.
 ```clojure
 (->> (bucket/grab "hello")
      (bucket/stir-in clojure.string/upper-case)
-     (bucket/stir-in #(str % "!")))
+     (bucket/stir-in (fn [x] (str x "!"))))
 ;; => Bucket with :value "HELLO!"
 
 ;; an exception becomes an error, and later steps are skipped
@@ -337,10 +337,10 @@ By default (`:pour-type :auto`) the values combine according to their types:
 If either bucket failed, the values aren't combined and `:value` is `nil`. An
 exception while combining becomes an error.
 
-Teach `:auto` about your own types by extending the `bucket.pour/Pour` protocol:
+Teach `:auto` about your own types by extending the `bucket.spouts.pour/Pour` protocol:
 
 ```clojure
-(extend-protocol bucket.pour/Pour
+(extend-protocol bucket.spouts.pour/Pour
   my.app.Money
   (pour-value [from to] (money+ from to)))
 ```
@@ -505,7 +505,7 @@ else from the class the compiler generated for it:
 | `Math/abs`, `String/.toUpperCase`, `ArrayList/new` | `Math/abs`, `String/.toUpperCase`, `ArrayList/new` (no package) |
 | `(comp inc inc)`, `(partial + 1)` | `clojure.core/comp/fn`, `clojure.core/partial/fn` |
 | an anonymous fn made inside `my.app/handler` | `my.app/handler/fn` |
-| a top-level `#(inc %)` | `my.app/fn` |
+| a top-level `(fn [x] (inc x))` | `my.app/fn` |
 | a `letfn` or named `(fn price [...])` | `my.app/price` |
 
 Java method names come from the compiler's naming of generated classes; if a
@@ -717,26 +717,27 @@ Options (all default to on, except as noted):
 ``` bash
 bucket/
 ├── src/
+│   ├── monad.clj                     # A plain monad: Monad protocol (pure, bind) + derived ops
 │   ├── bucket.clj                    # Main API - grab, pass, stir-in, gather, ...
-│   ├── monad.clj                     # The monad operations only (pure, bind, fmap, join, ...)
-│   ├── bin/
-│   │   ├── opts.clj                  # Option-key validation ("did you mean ...?")
-│   │   └── format.clj                # Date and text formatting
-│   ├── bucket/
-│   │   ├── core.clj                  # The Bucket type and the machinery behind monad.clj
-│   │   ├── strategy.clj              # :meta / :logs / :errors combining strategies
-│   │   ├── error.clj, error/         # Error entries, printing, handle
-│   │   ├── log.clj, log/             # Log entries, filters, printing, secrets
-│   │   ├── spouts.clj                # spill, pour-into, drain-*
-│   │   ├── spouts/reserve.clj        # serialize-bucket, summarize, collect-*
-│   │   ├── wrap.clj                  # wrap: call plain functions on buckets
-│   │   └── wraps/                    # catch-error, log-args, log-function, redirect-stdout
-│   └── schemas/                      # Malli schemas
-├── test/                             # clojure -M:test
+│   ├── util/                         # opts (option validation), format, time, defaults
+│   ├── schemas/                      # Malli schemas
+│   └── bucket/                       # every top-level file is the front door to the same-named dir
+│       ├── core/
+│       │   ├── type.clj              # The Bucket type, what counts as a failure
+│       │   ├── step.clj              # Running steps: absorb, skip, collect, invoke
+│       │   ├── monad.clj             # Bucket's Monad instance + the extended operations
+│       │   └── strategy.clj          # :meta / :logs / :errors combining strategies
+│       ├── error.clj, error/         # Error entries, printing, handle
+│       ├── log.clj, log/             # Log entries, filters, limits, printing, secrets
+│       ├── meta.clj, meta/           # Meta printing
+│       ├── spouts.clj, spouts/       # spill, pour-into, drain-*; reserve, pour, print
+│       └── wrap.clj, wrap/           # wrap, trace (instrument!), wrapper/ steps
+├── test/                             # clojure -M:test (mirrors src; test/bucket/api tests bucket.clj)
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
 ├── deps.edn
 └── README.md
 ```
+
 
 ## Examples
 

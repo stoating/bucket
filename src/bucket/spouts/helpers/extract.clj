@@ -56,9 +56,7 @@
   Returns: handler function or nil if output-mode is :none"
   [output-mode output-fn opts]
   (when (not= output-mode :none)
-    (let [extra-args (if (seq opts)
-                       (vec (apply concat opts))
-                       [])]
+    (let [extra-args (->> opts (apply concat) vec)]
       (fn [data]
-        (apply output-fn (into [data] extra-args))
+        (apply output-fn data extra-args)
         nil))))

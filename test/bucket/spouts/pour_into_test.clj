@@ -1,7 +1,7 @@
 (ns bucket.spouts.pour-into-test
   (:require [bucket :as bucket]
             [bucket.log :as log]
-            [bucket.pour]
+            [bucket.spouts.pour]
             [bucket.spouts :as spouts]
             [clojure.string :as string]
             [clojure.test :refer [deftest is testing]])
@@ -216,7 +216,7 @@
       (is (= [1 2] (pour 2 1)) "anything else gathers [from to]")
       (is (= [{:a 1} [2]] (pour [2] {:a 1})) "mismatched types gather")))
   (testing "Pour can be extended for new types"
-    (extend-protocol bucket.pour/Pour
+    (extend-protocol bucket.spouts.pour/Pour
       java.lang.String
       (pour-value [from to] (if (string? to) (str from " " to) [from to])))
     (is (= "hello world" (:value (spouts/pour-into (bucket/grab "world") (bucket/grab "hello"))))))
@@ -245,5 +245,5 @@
       (is (= ["other"] (map :value (:logs (spouts/pour-into base other :logs :take-first)))))
       (is (= ["shared"] (map :value (:logs (spouts/pour-into base other :logs :take-last)))))
       (is (= [] (:logs (spouts/pour-into base other :logs :drop))))
-      (is (= ["shared"] (map :value (:logs (spouts/pour-into base other :logs [:keep-if #(nil? (:bucket %))])))))
-      (is (= ["other"] (map :value (:logs (spouts/pour-into base other :logs [:keep-if #(= "other" (:value %))])))))))) 
+      (is (= ["shared"] (map :value (:logs (spouts/pour-into base other :logs [:keep-if (fn [x] (nil? (:bucket x)))])))))
+      (is (= ["other"] (map :value (:logs (spouts/pour-into base other :logs [:keep-if (fn [x] (= "other" (:value x)))])))))))) 

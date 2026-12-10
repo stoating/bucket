@@ -25,7 +25,7 @@
    may never finish (a runaway thread can't be stopped inside this one)."
   [seconds code]
   (let [{:keys [exit out]} (sh/sh "timeout" (str seconds) "clojure" "-M" "-e"
-                                  (str "(require '[bucket :as b] '[bucket.wrap :refer [wrap]] 'bucket.print)"
+                                  (str "(require '[bucket :as b] '[bucket.wrap :refer [wrap]] 'bucket.spouts.print)"
                                        code
                                        "(System/exit 0)"))]
     {:result (if (= 124 exit) (str "still running after " seconds " s, killed") (str/trim out))}))
@@ -99,14 +99,14 @@
 
 (uc "the names traces give functions"
     :expect "a readable name for each: `clojure.core//`, `Math/abs`, `String/.toUpperCase`; anonymous ones show where they were made (`clojure.core/comp/fn`), or `ns/fn` at the top level."
-    :code (array-map-of ["/" "Math/abs" "String/.toUpperCase" "inc" "(comp inc inc)" "(partial + 1)" "#(inc %)"]
+    :code (array-map-of ["/" "Math/abs" "String/.toUpperCase" "inc" "(comp inc inc)" "(partial + 1)" "(fn [x] (inc x))"]
                         (map (fn [f] (subs (first (values (wrap f 1))) 4))
-                             [/ Math/abs String/.toUpperCase inc (comp inc inc) (partial + 1) #(inc %)]))
+                             [/ Math/abs String/.toUpperCase inc (comp inc inc) (partial + 1) (fn [x] (inc x))]))
     :check (fn [{:keys [value]}]
              (let [expected {"/" "clojure.core//" "Math/abs" "Math/abs" "String/.toUpperCase" "String/.toUpperCase"
                              "inc" "clojure.core/inc" "(comp inc inc)" "clojure.core/comp/fn"
-                             "(partial + 1)" "clojure.core/partial/fn" "#(inc %)" "wrapping/fn"}
-                   bad (remove #(= (get expected %) (get value %)) (keys expected))]
+                             "(partial + 1)" "clojure.core/partial/fn" "(fn [x] (inc x))" "wrapping/fn"}
+                   bad (remove (fn [x] (= (get expected x) (get value x))) (keys expected))]
                (when (seq bad) (str "unexpected names for " (str/join ", " bad) ".")))))
 
 (uc "naming a function yourself"
@@ -174,7 +174,7 @@
 
 (uc "an exception hidden in a lazy sequence"
     :expect "nothing is realized by default: the bucket succeeds, the log shows the sequence as unrealized, and the error is thrown later by whoever consumes it."
-    :code (let [r (wrap (fn [xs] (map #(/ 10 %) xs)) [1 0 2])]
+    :code (let [r (wrap (fn [xs] (map (fn [x] (/ 10 x)) xs)) [1 0 2])]
             {:failed? (b/failed? r)
              :logs (values r)
              :consuming-the-value (try (doall (:value r)) (catch Exception e (str "threw " (.getSimpleName (class e)))))})
@@ -184,7 +184,7 @@
 
 (uc "the same lazy sequence with :realize :all"
     :expect "the result is realized inside `wrap`, so the error lands in the bucket."
-    :code (wrap {:return-limits {:realize :all}} (fn [xs] (map #(/ 10 %) xs)) [1 0 2])
+    :code (wrap {:return-limits {:realize :all}} (fn [xs] (map (fn [x] (/ 10 x)) xs)) [1 0 2])
     :check (fn [{:keys [value]}]
              (when-not (b/failed? value)
                "`:realize :all` didn't catch the error.")))
@@ -197,7 +197,7 @@
                                  xs)))
                 r (r)]
             {:calls-before-logging 32 :calls-after @calls
-             :returning (first (filter #(str/starts-with? % "returning") (values r)))}))
+             :returning (first (filter (fn [x] (str/starts-with? x "returning")) (values r)))}))
 
 (uc "nil is not an error"
     :expect "`parse-long` returns nil for bad input, which is a successful bucket with a nil value."
@@ -208,7 +208,7 @@
     :code (-> " 12x "
               ((wrap str/trim))
               ((wrap parse-long))
-              ((wrap #(* % 2)))
+              ((wrap (fn [x] (* x 2))))
               ((wrap str))))
 
 (uc "the same pipeline with a step that throws"
@@ -216,12 +216,12 @@
     :code (-> " 12x "
               ((wrap str/trim))
               ((wrap Long/parseLong))
-              ((wrap #(* % 2)))))
+              ((wrap (fn [x] (* x 2))))))
 
 (uc "retry a flaky function with recover"
     :expect "each attempt is traced, failures are recovered from, and the third attempt succeeds."
     :code (do (reset! attempts 0)
-              (let [fetch #(wrap flaky-fetch 7)]
+              (let [fetch (fn [] (wrap flaky-fetch 7))]
                 (-> (fetch)
                     (b/recover (fn [_] (fetch)))
                     (b/recover (fn [_] (fetch)))))))
@@ -251,7 +251,7 @@
     :expect "output from futures and pmap is captured, because Clojure passes bindings to them; a raw Java thread isn't."
     :code (let [r (wrap (fn [xs]
                           (let [squares (doall (pmap (fn [x] (println "pmap squaring" x) (* x x)) xs))
-                                t (Thread. #(println "raw thread says hi"))]
+                                t (Thread. (fn [] (println "raw thread says hi")))]
                             (.start t) (.join t)
                             @(future (println "future says hi"))
                             squares))
@@ -261,7 +261,7 @@
 (uc "a large return value"
     :expect "the `returning:` line is cut to the default limits (25 items, 40 lines)."
     :code (let [r ((wrap (fn [] (vec (range 5000)))))
-                line (first (filter #(str/starts-with? % "returning") (values r)))]
+                line (first (filter (fn [x] (str/starts-with? x "returning")) (values r)))]
             {:returning-line-chars (count line) :lines (count (str/split-lines line))
              :last-lines (take-last 2 (str/split-lines line))})
     :check (fn [{:keys [value]}]
@@ -272,7 +272,7 @@
 (uc "adjusting the limits"
     :expect "per line, per value, and globally."
     :code (let [data {:rows (vec (range 100)) :note (str/join (repeat 300 "x")) :deep [[[[[[[[1]]]]]]]]}
-                args (fn [r] (first (filter #(str/starts-with? % "args") (values r))))]
+                args (fn [r] (first (filter (fn [x] (str/starts-with? x "args")) (values r))))]
             (array-map
              :defaults (args (wrap {:log-return? false} identity data))
              :per-line (args (wrap {:log-return? false :args-limits {:max-items 3 :max-string 10}} identity data))
@@ -293,7 +293,7 @@
               (def wfact2 (wrap (fn fact [n]
                                   (if (<= n 1)
                                     1
-                                    (b/stir-in #(* n %) (wfact2 (dec n)))))))
+                                    (b/stir-in (fn [x] (* n x)) (wfact2 (dec n)))))))
               (wfact2 3)))
 
 ;;; ------------------------------------------------- 4. composition
@@ -321,8 +321,8 @@
 
 (uc "comp, partial and anonymous functions"
     :expect "composition works; the trace names show which kinds of function have readable names."
-    :code (mapv #(first (values (wrap % " Hi ")))
-                [(comp str/upper-case str/trim) (partial str "x") #(str/trim %) str/trim]))
+    :code (mapv (fn [x] (first (values (wrap x " Hi "))))
+                [(comp str/upper-case str/trim) (partial str "x") (fn [x] (str/trim x)) str/trim]))
 
 (uc "a bucket threaded through many wrapped calls"
     :expect "starting from a plain 0, every call adds its trace to the same bucket; the log grows linearly."
@@ -351,7 +351,7 @@
                            (throw (ex-info (str "login failed for " user " using " pw) {:pw pw})))
                          "bob" (secret/mark "hunter2")))
     :check (fn [{:keys [value]}]
-             (when (some #(str/includes? (with-out-str (b/print % :out :stdout)) "hunter2") (filter b/bucket? (vals value)))
+             (when (some (fn [x] (str/includes? (with-out-str (b/print x :out :stdout)) "hunter2")) (filter b/bucket? (vals value)))
                "the password leaks into the printed bucket.")))
 
 (uc "a flagged key in a config map"
@@ -400,7 +400,7 @@
 (uc "an infinite sequence as an argument"
     :expect "the function gets the lazy sequence; `args:` shows only what exists."
     :timeout-ms 120000
-    :code (in-fresh-jvm 30 "(println (:value (wrap #(take 3 %) (range))))")
+    :code (in-fresh-jvm 30 "(println (:value (wrap (fn [xs] (take 3 xs)) (range))))")
     :check (fn [{:keys [value]}]
              (when (str/starts-with? (str (:result value)) "still running")
                "never returns: the `args:` log tries to print the whole infinite sequence.")))
@@ -408,15 +408,15 @@
 (uc "an infinite sequence with logging of values off"
     :expect "works, since nothing prints the sequence."
     :timeout-ms 120000
-    :code (in-fresh-jvm 30 "(println (:value (wrap {:log-args? false :log-return? false} #(take 3 %) (range))))"))
+    :code (in-fresh-jvm 30 "(println (:value (wrap {:log-args? false :log-return? false} (fn [xs] (take 3 xs)) (range))))"))
 
 (uc "printing a bucket that holds an infinite sequence"
     :expect "the printout shows what exists, without realizing more."
     :timeout-ms 120000
-    :code (in-fresh-jvm 30 "(bucket.print/->stdout (b/grab (range)))")
+    :code (in-fresh-jvm 30 "(bucket.spouts.print/->stdout (b/grab (range)))")
     :check (fn [{:keys [value]}]
              (when (str/starts-with? (str (:result value)) "still running")
-               "`bucket.print` (used by `spill :bucket-out`) never finishes on an infinite value.")))
+               "`bucket.spouts.print` (used by `spill :bucket-out`) never finishes on an infinite value.")))
 
 ;;; ------------------------------------------------------ 8. cost
 
@@ -429,10 +429,10 @@
                 bz (b/bucketize +)
                 wz (wrap +)
                 quiet (wrap {:log-args? false :log-return? false :log-function? false :redirect-stdout? false} +)]
-            (array-map :plain-us (us-per-call 20000 #(+ 1 2))
-                       :bucketize-us (us-per-call 20000 #(bz b1 b2))
-                       :wrap-quiet-us (us-per-call 20000 #(quiet b1 b2))
-                       :wrap-us (us-per-call 20000 #(wz b1 b2)))))
+            (array-map :plain-us (us-per-call 20000 (fn [] (+ 1 2)))
+                       :bucketize-us (us-per-call 20000 (fn [] (bz b1 b2)))
+                       :wrap-quiet-us (us-per-call 20000 (fn [] (quiet b1 b2)))
+                       :wrap-us (us-per-call 20000 (fn [] (wz b1 b2))))))
 
 ;;; ------------------------------------------------------------------- run
 

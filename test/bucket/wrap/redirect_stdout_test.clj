@@ -1,7 +1,7 @@
 (ns bucket.wrap.redirect-stdout-test
   (:require [bucket :as bucket]
             [bucket.log :as log]
-            [bucket.wraps.wrapper.redirect-stdout :as wrap]
+            [bucket.wrap.wrapper.redirect-stdout :as wrap]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -77,7 +77,7 @@
 
 (defn capture-level-logs [logs]
   (->> logs
-       (filter #(and (:value %) (str/starts-with? (:value %) "Level ")))
+       (filter (fn [x] (and (:value x) (str/starts-with? (:value x) "Level "))))
        vec))
 
 (defn capture-level-diff [wrapped]

@@ -38,7 +38,7 @@
                                              :dir temp-dir
                                              :name "test"))]
       (is (.contains out-str "Bucket serialized to:"))
-      (let [edn-files (filter #(.endsWith (.getName %) ".edn")
+      (let [edn-files (filter (fn [x] (.endsWith (.getName x) ".edn"))
                               (.listFiles (io/file temp-dir)))]
         (is (= 1 (count edn-files)))
         (let [file-contents (slurp (first edn-files))
@@ -60,7 +60,7 @@
                                              :name "both"))]
       (is (.contains out-str "both-output"))
       (is (.contains out-str "Bucket serialized to:"))
-      (let [edn-files (filter #(.endsWith (.getName %) ".edn")
+      (let [edn-files (filter (fn [x] (.endsWith (.getName x) ".edn"))
                               (.listFiles (io/file temp-dir)))]
         (is (= 1 (count edn-files))
             "serialize-bucket with :both writes EDN to both stdout and file")))))
@@ -140,7 +140,7 @@
                                              :dir temp-dir
                                              :name "test-json"))]
       (is (.contains out-str "Bucket serialized to:"))
-      (let [json-files (filter #(.endsWith (.getName %) ".json")
+      (let [json-files (filter (fn [x] (.endsWith (.getName x) ".json"))
                                (.listFiles (io/file temp-dir)))]
         (is (= 1 (count json-files)))
         (let [file-contents (slurp (first json-files))
@@ -161,7 +161,7 @@
                                              :name "json-both"))]
       (is (.contains out-str "\"status\""))
       (is (.contains out-str "Bucket serialized to:"))
-      (let [json-files (filter #(.endsWith (.getName %) ".json")
+      (let [json-files (filter (fn [x] (.endsWith (.getName x) ".json"))
                                (.listFiles (io/file temp-dir)))]
         (is (= 1 (count json-files))
             "serialize-bucket with :both writes JSON to both stdout and file")))))

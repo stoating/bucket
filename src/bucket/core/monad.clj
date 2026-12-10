@@ -1,0 +1,286 @@
+(ns bucket.core.monad
+  "Bucket as a monad: the `monad/Monad` instance, and the operations bucket.clj
+   is built on, extended for Buckets.
+
+   `instance` is the bare Bucket monad for the generic operations in `monad`:
+   (monad/bind instance b f), (monad/fmap instance f b), ... It satisfies the
+   monad laws exactly: it logs no skips and combines meta with :merge.
+
+   The operations below take the same arguments as their `monad` counterparts
+   minus the instance, and add what Buckets need:
+   - pure        options (:logs, :errors, :meta, :name)
+   - bind        :meta, :on-failure and :log-skip? options, skip logging
+   - fmap        skip logging named after f; exceptions become errors
+   - join        a non-bucket value is a type error, not a crash; :meta
+   - >>          the first step is protected like a bind step
+   bind, fmap, join and >> run on the generic operations with an instance
+   configured from their options (see `monad-with`).
+
+   These go beyond the generic versions, which stop at the first failure:
+   - sequence-m, map-m  look at every input and collect all errors, tagging
+                        entries with the bucket they came from
+   - lift               the result continues the first argument bucket
+   - recover            MonadError's catchError
+
+   The Bucket type lives in bucket.core.type, the step machinery (absorbing a
+   step's result, skipping, collecting) in bucket.core.step."
+  (:require [bucket.core.step :as step]
+            [bucket.core.type :as type]
+            [monad :as m]
+            [schemas.bucket :as bs]))
+
+;;; the instance
+
+(defrecord BucketMonad [meta-strategy on-failure op log-skip?]
+  m/Monad
+  (pure [_ v]
+    (type/make op {:value v}))
+  (bind [_ bucket f]
+    (if (step/proceed? bucket on-failure)
+      (let [result (step/call-step op f (:value bucket))]
+        (step/absorb bucket result meta-strategy))
+      (step/skip bucket op f (if (some? log-skip?) log-skip? step/*log-skips?*)))))
+
+(def instance
+  "The bare Bucket monad: skips failed buckets silently, merges meta."
+  (map->BucketMonad {:meta-strategy :merge :on-failure :skip :op "bind" :log-skip? false}))
+
+(defn monad-with
+  "A Bucket monad configured with:
+   - :meta-strategy  how bind combines meta (default :merge, see bucket.core.strategy)
+   - :on-failure     :skip (default) | :continue | [:continue-if pred], see
+                     bucket.core.step/proceed?
+   - :op             the operation named in skip logs and error messages
+   - :log-skip?      log skipped steps; nil (default) reads
+                     bucket.core.step/*log-skips?* at bind time"
+  [options]
+  (map->BucketMonad (merge {:meta-strategy :merge :on-failure :skip :op "bind" :log-skip? nil}
+                           options)))
+
+;;; extended operations
+
+(defn pure
+  "Wrap a value in a Bucket (return).
+
+   Forms:
+   - (pure)                          empty bucket, nil value
+   - (pure value)
+   - (pure value :opt v ...)         odd arg count: first arg is the value
+   - (pure :value v :opt v ...)      even arg count: all keyword options
+
+   Options: :value, :logs, :errors, :meta, :name (see bucket.core.type/make).
+   Unknown options throw.
+
+   Schema:
+   ```clojure
+   [:=> [:cat [:* [:cat :keyword :any]]] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat [:* [:cat :keyword :any]]] bs/Bucket]}
+  ([]
+   (pure :value nil))
+  ([value]
+   (pure :value value))
+  ([a b & rest]
+   (type/make "grab" (if (odd? (+ 2 (count rest)))
+                       (apply hash-map :value a b rest)
+                       (apply hash-map a b rest)))))
+
+(defn bind
+  "Chain Bucket computations (bind).
+
+   A failed bucket is returned unchanged. Otherwise (f value) must return a
+   Bucket, whose value and errors are taken and whose logs are appended; the
+   result keeps `bucket`'s :id and :name. Exceptions thrown by f, or f
+   returning a non-bucket, fail the result.
+
+   Options:
+   - :meta        combine the bucket's meta with the step's (default :merge);
+                  see bucket.core.strategy
+   - :on-failure  what to do when `bucket` already failed:
+                  :skip (default) return it without calling f
+                  :continue run f on the current value anyway; the existing
+                    errors are kept and f's errors are added
+                  [:continue-if pred] continue when (pred errors) is truthy,
+                    else skip
+   - :log-skip?   log a :warning when the step is skipped (default
+                  bucket.core.step/*log-skips?*, true)
+
+   Schema:
+   ```clojure
+   [:=> [:cat Bucket ifn?] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
+  ([bucket f]
+   (bind bucket f {}))
+  ([bucket f {:keys [meta on-failure log-skip?]
+              :or {meta :merge on-failure :skip}
+              :as options}]
+   (step/check-step-opts! "pass" #{:meta :on-failure :log-skip?} options)
+   (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass" :log-skip? log-skip?})
+           bucket f)))
+
+(defn fmap
+  "Apply a plain function to the value inside a Bucket (fmap).
+
+   A failed bucket skips f (logged per bucket.core.step/*log-skips?*). An exception
+   thrown by f fails the bucket instead of escaping.
+
+   Schema:
+   ```clojure
+   [:=> [:cat ifn? Bucket] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat ifn? bs/Bucket] bs/Bucket]}
+  [f bucket]
+  ;; the skip is handled here so its log names f, not fmap's inner step
+  (if (type/failed? bucket)
+    (step/skip bucket "stir-in" f step/*log-skips?*)
+    (m/fmap (monad-with {:op "stir-in"}) f bucket)))
+
+(defn join
+  "Flatten a Bucket whose value is a Bucket (join).
+
+   The inner bucket's value and errors are taken and its logs appended; the
+   outer :id and :name are kept. A value that is not a Bucket is a type error
+   and fails the result.
+
+   Options:
+   - :meta  combine outer and inner meta (default :merge)
+
+   Schema:
+   ```clojure
+   [:=> [:cat Bucket] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket] bs/Bucket]}
+  ([bucket]
+   (join bucket {}))
+  ([bucket {:keys [meta] :or {meta :merge} :as options}]
+   (step/check-meta-opts! "consolidate" options)
+   (cond
+     (type/failed? bucket) bucket
+     (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate"}) bucket)
+     :else (type/fail bucket {:message (->> bucket
+                                            :value
+                                            type/type-name
+                                            (str "consolidate: the value must be a bucket, but it is "))}))))
+
+(defn lift
+  "Lift a plain function of any number of arguments to work on Buckets.
+
+   ((lift f) b1 b2 ...) calls (f v1 v2 ...) and returns a Bucket that continues
+   b1 (same :id and :name). Errors in any argument short-circuit; exceptions
+   thrown by f become :errors. f may also return a Bucket, which is absorbed.
+
+   Options:
+   - :meta        combine the arguments' meta and a returned bucket's (default :merge)
+   - :log-skip?   log a :warning when f is skipped (default bucket.core.step/*log-skips?*)
+   - :grab-args   :never (default) arguments must be buckets | :auto grab
+                  each argument that isn't a bucket | :always grab every one
+
+   Schema:
+   ```clojure
+   [:=> [:cat ifn?] ifn?]
+   ```"
+  {:malli/schema [:=> [:cat ifn?] ifn?]}
+  ([f]
+   (lift f {}))
+  ([f {:keys [meta log-skip? grab-args] :or {meta :merge grab-args :never} :as options}]
+   (step/check-step-opts! "bucketize" #{:meta :log-skip? :grab-args} options)
+   (fn [& args]
+     (let [buckets (step/grab-args "bucketize" grab-args args)
+           call (step/combine-args "bucketize" buckets {:meta meta})]
+       (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))
+
+(defn recover
+  "Handle a failed Bucket (MonadError's catchError).
+
+   If `bucket` has no errors it is returned unchanged and f is not called.
+   Otherwise (f errors) is called with the errors vector and must return a
+   Bucket, which replaces the failure: its value and errors are taken (so a
+   successful bucket clears the errors, a failed one replaces them) and its
+   logs appended. The result keeps `bucket`'s :id and :name, and an :info log
+   entry records which errors were recovered from.
+
+   If f throws or returns a non-bucket, the original errors are kept and the
+   new error is added.
+
+   Options:
+   - :meta  combine the bucket's meta with the returned bucket's (default :merge)
+
+   Schema:
+   ```clojure
+   [:=> [:cat Bucket ifn?] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
+  ([bucket f]
+   (recover bucket f {}))
+  ([bucket f {:keys [meta] :or {meta :merge} :as options}]
+   (step/check-meta-opts! "recover" options)
+   (if-not (type/failed? bucket)
+     bucket
+     (let [errors (:errors bucket)
+           ret (type/try-catching (fn [t] {::thrown t}) (f errors))]
+       (cond
+         (and (map? ret) (contains? ret ::thrown))
+         (type/fail bucket (::thrown ret))
+
+         (not (type/bucket? ret))
+         (type/fail bucket {:message (->> (type/type-name ret)
+                                          (str "recover: the handler must return a bucket (use grab), but it returned "))})
+
+         :else
+         (-> bucket
+             (assoc :errors [])
+             (cond-> (not (type/failed? ret)) (step/log-recovered errors))
+             (step/absorb ret meta)))))))
+
+(defn >>
+  "Left-to-right Kleisli composition: ((>> f g) x) = (bind (f x) g).
+
+   Schema:
+   ```clojure
+   [:=> [:cat ifn? ifn?] ifn?]
+   ```"
+  {:malli/schema [:=> [:cat ifn? ifn?] ifn?]}
+  [f g]
+  (m/>=> (monad-with {:op "pass"}) (fn [x] (step/call-step "pass->" f x)) g))
+
+(defn sequence-m
+  "Collect buckets into one new Bucket whose :value is the vector of values.
+
+   Every bucket is looked at: by default all errors are collected, so the
+   result fails if any input failed. Log and error entries are tagged with
+   :bucket, the id of the input they came from. The result is a new bucket
+   (fresh :id, no :name).
+
+   Options (see bucket.core.strategy):
+   - :logs    :concat (default) | :chronological | :take-first | :take-last | :drop | [:keep-if pred] | fn
+   - :meta    :merge (default) | :take-first | :take-last | [:take-if pred] | fn
+   - :errors  :collect (default) | :take-first | fn
+
+   Schema:
+   ```clojure
+   [:=> [:cat [:sequential Bucket]] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat [:sequential bs/Bucket]] bs/Bucket]}
+  ([buckets]
+   (sequence-m buckets {}))
+  ([buckets options]
+   (step/collect "gather" buckets options)))
+
+(defn map-m
+  "Call f (value -> Bucket) on each item and gather the results.
+
+   Each call is protected like a `bind` step: exceptions and non-bucket returns
+   become errors of that item. Takes the same options as `sequence-m`.
+
+   Schema:
+   ```clojure
+   [:=> [:cat ifn? sequential?] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat ifn? sequential?] bs/Bucket]}
+  ([f xs]
+   (map-m f xs {}))
+  ([f xs options]
+   (step/check-collect-opts! "gather-with" options)
+   (let [buckets (mapv (fn [x] (step/call-step "gather-with" f x)) xs)]
+     (step/collect "gather-with" buckets options))))

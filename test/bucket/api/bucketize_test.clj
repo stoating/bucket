@@ -1,0 +1,108 @@
+(ns bucket.api.bucketize-test
+  "Bucket/bucketize - convert a plain function to operate on Buckets."
+  (:require [bucket :as bucket]
+            [clojure.string :as s]
+            [clojure.test :refer [deftest is testing]])
+  (:import [java.time Instant]))
+
+(deftest bucketize-creates-bucketized-fns
+  (let [bucketized-inc (bucket/bucketize inc)
+        bucket-one (bucket/grab 10)
+        result (bucketized-inc bucket-one)]
+    (is (= {:id (:id bucket-one)
+            :meta {}
+            :value 10
+            :errors []
+            :logs []}
+           bucket-one))
+    (is (= {:id (:id bucket-one)
+            :meta {}
+            :value 11
+            :errors []
+            :logs []}
+           result))))
+
+(deftest bucketize-preserves-logs
+  (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}]
+        bucketized-upper-case (bucket/bucketize s/upper-case)
+        bucket-one (bucket/grab "hello" :logs logs)
+        result (bucketized-upper-case bucket-one)]
+    (is (= {:id (:id bucket-one)
+            :meta {}
+            :value "hello"
+            :errors []
+            :logs logs}
+           bucket-one))
+    (is (= {:id (:id bucket-one)
+            :meta {}
+            :value "HELLO"
+            :errors []
+            :logs logs}
+           result))))
+
+(deftest bucketize-propagates-errors
+  (let [times-2 (fn [x] (* x 2))
+        bucketized (bucket/bucketize times-2)
+        err (bucket/grab :errors [(RuntimeException. "boom") "ctx"])
+        result (bucketized err)]
+    (is (= err (assoc result :logs [])))
+    (is (= [[:warning "skipped bucketize bucket.api.bucketize-test/times-2: the bucket has 2 errors"]]
+           (map (juxt :level :value) (:logs result))))
+    (is (= [] (:logs ((bucket/bucketize times-2 :log-skip? false) err))))))
+
+(deftest bucketize-metadata-behavior
+  (testing "metadata preserved when input bucket has metadata"
+    (let [bucketized-inc (bucket/bucketize inc)
+          bucket-one (bucket/grab 10 :meta {:source :api :request-id "abc"})
+          result (bucketized-inc bucket-one)]
+      (is (= {:source :api :request-id "abc"}
+             (:meta bucket-one))
+          "original bucket should have metadata")
+      (is (= {:source :api :request-id "abc"}
+             (:meta result))
+          "bucketize preserves input bucket metadata")))
+
+  (testing "metadata preserved with logs and complex data"
+    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}]
+          bucketized-upper-case (bucket/bucketize s/upper-case)
+          bucket-one (bucket/grab "data" :logs logs  :meta {:user "charlie" :timestamp 1234567890})
+          result (bucketized-upper-case bucket-one)]
+      (is (= {:user "charlie" :timestamp 1234567890}
+             (:meta result))
+          "metadata persists through bucketized operations with logs"))))
+
+(deftest bucketize-multiple-arguments
+  (testing "a function of several arguments takes several buckets"
+    (let [b1 (bucket/grab 1 :name "first" :meta {:a 1})
+          b2 (bucket/grab 2 :meta {:b 2})
+          res ((bucket/bucketize +) b1 b2)]
+      (is (= 3 (:value res)))
+      (is (= (:id b1) (:id res)) "the result continues the first bucket")
+      (is (= "first" (:name res)))
+      (is (= {:a 1 :b 2} (:meta res)))
+      (is (= {:a 1} (:meta ((bucket/bucketize + :meta :take-first) b1 b2)))))))
+
+(deftest bucketize-failures
+  (testing "exceptions become errors"
+    (let [res ((bucket/bucketize /) (bucket/grab 1) (bucket/grab 0))]
+      (is (bucket/failed? res))
+      (is (= "Divide by zero" (:message (first (:errors res)))))))
+  (testing "a failed argument short-circuits with all argument errors"
+    (let [called (atom false)
+          res ((bucket/bucketize (fn [& _] (reset! called true)))
+               (bucket/grab nil :errors ["a"]) (bucket/grab nil :errors ["b"]))]
+      (is (false? @called))
+      (is (= ["a" "b"] (map :message (:errors res))))
+      (is (nil? (:value res)))))
+  (testing "no tracing logs are added (that is what wrap is for)"
+    (is (= [] (:logs ((bucket/bucketize inc) (bucket/grab 1))))))
+  (testing "non-bucket arguments throw with :grab-args :never"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 0 is not a bucket"
+                          ((bucket/bucketize inc :grab-args :never) 1)))))
+
+(deftest bucketize-grab-args
+  (is (= 3 (:value ((bucket/bucketize +) 1 (bucket/grab 2)))) "plain values are grabbed by default")
+  (is (= [] (:logs ((bucket/bucketize +) 1 2))) "still no tracing")
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 0 is not a bucket"
+                        ((bucket/bucketize + :grab-args :never) 1)))
+  (is (= [true] (:value ((bucket/bucketize (comp vector bucket/bucket?) :grab-args :always) (bucket/grab 1))))))

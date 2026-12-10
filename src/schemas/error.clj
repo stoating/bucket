@@ -8,13 +8,13 @@
 
   ```clojure
   [:map
-   [:exception {:optional true} [:fn #(instance? Throwable %)]]
+   [:exception {:optional true} [:fn (fn [e] (instance? Throwable e))]]
    [:message {:optional true} [:maybe :string]]
    [:data {:optional true} :any]
    [:bucket {:optional true} :string]]
   ```"
   [:map
-   [:exception {:optional true} [:fn #(instance? Throwable %)]]
+   [:exception {:optional true} [:fn (fn [e] (instance? Throwable e))]]
    [:message {:optional true} [:maybe :string]]
    [:data {:optional true} :any]
    [:bucket {:optional true} :string]])

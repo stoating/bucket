@@ -39,7 +39,7 @@
   (str (java.nio.file.Files/createTempDirectory "bucket-usecases" (make-array java.nio.file.attribute.FileAttribute 0))))
 
 (defn files-under [dir]
-  (->> (file-seq (io/file dir)) (filter #(.isFile %)) (map #(.getPath %)) sort vec))
+  (->> (file-seq (io/file dir)) (filter (fn [x] (.isFile x))) (map (fn [x] (.getPath x))) sort vec))
 
 (defn rel [root path] (str/replace path (str root "/") ""))
 
@@ -57,7 +57,7 @@
   (let [dir (tmp-dir)
         value (apply spouts/spill bk :out-dir dir opts)]
     {:value value
-     :files (mapv (comp strip-ts #(rel dir %)) (files-under dir))}))
+     :files (mapv (comp strip-ts (fn [x] (rel dir x))) (files-under dir))}))
 
 ;;; ------------------------------------------------------------ 1. creating
 
@@ -151,7 +151,7 @@
     :code (let [warned (b/grab 5 :errors [{:message "stale cache" :recoverable? true}])
                 broken (b/grab nil :errors [{:message "db down"}])
                 double (fn [x] (b/grab (* 2 (or x 0)) :logs (log/log [] "doubled")))
-                ok? [:continue-if #(every? :recoverable? %)]]
+                ok? [:continue-if (fn [x] (every? :recoverable? x))]]
             (multi :skip (b/pass warned double)
                    :continue (b/pass warned double :on-failure :continue)
                    :continue-if-recoverable (b/pass warned double :on-failure ok?)
@@ -236,7 +236,7 @@
                 times (b/stir-in (fn [x] (* 2 x)) base)]
             (b/gather [plus times]))
     :check (fn [{:keys [value]}]
-             (when (> (count (filter #(= "start" (:value %)) (:logs value))) 1)
+             (when (> (count (filter (fn [x] (= "start" (:value x))) (:logs value))) 1)
                "`gather` duplicates a shared ancestor's logs.")))
 
 ;;; ------------------------------------------------------------------ 4. wrap
@@ -281,7 +281,7 @@
     :expect "the password is hidden in the logs, and the function receives the real string."
     :code (wrap (fn [user pw] (count pw)) (b/grab "ann") (b/grab (secret/mark "correct horse battery staple")))
     :check (fn [{:keys [value]}]
-             (when (some #(str/includes? (str (:value %)) "correct horse") (:logs value))
+             (when (some (fn [x] (str/includes? (str (:value x)) "correct horse")) (:logs value))
                "a marked secret still shows up in the logs.")))
 
 (uc "wrap a secret passed as a plain argument without marking it"
@@ -300,7 +300,7 @@
 
 (uc "pour-into :auto by type"
     :expect "a function is applied, maps merge (to wins), sequences concatenate, sets union, nil gives the other value."
-    :code (let [pour #(:value (spouts/pour-into (b/grab %1) (b/grab %2)))]
+    :code (let [pour (fn [x y] (:value (spouts/pour-into (b/grab x) (b/grab y))))]
             {:function (pour 41 inc)
              :maps (pour {:b 2 :c 3} {:a 1 :b 0})
              :sequences (pour [3 4] [1 2])
@@ -346,19 +346,19 @@
                 sorted (b/pass loaded (fn [xs] (b/grab (sort xs) :logs (log/log [] "sorted"))))]
             (spouts/pour-into sorted loaded :pour-type :drop))
     :check (fn [{:keys [value]}]
-             (when (> (count (filter #(= "loaded" (:value %)) (:logs value))) 1)
+             (when (> (count (filter (fn [x] (= "loaded" (:value x))) (:logs value))) 1)
                "the history the two buckets share is duplicated.")))
 
 (uc "pour-into log strategies"
     :expect "each strategy picks a different part of the combined logs."
     :code (let [to (b/grab 2 :logs (log/log [] "to: start"))
                 from (b/grab 1 :logs (-> [] (log/log "from: ok") (log/log "from: retry" :level :warning)))
-                logs #(mapv :value (:logs (apply spouts/pour-into to from :pour-type :drop %&)))]
+                logs (fn [& more] (mapv :value (:logs (apply spouts/pour-into to from :pour-type :drop more))))]
             {:concat (logs)
              :take-first (logs :logs :take-first)
              :take-last (logs :logs :take-last)
              :drop (logs :logs :drop)
-             :keep-if-warning (logs :logs [:keep-if #(= :warning (:level %))])
+             :keep-if-warning (logs :logs [:keep-if (fn [x] (= :warning (:level x)))])
              :keep-if-poured-in (logs :logs [:keep-if :bucket])}))
 
 (uc "pour-into with :logs :chronological"
@@ -397,9 +397,9 @@
     :code (spill-to-tmp (b/grab 1 :name "job-1" :logs (log/log [] "done")))
     :check (fn [{:keys [value out]}]
              (let [problems (cond-> []
-                              (some #(str/includes? % "-bucket-bucket") (:files value))
-                              (conj "the full-bucket dump is named `…-bucket-bucket.edn` because `bucket.print/->file` appends `-bucket` to a name that already ends in `-bucket`.")
-                              (some #(str/includes? % "bucket") (:files value))
+                              (some (fn [x] (str/includes? x "-bucket-bucket")) (:files value))
+                              (conj "the full-bucket dump is named `…-bucket-bucket.edn` because `bucket.spouts.print/->file` appends `-bucket` to a name that already ends in `-bucket`.")
+                              (some (fn [x] (str/includes? x "bucket")) (:files value))
                               (conj "the full bucket is dumped even though `:bucket-out` should default to `:none`.")
                               (str/includes? out "=== Bucket ===")
                               (conj "The whole bucket is also pretty-printed to stdout by default."))]
@@ -409,8 +409,8 @@
     :expect "readable file names."
     :code (spill-to-tmp (b/grab 1) :log-out :file :meta-out :none :bucket-out :file)
     :check (fn [{:keys [value]}]
-             (when (some #(str/includes? % "-bucket-bucket") (:files value))
-               "the full-bucket dump of a default-named bucket is called `<ts>-<id>-bucket-bucket.edn`, because `bucket.print/->file` appends `-bucket` to a name that already ends in `-bucket`.")))
+             (when (some (fn [x] (str/includes? x "-bucket-bucket")) (:files value))
+               "the full-bucket dump of a default-named bucket is called `<ts>-<id>-bucket-bucket.edn`, because `bucket.spouts.print/->file` appends `-bucket` to a name that already ends in `-bucket`.")))
 
 (uc "spill a failed bucket and continue"
     :expect "both errors are printed (the exception with its stack trace, the message as a message) and nil is returned, without exiting the JVM."

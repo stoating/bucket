@@ -1,0 +1,209 @@
+(ns bucket.core.step
+  "Running steps on Buckets: the machinery bucket.core.monad and bucket.wrap
+   are built on.
+
+   Failing steps never throw: exceptions and misuse (a step that returns a
+   non-bucket, joining a non-bucket) become :errors entries. Mistakes that can
+   be detected up front (unknown options, invalid strategies, non-bucket
+   arguments) throw immediately."
+  (:require [util.format :as format]
+            [util.opts :as opts]
+            [bucket.core.strategy :as strategy]
+            [bucket.core.type :as type]
+            [bucket.error.entry :as error-entry]
+            [bucket.log.entry :as log-entry]
+            [clj-ulid :as ulid]
+            [clojure.string]))
+
+;;; one bucket continuing with the result of a step
+
+(defn absorb
+  "Continue `outer` with the result `inner` of one of its steps: take inner's
+   :value, add inner's :errors to outer's (outer has none unless the step ran
+   on a failed bucket with :on-failure :continue), append inner's logs, combine
+   meta with `meta-strategy`. Identity (:id, :name) stays outer's."
+  [outer inner meta-strategy]
+  (-> outer
+      (assoc :value (:value inner)
+             :errors (-> outer :errors vec (into (:errors inner)))
+             :meta (strategy/combine-meta meta-strategy [(:meta outer) (:meta inner)]))
+      (update :logs into (:logs inner))
+      type/untag-own))
+
+(defn call-step
+  "Call (f x) for a step that must return a Bucket. Exceptions and non-bucket
+   returns become a failed bucket instead of escaping. `op` names the caller."
+  [op f x]
+  (type/try-catching type/failure
+    (let [ret (f x)]
+      (if (type/bucket? ret)
+        ret
+        (type/failure {:message (str op ": the step must return a bucket (use grab), but it returned "
+                                     (type/type-name ret))})))))
+
+(def ^:dynamic *log-skips?*
+  "Default for :log-skip?: when a step is skipped because its bucket failed, a
+   :warning log entry says so. Bind (or alter-var-root) to false to turn skip
+   logs off everywhere; pass :log-skip? to override per call."
+  true)
+
+(defn- continue-if? [s]
+  (and (vector? s) (= :continue-if (first s)) (= 2 (count s)) (ifn? (second s))))
+
+(defn check-on-failure!
+  [op s]
+  (opts/check-choice! op :on-failure [:skip :continue] s continue-if? "[:continue-if pred]"))
+
+(defn check-step-opts!
+  "Validate a step's options: only keys in `allowed`, and valid :meta,
+   :on-failure and :log-skip? values."
+  [op allowed {:keys [meta on-failure log-skip?] :as options}]
+  (opts/check! op allowed options)
+  (when (contains? options :meta) (strategy/check-meta! op meta))
+  (when (contains? options :on-failure) (check-on-failure! op on-failure))
+  (when (contains? options :grab-args)
+    (opts/check-choice! op :grab-args [:auto :never :always] (:grab-args options)))
+  (doseq [k [:log-skip?]
+          :when (and (contains? options k) (not (boolean? (get options k))))]
+    (throw (ex-info (str op ": " k " must be true or false, got " (pr-str (get options k)))
+                    {:option k :value (get options k)})))
+  options)
+
+(defn check-meta-opts!
+  "Validate an options map that only accepts :meta."
+  [op options]
+  (check-step-opts! op #{:meta} options))
+
+;;; failure handling
+
+(defn proceed?
+  "Should a step run on `bucket`, per its :on-failure strategy?
+   - :skip               (default) only if the bucket has no errors
+   - :continue           always: the step runs on the current value and the
+                         existing errors are kept
+   - [:continue-if pred] if there are no errors, or (pred errors) is truthy"
+  [bucket on-failure]
+  (or (not (type/failed? bucket))
+      (= :continue on-failure)
+      (and (continue-if? on-failure) (boolean ((second on-failure) (:errors bucket))))))
+
+(defn- count-errors [n]
+  (str n " error" (when (not= 1 n) "s")))
+
+(defn skip-message
+  "Text of the :warning logged when `op` skips step `f` because `bucket`
+   failed. `f` is a function (named per util.format/fn-name) or a name."
+  [bucket op f]
+  (str "skipped " op " " (if (string? f) f (format/fn-name f))
+       ": the bucket has " (-> bucket :errors count count-errors)))
+
+(defn skip
+  "Return failed `bucket` with its step `f` (run by `op`) skipped; when
+   `log-skip?`, a :warning log entry records the skip. `f` may also be the
+   step's name as a string."
+  [bucket op f log-skip?]
+  (if log-skip?
+    (log-entry/append bucket {:level :warning
+                              :value (skip-message bucket op f)})
+    bucket))
+
+(defn log-recovered
+  "Append an :info log entry to `bucket` recording recovery from `errors`."
+  [bucket errors]
+  (log-entry/append bucket {:level :info
+                            :value (str "recovered from " (-> errors count count-errors) ": "
+                                        (->> errors
+                                             (map error-entry/describe)
+                                             (clojure.string/join "; ")))}))
+
+;;; several buckets
+
+(defn check-buckets!
+  "Throw unless every element of `buckets` is a Bucket."
+  [op buckets]
+  (doseq [[i b] (map-indexed vector buckets)]
+    (when-not (type/bucket? b)
+      (throw (ex-info (str op ": argument " i " is not a bucket (" (type/type-name b)
+                           "); wrap plain values with (bucket/grab x)")
+                      {:index i :arg b})))))
+
+(defn check-collect-opts!
+  "Validate the options of `collect` (:logs, :meta, :errors)."
+  [op {:keys [logs meta errors] :as options}]
+  (opts/check! op #{:logs :meta :errors} options)
+  (when (contains? options :logs) (strategy/check-logs! op logs))
+  (when (contains? options :meta) (strategy/check-meta! op meta))
+  (when (contains? options :errors) (strategy/check-errors! op errors))
+  options)
+
+(defn collect
+  "Combine buckets into one new Bucket whose :value is the vector of their
+   values. Every input is looked at; log and error entries are tagged with the
+   id of the input they came from and combined per the strategies in
+   `options` (see bucket.core.strategy). The result has a fresh :id and no :name."
+  [op buckets {:keys [logs meta errors]
+               :or {logs :concat meta :merge errors :collect}
+               :as options}]
+  (check-collect-opts! op options)
+  (let [bs (vec buckets)]
+    (check-buckets! op bs)
+    {:id (ulid/ulid)
+     :meta (strategy/combine-meta meta (map :meta bs))
+     :value (mapv :value bs)
+     :logs (->> bs
+                (map (fn [bucket] (type/tag (:logs bucket) (:id bucket))))
+                (strategy/combine-logs logs))
+     :errors (->> bs
+                  (map (fn [bucket] (type/tag (:errors bucket) (:id bucket))))
+                  (strategy/combine-errors errors))}))
+
+;;; calling plain functions on buckets (lift, wrap)
+
+(defn grab-args
+  "Turn call arguments into Buckets per `mode`:
+   - :auto   grab each argument that isn't a Bucket; Buckets pass through. A
+             plain map with :id, :logs and :errors counts as a Bucket.
+   - :never  leave them as they are (non-buckets are rejected later)
+   - :always grab every argument, Buckets included (they become values)"
+  [op mode args]
+  (case mode
+    :auto (mapv (fn [arg] (if (type/bucket? arg) arg (type/make op {:value arg}))) args)
+    :never (vec args)
+    :always (mapv (fn [arg] (type/make op {:value arg})) args)))
+
+(defn combine-args
+  "Combine argument buckets into one call bucket whose :value is the vector of
+   their values. Like `collect`, but the result continues the first bucket: it
+   keeps the first bucket's :id and :name. If any argument failed, the call
+   bucket carries all their errors and a nil :value (the call won't happen).
+   With no buckets, returns an empty call bucket."
+  [op buckets options]
+  (check-buckets! op buckets)
+  (if (empty? buckets)
+    (type/make op {:value []})
+    (let [b0 (first buckets)
+          g (collect op buckets options)]
+      (-> g
+          (assoc :id (:id b0))
+          (cond->
+            (contains? b0 :name) (assoc :name (:name b0))
+            (type/failed? g) (assoc :value nil))
+          type/untag-own))))
+
+(defn invoke
+  "Apply plain `f` to the values of call bucket `call` (from `combine-args`).
+
+   f may return a plain value (it becomes :value) or a Bucket (absorbed like a
+   step: its value, errors and logs are taken, meta combined). When :catch? is
+   true (default), exceptions become :errors."
+  [f call {:keys [meta catch? op log-skip?] :or {meta :merge catch? true op "bucketize"}}]
+  (if (type/failed? call)
+    (skip call op f (if (some? log-skip?) log-skip? *log-skips?*))
+    (let [run (fn []
+                (let [ret (apply f (:value call))]
+                  (if (type/bucket? ret)
+                    (absorb call ret meta)
+                    (assoc call :value ret))))]
+      (if catch?
+        (type/try-catching (fn [t] (type/fail call t)) (run))
+        (run)))))

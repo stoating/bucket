@@ -1,5 +1,5 @@
 (ns bucket.error.print
-  (:require [bin.format :as format]
+  (:require [util.format :as format]
             [bucket.error.entry :as entry]
             [bucket.error.protocol :as protocol]
             [bucket.log.secret :as secret]
@@ -11,19 +11,31 @@
   [errors]
   (when (seq errors)
     (let [n (count errors)]
-      (str/join
-       "\n"
-       (map-indexed
-        (fn [i {:keys [exception message data bucket] :as e}]
-          (str/join
-           "\n"
-           (cond-> [(str "error " (inc i) "/" n ": " (entry/describe e))]
-             bucket (conj (str "  from bucket: " bucket))
-             (and exception (ex-cause exception)) (conj (str "  cause: " (entry/exception-message e (ex-cause exception))))
-             (and (some? data) message) (conj (str "  data: " (pr-str (secret/redact data))))
-             (and exception (seq (ex-data exception))) (conj (str "  ex-data: " (pr-str (secret/redact (entry/exception-data e exception)))))
-             exception (conj (str "  stacktrace:\n" (str/trimr (entry/stacktrace e)))))))
-        errors)))))
+      (->> errors
+           (map-indexed
+            (fn [i {:keys [exception message data bucket] :as e}]
+              (->> (cond-> [(str "error " (inc i) "/" n ": " (entry/describe e))]
+                     bucket
+                     (conj (str "  from bucket: " bucket))
+
+                     (and exception (ex-cause exception))
+                     (conj (->> (ex-cause exception)
+                                (entry/exception-message e)
+                                (str "  cause: ")))
+
+                     (and (some? data) message)
+                     (conj (->> data secret/redact pr-str (str "  data: ")))
+
+                     (and exception (seq (ex-data exception)))
+                     (conj (->> (entry/exception-data e exception)
+                                secret/redact
+                                pr-str
+                                (str "  ex-data: ")))
+
+                     exception
+                     (conj (->> (entry/stacktrace e) str/trimr (str "  stacktrace:\n"))))
+                   (str/join "\n"))))
+           (str/join "\n")))))
 
 (defn ->stdout
   "Print the errors of a sink (error vector or bucket) to stdout."

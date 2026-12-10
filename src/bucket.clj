@@ -24,31 +24,31 @@
 
    Output helpers live in bucket.spouts (spill, pour-into, drain-*)."
   (:refer-clojure :exclude [print])
-  (:require [bin.format :as format]
-            [bin.opts :as opts]
-            [bucket.core :as core]
+  (:require [util.format :as format]
+            [util.opts :as opts]
+            [bucket.core.type :as type]
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
-            [bucket.print :as print]
-            [bucket.trace :as trace]
-            [monad :as monad]
+            [bucket.spouts.print :as print]
+            [bucket.wrap.trace :as trace]
+            [bucket.core.monad :as monad]
             [schemas.bucket :as bs]))
 
 (defn bucket?
   "True when `x` is a Bucket: a map carrying :id, :logs and :errors."
   [x]
-  (core/bucket? x))
+  (type/bucket? x))
 
 (defn failed?
   "True when the bucket has errors (its :errors vector is non-empty)."
   [bucket]
-  (core/failed? bucket))
+  (type/failed? bucket))
 
 (defn fail
   "Return `bucket` failed with the given errors appended and :value nil.
    Each error may be an exception, a message string, a map, or nil."
   [bucket & errors]
-  (apply core/fail bucket errors))
+  (apply type/fail bucket errors))
 
 (defn pass
   "Pass the bucket's value to the next step (monadic bind).
@@ -65,7 +65,7 @@
                   :continue call f on the current value anyway, keeping the errors
                   [:continue-if pred] continue when (pred errors) is truthy
    - :log-skip?   log a :warning when the step is skipped (default true; see
-                  bucket.core/*log-skips?* to turn it off everywhere)
+                  bucket.core.step/*log-skips?* to turn it off everywhere)
 
    Schema:
    ```clojure
@@ -85,7 +85,7 @@
 (defn stir-in
   "Apply a plain function to the bucket's value (monadic fmap).
 
-   A failed bucket skips `f` (with a :warning log, see bucket.core/*log-skips?*).
+   A failed bucket skips `f` (with a :warning log, see bucket.core.step/*log-skips?*).
    If `f` throws, the exception is added to the bucket's :errors instead of
    escaping.
 
@@ -124,7 +124,7 @@
         (if (empty? revealed)
           (apply f args)
           (secret/with-revealed revealed
-            (core/try-catching core/failure (apply f plain))))))
+            (type/try-catching type/failure (apply f plain))))))
     {:name fname}))
 
 (defn bucketize
@@ -149,7 +149,7 @@
    - :unmark-args :auto (default) pass marked arguments unwrapped |
                   :never pass them marked
    - :fn-name     the name shown in skip warnings (default: from f, see
-                  bin.format/fn-name)
+                  util.format/fn-name)
 
    Schema:
    ```clojure
@@ -164,7 +164,9 @@
             (not= :never unmark-args) (revealing f fname)
             fn-name (with-meta (fn [& args] (apply f args)) {:name fname})
             :else f)]
-    (monad/lift g (merge {:grab-args :auto} (dissoc options :unmark-args :fn-name)))))
+    (->> (dissoc options :unmark-args :fn-name)
+         (merge {:grab-args :auto})
+         (monad/lift g))))
 
 (defn recover
   "Handle a failed bucket. If `bucket` has errors, (f errors) is called with
@@ -280,28 +282,28 @@
               (print/->stdout bucket)
               (apply print/->file bucket (apply concat file-opts))))))
 
-;;; tracing existing code (see bucket.trace)
+;;; tracing existing code (see bucket.wrap.trace)
 
 (defn instrument!
   "Instrument vars or whole namespaces so their calls are recorded inside
    `traced`, without changing what they take, return or throw. See
-   `bucket.trace/instrument!`."
+   `bucket.wrap.trace/instrument!`."
   [& targets]
   (apply trace/instrument! targets))
 
 (defn unstrument!
   "Undo `instrument!` for `targets`, or for everything when called without
-   arguments. See `bucket.trace/unstrument!`."
+   arguments. See `bucket.wrap.trace/unstrument!`."
   [& targets]
   (apply trace/unstrument! targets))
 
 (defmacro traced
   "Run `body` and return a Bucket with its value (or error) and a trace of
-   every instrumented call it made. See `bucket.trace/traced`."
+   every instrumented call it made. See `bucket.wrap.trace/traced`."
   [& body]
   `(trace/traced ~@body))
 
 (defmacro with-instrumented
-  "Instrument `targets` while `body` runs. See `bucket.trace/with-instrumented`."
+  "Instrument `targets` while `body` runs. See `bucket.wrap.trace/with-instrumented`."
   [targets & body]
   `(trace/with-instrumented ~targets ~@body))

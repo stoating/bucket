@@ -1,5 +1,5 @@
 (ns bucket.log.print
-  (:require [bin.format :as format]
+  (:require [util.format :as format]
             [bucket.log.protocol :as protocol]
             [clojure.string :as str]
             [clojure.java.io :as io]))

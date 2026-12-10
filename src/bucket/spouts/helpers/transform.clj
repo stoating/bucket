@@ -1,6 +1,6 @@
 (ns bucket.spouts.helpers.transform
   "Helpers for transforming buckets into serialized forms or summaries."
-  (:require [bin.format :as fmt]
+  (:require [util.format :as fmt]
             [bucket.error.entry :as error-entry]
             [bucket.log.secret :as secret]
             [clojure.java.io :as io]
@@ -19,11 +19,11 @@
   [bucket]
   ;; errors first: redact would hide the strings an entry needs to scrub its exception
   (-> bucket
-      (update :errors #(mapv error->json %))
+      (update :errors (fn [errors] (mapv error->json errors)))
       secret/redact
       (update :logs (fn [logs]
                       (mapv (fn [log]
-                              (update log :time #(if (instance? java.time.Instant %) (str %) %)))
+                              (update log :time (fn [t] (if (instance? java.time.Instant t) (str t) t))))
                             logs)))))
 
 (defn- error->edn [{:keys [exception] :as e}]
@@ -43,21 +43,21 @@
                        time
                        (inst-ms time)))]
     (-> bucket
-        (update :errors #(mapv error->edn %))
+        (update :errors (fn [errors] (mapv error->edn errors)))
         secret/redact
-        (update :logs (fn [logs] (mapv #(update % :time time->long) logs))))))
+        (update :logs (fn [logs] (mapv (fn [log] (update log :time time->long)) logs))))))
 
 (defn serialize-to-edn
   "Serialize bucket to EDN string."
   [bucket]
-  (pr-str (prepare-bucket-for-edn bucket)))
+  (-> bucket prepare-bucket-for-edn pr-str))
 
 (defn serialize-to-json
   "Serialize bucket to JSON string using jsonista."
   [bucket]
   (-> bucket
       prepare-bucket-for-json
-      (json/write-value-as-string)))
+      json/write-value-as-string))
 
 (defn write-serialized-to-file
   "Write serialized bucket to file."

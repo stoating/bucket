@@ -1,7 +1,7 @@
 (ns bucket.wrap.log-args-test
   (:require [bucket :as bucket]
             [bucket.log.secret :as secret]
-            [bucket.wraps.wrapper.log-args :as wrap]
+            [bucket.wrap.wrapper.log-args :as wrap]
             [clojure.test :refer [deftest is testing]]))
 
 (def demo-fn

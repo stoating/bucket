@@ -1,13 +1,14 @@
 (ns bucket.spouts
   "High-level spout helpers intended for end-user consumption."
-  (:require [bin.opts :as opts]
+  (:require [util.opts :as opts]
             [bucket :as bucket]
             [bucket.error :as error]
             [bucket.log :as log]
             [bucket.meta :as meta]
-            [bucket.core :as core]
-            [bucket.pour :as pour]
-            [bucket.strategy :as strategy]
+            [bucket.core.step :as step]
+            [bucket.core.type :as type]
+            [bucket.spouts.pour :as pour]
+            [bucket.core.strategy :as strategy]
             [bucket.spouts.helpers.extract :as extract]
             [clj-ulid :as ulid]))
 
@@ -55,9 +56,9 @@
    result continues to-bucket: it keeps its :id and :name.
 
    Options:
-   - :pour-type  how the values combine (see bucket.pour):
+   - :pour-type  how the values combine (see bucket.spouts.pour):
                    :auto (default) chosen by the values' types via the
-                     bucket.pour/Pour protocol: a function is applied to the
+                     bucket.spouts.pour/Pour protocol: a function is applied to the
                      to-value, maps merge, sequences concatenate, sets union,
                      nil gives the other value, anything else [from to]
                    :stir-in  (from-value to-value)
@@ -66,7 +67,7 @@
                    (fn [from-value to-value] ...)
    - :logs       :concat (default) from's logs then to's, history the two
                  share kept once | :chronological | :take-first | :take-last |
-                 :drop | [:keep-if pred] | fn (see bucket.strategy)
+                 :drop | [:keep-if pred] | fn (see bucket.core.strategy)
    - :errors     :collect (default) both buckets' errors | :take-first | fn
    - :meta-merge-type  :merge (default, to's meta wins) | :snapshot (to's meta,
                  with from's appended under :previous-buckets)
@@ -86,26 +87,28 @@
   (opts/check-choice! "pour-into" :meta-merge-type [:merge :snapshot] meta-merge-type)
   (strategy/check-logs! "pour-into" logs)
   (strategy/check-errors! "pour-into" errors)
-  (core/check-buckets! "pour-into" [to-bucket from-bucket])
+  (step/check-buckets! "pour-into" [to-bucket from-bucket])
   (let [;; only entries from a different bucket get an origin tag, so strategies
         ;; (e.g. [:keep-if pred]) see the entries as they end up in the result
         tagged (fn [k b] (if (= (:id b) (:id to-bucket))
                            (vec (get b k))
-                           (core/tag (get b k) (:id b))))
+                           (type/tag (get b k) (:id b))))
         name (or new-name (:name to-bucket))
         base (cond-> {:id (:id to-bucket)
                       :meta (if (= :snapshot meta-merge-type)
                               (pour/snapshot-meta from-bucket to-bucket)
                               (merge (:meta from-bucket) (:meta to-bucket)))
                       :value nil
-                      :logs (vec (strategy/combine-logs logs [(tagged :logs from-bucket) (tagged :logs to-bucket)]))
+                      :logs (->> [(tagged :logs from-bucket) (tagged :logs to-bucket)]
+                                 (strategy/combine-logs logs)
+                                 vec)
                       :errors (strategy/combine-errors errors [(tagged :errors from-bucket) (tagged :errors to-bucket)])}
                name (assoc :name name))
-        result (if (core/failed? base)
+        result (if (type/failed? base)
                  base
-                 (core/try-catching #(core/fail base %)
+                 (type/try-catching (fn [t] (type/fail base t))
                    (assoc base :value (pour/combine pour-type (:value from-bucket) (:value to-bucket)))))]
-    (core/untag-own result)))
+    (type/untag-own result)))
 
 (defn drain-logs
   "Extract just the logs vector from a bucket. Returns the :logs vector."

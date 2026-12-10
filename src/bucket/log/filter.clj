@@ -1,6 +1,6 @@
 (ns bucket.log.filter
   (:refer-clojure :exclude [time])
-  (:require [bin.time :as time])
+  (:require [util.time :as time])
   (:import [java.time Instant]))
 
 (def ^:private level-order

@@ -118,7 +118,7 @@
     (is (= "clojure.core/partial/fn" (traced-name (partial + 1) 1)))
     (is (= "bucket.wrap.wrap-test/make-anon/fn" (traced-name (make-anon) 1)))
     (is (= "bucket.wrap.wrap-test/price" (traced-name (make-local) 1)))
-    (is (= "bucket.wrap.wrap-test/fn" (traced-name #(inc %) 1))))
+    (is (= "bucket.wrap.wrap-test/fn" (traced-name (fn [x] (inc x)) 1))))
   (testing ":fn-name overrides it, in trace lines and skip warnings"
     (is (= "abs" (traced-name {:fn-name "abs"} Math/abs -1)))
     (let [failed (bucket/fail (bucket/grab 1) "boom")]
@@ -155,11 +155,11 @@
 (deftest wrap-dedupes-shared-log-prefix
   (testing "buckets derived from one another don't duplicate shared logs"
     (let [b1 (wrap/wrap add (bucket/grab 1) (bucket/grab 1))
-          b2 (bucket/pass b1 #(wrap/wrap add (bucket/grab %) (bucket/grab 10)))
+          b2 (bucket/pass b1 (fn [x] (wrap/wrap add (bucket/grab x) (bucket/grab 10))))
           resp (wrap/wrap add b1 b2)]
       (is (= 14 (:value resp)))
       (is (= ["args: [1 1]" "args: [2 10]" "args: [2 12]"]
-             (filter #(str/starts-with? % "args") (map :value (:logs resp)))))
+             (filter (fn [x] (str/starts-with? x "args")) (map :value (:logs resp)))))
       (is (every? #{4} (map :indent (:logs resp)))
           "sequential calls stay at the same level"))))
 
@@ -207,7 +207,7 @@
                           (bucket/grab 3))]
       (is (false? @called))
       (is (= [{:exception ex :message "earlier"} {:message "earlier"}]
-             (map #(dissoc % :bucket) (:errors resp))))
+             (map (fn [x] (dissoc x :bucket)) (:errors resp))))
       (is (nil? (:value resp)))
       (is (= [[:warning "skipped wrap bucket.wrap.wrap-test/fn: the bucket has 2 errors"]]
              (map (juxt :level :value) (:logs resp)))
@@ -335,7 +335,7 @@
 
 (deftest wrap-log-return
   (testing ":log-return? false turns it off"
-    (is (not-any? #(re-find #"^returning" (:value %))
+    (is (not-any? (fn [x] (re-find #"^returning" (:value x)))
                   (:logs (wrap/wrap {:log-return? false} + (bucket/grab 1) (bucket/grab 2))))))
   (testing "by default the value is logged between args and <--, at the args indent"
     (let [resp (wrap/wrap + (bucket/grab 1) (bucket/grab 2))
@@ -356,7 +356,7 @@
       (is (= "returning: <redacted>" (line {} (bucket.log.secret/mark "t0k"))))))
   (testing "nothing is logged when the call failed"
     (let [resp ((wrap/wrap {:log-return? true} (fn [] (throw (ex-info "boom" {})))))]
-      (is (not-any? #(re-find #"^returning" (:value %)) (:logs resp))))))
+      (is (not-any? (fn [x] (re-find #"^returning" (:value x))) (:logs resp))))))
 
 (deftest wrap-grab-args
   (testing ":auto (default) grabs plain values; buckets pass through"
@@ -365,7 +365,7 @@
       (is (= 5/2 (:value resp)))
       (is (= {:from :b4} (:meta resp)))
       (is (= ["four" "args: [10 4]" "returning: 5/2"]
-             (remove #(re-find #"^(-->|<--)" %) (map :value (:logs resp)))))))
+             (remove (fn [x] (re-find #"^(-->|<--)" x)) (map :value (:logs resp)))))))
   (testing "a reusable function that takes plain values"
     (let [safe-div (wrap/wrap /)]
       (is (= 5/2 (:value (safe-div 10 4))))

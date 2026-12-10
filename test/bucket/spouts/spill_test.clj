@@ -33,7 +33,7 @@
                     (let [value (spouts/spill bucket :log-out :file :bucket-out :none :meta-out :none :out-dir temp-dir)]
                       (is (= "file-value" value))))]
       (is (not (.contains out-str "Log to file")))
-      (let [log-files (filter #(.endsWith (.getName %) ".log")
+      (let [log-files (filter (fn [x] (.endsWith (.getName x) ".log"))
                               (.listFiles (io/file temp-dir)))]
         (is (= 1 (count log-files)))
         (let [file-contents (slurp (first log-files))]
@@ -54,7 +54,7 @@
                       (is (= "both-value" value))))]
       (is (.contains out-str "First log"))
       (is (.contains out-str "Second log"))
-      (let [log-files (filter #(.endsWith (.getName %) ".log")
+      (let [log-files (filter (fn [x] (.endsWith (.getName x) ".log"))
                               (.listFiles (io/file temp-dir)))]
         (is (= 1 (count log-files)))
         (let [file-contents (slurp (first log-files))]

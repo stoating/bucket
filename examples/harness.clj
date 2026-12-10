@@ -28,9 +28,9 @@
 (defn compact-throwables
   "Show exceptions as #<Class: message> instead of full stack traces."
   [x]
-  (walk/postwalk #(if (instance? Throwable %)
-                    (symbol (str "#<" (.getSimpleName (class %)) ": " (ex-message %) ">"))
-                    %)
+  (walk/postwalk (fn [form] (if (instance? Throwable form)
+                              (symbol (str "#<" (.getSimpleName (class form)) ": " (ex-message form) ">"))
+                              form))
                  x))
 
 (defn short-id

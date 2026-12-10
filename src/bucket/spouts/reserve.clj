@@ -74,13 +74,13 @@
   ([buckets logs-ref]
    (merge-into buckets logs-ref 0))
   ([buckets logs-ref base-indent]
-   (let [all-logs (mapcat :logs buckets)
-         adjusted (mapv (fn [{:keys [indent time level value]}]
-                          {:indent (+ indent base-indent)
-                           :time time
-                           :level level
-                           :value value})
-                        all-logs)
+   (let [adjusted (->> buckets
+                       (mapcat :logs)
+                       (mapv (fn [{:keys [indent time level value]}]
+                               {:indent (+ indent base-indent)
+                                :time time
+                                :level level
+                                :value value})))
          values (mapv :value buckets)]
      (swap! logs-ref into adjusted)
      values)))
