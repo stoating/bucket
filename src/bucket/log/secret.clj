@@ -61,7 +61,7 @@
 (defn reveal
   "The value inside a Secret; any other value is returned unchanged."
   [x]
-  (if (instance? Secret x) @x x))
+  (if (secret? x) @x x))
 
 (def min-scrub-length
   "Revealed strings shorter than this are only hidden where they appear as a
@@ -76,44 +76,60 @@
    that convey bindings, like future and pmap)."
   #{})
 
+(defn- lazy-seq-value?
+  "A sequence that may still be unrealized (entering it could run code)."
+  [x]
+  (and (instance? clojure.lang.IPending x) (seq? x)))
+
 (defn- realized-coll? [x]
-  (and (coll? x)
-       (not (and (instance? clojure.lang.IPending x) (seq? x)))))
+  (and (coll? x) (not (lazy-seq-value? x))))
 
 (defn- strings-in
   "Every string in `x`, at any depth of its realized collections."
   [x]
   (cond
     (string? x) [x]
-    (instance? Secret x) (strings-in @x)
+    (secret? x) (strings-in @x)
     (map? x) (->> (concat (keys x) (vals x)) (mapcat strings-in))
     (realized-coll? x) (mapcat strings-in x)
     :else nil))
 
+;;; revealing: replacing marked values with what they hold. Collections are
+;;; rebuilt only when something inside them changed, so data without secrets
+;;; comes back as the very same object.
+
+(defn- update-changed-entries
+  "Map or vector `coll` with `f` applied to each value. An entry is replaced
+   only when f returns a different object."
+  [coll f]
+  (reduce-kv (fn [acc k v]
+               (let [v' (f v)]
+                 (if (identical? v v') acc (assoc acc k v'))))
+             coll
+             coll))
+
+(defn- rebuild-if-changed
+  "Set or list `coll` rebuilt with `rebuild` from `items` (its elements after
+   a walk, in the same order), or `coll` itself when every item is the
+   original object. Metadata is kept."
+  [coll items rebuild]
+  (if (every? true? (map identical? coll items))
+    coll
+    (with-meta (rebuild items) (meta coll))))
+
 (defn- reveal-walk
   "`x` with every Secret replaced by its value, conjing each value into the
-   volatile `found`. Collections are rebuilt only when something changed;
-   lazy sequences are not entered (that would realize them)."
+   volatile `found`. Lazy sequences are not entered (that would realize them)."
   [x found]
-  (cond
-    (instance? Secret x) (let [v @x] (vswap! found conj v) v)
-    (map? x) (reduce-kv (fn [m k v]
-                          (let [v' (reveal-walk v found)]
-                            (if (identical? v v') m (assoc m k v'))))
-                        x x)
-    (vector? x) (reduce-kv (fn [acc i v]
-                             (let [v' (reveal-walk v found)]
-                               (if (identical? v v') acc (assoc acc i v'))))
-                           x x)
-    (set? x) (let [items (map (fn [item] (reveal-walk item found)) x)]
-               (if (every? true? (map identical? x items))
-                 x
-                 (-> (empty x) (into items) (with-meta (meta x)))))
-    (list? x) (let [items (mapv (fn [item] (reveal-walk item found)) x)]
-                (if (every? true? (map identical? x items))
-                  x
-                  (-> (apply list items) (with-meta (meta x)))))
-    :else x))
+  (let [walk (fn [child] (reveal-walk child found))]
+    (cond
+      (secret? x) (let [value @x]
+                    (vswap! found conj value)
+                    value)
+      (or (map? x) (vector? x)) (update-changed-entries x walk)
+      (set? x) (rebuild-if-changed x (map walk x) (fn [items] (into (empty x) items)))
+      (list? x) (rebuild-if-changed x (mapv walk x) (fn [items] (apply list items)))
+      :else x)))
 
 (defn reveal-all
   "Unwrap every marked value in `x` (at any depth of its maps, vectors, sets
@@ -207,7 +223,7 @@
    is returned unchanged."
   [revealed form]
   (cond
-    (instance? Secret form) redacted
+    (secret? form) redacted
     (and (string? form) (seq revealed)) (scrub-value revealed form)
     :else form))
 

@@ -3,7 +3,8 @@
    redacted (see bucket.log.secret/redact) and lazy values are not realized
    (see bucket.log.limit/printable) before printing."
   (:refer-clojure :exclude [print])
-  (:require [bucket.meta.print :as print]))
+  (:require [bucket.meta.print :as print]
+            [util.output :as output]))
 
 (defn print
   "Print bucket metadata according to output mode.
@@ -26,16 +27,7 @@
    - If only timestamp?: <timestamp>.edn
    - If only name: <n>.edn
    - If neither: meta.edn"
-  [bucket & {:keys [out dir name timestamp?]
-           :or {out :both}}]
-  (let [file-opts (cond-> {}
-                    dir (assoc :dir dir)
-                    name (assoc :name name)
-                    (some? timestamp?) (assoc :timestamp? timestamp?))]
-    (case out
-      :none nil
-      :stdout (print/->stdout bucket)
-      :file (apply print/->file bucket (apply concat file-opts))
-      :both (do
-              (print/->stdout bucket)
-              (apply print/->file bucket (apply concat file-opts))))))
+  [bucket & {:keys [out] :or {out :both} :as options}]
+  (output/emit! out
+                (fn [] (print/->stdout bucket))
+                (fn [] (apply print/->file bucket (output/file-args options)))))

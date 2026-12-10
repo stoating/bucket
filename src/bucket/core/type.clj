@@ -120,6 +120,16 @@
      (catch Throwable t#
        (handle-throwable t# ~handler))))
 
+(defmacro attempt
+  "Evaluate `body` under the same failure rule as `try-catching` and return
+   [value nil], or [nil throwable] when it threw:
+
+   (let [[text failure] (attempt (render x))]
+     (if failure ... ...))"
+  [& body]
+  `(try-catching (fn [t#] [nil t#])
+     [(do ~@body) nil]))
+
 ;;; origin tagging
 
 (defn tag

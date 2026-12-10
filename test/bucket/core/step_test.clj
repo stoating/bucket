@@ -1,6 +1,7 @@
 (ns bucket.core.step-test
   "Helpers in bucket.core.step."
-  (:require [bucket.core.step :as step]
+  (:require [bucket :as bucket]
+            [bucket.core.step :as step]
             [bucket.core.type :as type]
             [clojure.test :refer [deftest is testing]]))
 
@@ -25,3 +26,15 @@
                (map (juxt :level :value) (:logs logged))))
         (is (= one (step/skip one "pass" double-it false))
             "nothing is logged when log-skip? is false")))))
+
+(deftest apply-to-values
+  (let [apply-to-values @#'step/apply-to-values
+        call (type/make "t" {:value [1 2] :logs [] :errors [] :meta {}})]
+    (is (= 3 (:value (apply-to-values + call :merge))) "a plain value becomes :value")
+    (is (= :x (:value (apply-to-values (fn [_ _] (bucket/grab :x)) call :merge)))
+        "a returned bucket is absorbed")))
+
+(deftest tagged-entries
+  (let [tagged-entries @#'step/tagged-entries]
+    (is (= [{:message "m" :bucket "id1"}]
+           (tagged-entries :errors {:id "id1" :errors [{:message "m"}]})))))

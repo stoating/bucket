@@ -138,6 +138,11 @@
   (when (contains? options :errors) (strategy/check-errors! op errors))
   options)
 
+(defn- tagged-entries
+  "The `k` entries (:logs or :errors) of `bucket`, each tagged with its id."
+  [k bucket]
+  (type/tag (get bucket k) (:id bucket)))
+
 (defn collect
   "Combine buckets into one new Bucket whose :value is the vector of their
    values. Every input is looked at; log and error entries are tagged with the
@@ -152,12 +157,8 @@
     {:id (ulid/ulid)
      :meta (strategy/combine-meta meta (map :meta bs))
      :value (mapv :value bs)
-     :logs (->> bs
-                (map (fn [bucket] (type/tag (:logs bucket) (:id bucket))))
-                (strategy/combine-logs logs))
-     :errors (->> bs
-                  (map (fn [bucket] (type/tag (:errors bucket) (:id bucket))))
-                  (strategy/combine-errors errors))}))
+     :logs (->> bs (map (partial tagged-entries :logs)) (strategy/combine-logs logs))
+     :errors (->> bs (map (partial tagged-entries :errors)) (strategy/combine-errors errors))}))
 
 ;;; calling plain functions on buckets (lift, wrap)
 
@@ -192,6 +193,15 @@
             (type/failed? g) (assoc :value nil))
           type/untag-own))))
 
+(defn- apply-to-values
+  "Call plain `f` on the values of `call`. A Bucket it returns is absorbed
+   (meta per `meta-strategy`); any other value becomes :value."
+  [f call meta-strategy]
+  (let [ret (apply f (:value call))]
+    (if (type/bucket? ret)
+      (absorb call ret meta-strategy)
+      (assoc call :value ret))))
+
 (defn invoke
   "Apply plain `f` to the values of call bucket `call` (from `combine-args`).
 
@@ -199,13 +209,7 @@
    step: its value, errors and logs are taken, meta combined). When :catch? is
    true (default), exceptions become :errors."
   [f call {:keys [meta catch? op log-skip?] :or {meta :merge catch? true op "bucketize"}}]
-  (if (type/failed? call)
-    (skip call op f (if (some? log-skip?) log-skip? *log-skips?*))
-    (let [run (fn []
-                (let [ret (apply f (:value call))]
-                  (if (type/bucket? ret)
-                    (absorb call ret meta)
-                    (assoc call :value ret))))]
-      (if catch?
-        (type/try-catching (fn [t] (type/fail call t)) (run))
-        (run)))))
+  (cond
+    (type/failed? call) (skip call op f (if (some? log-skip?) log-skip? *log-skips?*))
+    catch? (type/try-catching (fn [t] (type/fail call t)) (apply-to-values f call meta))
+    :else (apply-to-values f call meta)))

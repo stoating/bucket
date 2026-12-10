@@ -22,6 +22,14 @@
          str/split-lines
          (str/join (str "\n" pad)))))
 
+(defn- append-return-line
+  "`logs` with the returning: line appended at `indent`."
+  [logs indent text check-secrets]
+  (log/log (vec logs) (str label text)
+           :indent indent
+           :check-secrets check-secrets
+           :indent-next indent))
+
 (defn log-return
   "Wrap a function to log its return value after execution, e.g.
    \"returning: {:total 3}\". Larger values are pretty-printed over several lines.
@@ -52,17 +60,11 @@
                         response (f bucket)]
                     (if (type/failed? response)
                       response
-                      (let [text (type/try-catching (fn [t] {::failed t})
-                                   (pretty (:value response)
-                                           (apply limit/resolve-limits limits)
-                                           secret-keys))]
-                        (if (map? text)
-                          (type/fail response (::failed text))
-                          (update response :logs
-                                  (fn [logs]
-                                    (log/log (vec logs)
-                                             (str label text)
-                                             :indent indent
-                                             :check-secrets check-secrets
-                                             :indent-next indent))))))))]
+                      (let [[text failure] (type/attempt
+                                            (pretty (:value response)
+                                                    (apply limit/resolve-limits limits)
+                                                    secret-keys))]
+                        (if failure
+                          (type/fail response failure)
+                          (update response :logs append-return-line indent text check-secrets))))))]
     (with-meta wrapped (meta f))))

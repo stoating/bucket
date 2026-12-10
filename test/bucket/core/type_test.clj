@@ -90,3 +90,14 @@
       (.interrupt worker)
       (is (= {:value nil :error InterruptedException :interrupted? true}
              (deref result 5000 :timed-out))))))
+
+(deftest attempt
+  (testing "[value nil] when the body returns"
+    (is (= [3 nil] (type/attempt (+ 1 2))))
+    (is (= [nil nil] (type/attempt nil)) "a nil value is not a failure"))
+  (testing "[nil throwable] when it throws"
+    (let [[v t] (type/attempt (/ 1 0))]
+      (is (nil? v))
+      (is (instance? ArithmeticException t))))
+  (testing "what try-catching rethrows is rethrown"
+    (is (thrown? OutOfMemoryError (type/attempt (throw (OutOfMemoryError. "x")))))))

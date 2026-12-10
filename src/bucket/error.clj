@@ -5,7 +5,19 @@
    bucket has failed when it is non-empty."
   (:require [util.opts :as opts]
             [bucket.error.print :as print]
-            [bucket.error.protocol :as protocol]))
+            [bucket.error.protocol :as protocol]
+            [util.output :as output]))
+
+(defn- exit-per!
+  "End the process for `exit` :success (status 0) or :fail (status 1);
+   :continue does nothing."
+  [exit]
+  (case exit
+    :success (do (println "exit with status success")
+                 (System/exit 0))
+    :fail (do (println "exit with status fail")
+              (System/exit 1))
+    nil))
 
 (defn handle
   "Report the errors of a sink (error vector or bucket) and optionally exit.
@@ -17,33 +29,18 @@
    - exit: :continue (default), :success or :fail - what to do when there
      are errors. :success and :fail end the process with System/exit (status
      0 or 1); only use them in scripts, never in a REPL"
-  [sink & {:keys [out dir name timestamp? exit]
+  [sink & {:keys [out exit]
            :or {out :both exit :continue}
            :as options}]
   (opts/check! "error/handle" #{:out :dir :name :timestamp? :exit} (or options {}))
   (opts/check-choice! "error/handle" :exit [:continue :success :fail] exit)
-  (opts/check-choice! "error/handle" :out [:none :stdout :file :both] out)
-  (let [errors (protocol/-current-errors sink)
-        file-opts (cond-> {}
-                    dir (assoc :dir dir)
-                    name (assoc :name name)
-                    (some? timestamp?) (assoc :timestamp? timestamp?))]
+  (opts/check-choice! "error/handle" :out output/modes out)
+  (let [errors (protocol/-current-errors sink)]
     (when (seq errors)
-      (case out
-        :none nil
-        :stdout (print/->stdout errors)
-        :file (apply print/->file sink (apply concat file-opts))
-        :both (do
-                (print/->stdout errors)
-                (apply print/->file sink (apply concat file-opts))))
-      (case exit
-        :success (do
-                   (println "exit with status success")
-                   (System/exit 0))
-        :fail (do
-                (println "exit with status fail")
-                (System/exit 1))
-        nil))))
+      (output/emit! out
+                    (fn [] (print/->stdout errors))
+                    (fn [] (apply print/->file sink (output/file-args options))))
+      (exit-per! exit))))
 
 (defn ?
   "True when the sink (error vector or bucket) has any errors."

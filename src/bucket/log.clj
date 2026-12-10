@@ -14,7 +14,8 @@
   (:require [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.print :as print]
-            [bucket.log.protocol :as protocol])
+            [bucket.log.protocol :as protocol]
+            [util.output :as output])
   (:import [java.time Instant]))
 
 (defn print
@@ -40,19 +41,10 @@
    - If neither: logs.log
 
    Each log entry is printed with appropriate formatting."
-  [sink & {:keys [out dir name timestamp?]
-           :or {out :both}}]
-  (let [file-opts (cond-> {}
-                    dir (assoc :dir dir)
-                    name (assoc :name name)
-                    (some? timestamp?) (assoc :timestamp? timestamp?))]
-    (case out
-      :none nil
-      :stdout (print/->stdout sink)
-      :file (apply print/->file sink (apply concat file-opts))
-      :both (do
-              (print/->stdout sink)
-              (apply print/->file sink (apply concat file-opts))))))
+  [sink & {:keys [out] :or {out :both} :as options}]
+  (output/emit! out
+                (fn [] (print/->stdout sink))
+                (fn [] (apply print/->file sink (output/file-args options)))))
 
 (defn filter
   "Filter log entries according to the requested mode.

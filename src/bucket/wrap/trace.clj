@@ -84,36 +84,57 @@
          (str/join (str "\n" pad))
          (str return-label))))
 
+(defn- unloggable
+  "Log text for a value whose rendering threw `t`."
+  [label t]
+  (str label "<could not be logged: " (-> t class .getSimpleName) ">"))
+
+(defn- record-args!
+  "Record the args: line from `rendered`, an `attempt` result."
+  [trace indent [text failure]]
+  (if failure
+    (record! trace indent :warning (unloggable "args: " failure))
+    (record! trace indent :info (str "args: " text) true)))
+
+(defn- record-return! [trace indent ret]
+  (when (:log-return? (:opts trace) true)
+    (let [[text failure] (type/attempt (render-return ret (:opts trace)))]
+      (record! trace indent :info
+               (if failure (unloggable return-label failure) text)
+               true))))
+
+(defn- first-sighting!
+  "True the first time this trace sees `t`. An exception passing up through
+   several traced calls is reported once, where it was thrown."
+  [trace t]
+  (let [[seen-before _] (swap-vals! (:seen trace) conj t)]
+    (not (contains? seen-before t))))
+
+(defn- describe-throw [t]
+  (str "threw " (-> t class .getSimpleName)
+       (when-let [message (ex-message t)] (str ": " message))))
+
+(defn- record-throw! [trace indent fname t]
+  (when (first-sighting! trace t)
+    (record! trace indent :error (describe-throw t)))
+  (record! trace indent :info (str "<-- " fname " (threw)")))
+
 (defn- traced-call
-  "Run (apply f args) recording the call in `trace`."
+  "Run (apply f args) recording the call in `trace`: the --> line, the args,
+   then the return value or what was thrown, then the <-- line. Exceptions
+   are rethrown unchanged."
   [trace fname f args]
-  (let [opts (:opts trace)
-        indent (+ entry/*indent* (:spacing opts default/spacing))
-        args-text (type/try-catching (fn [t] {::failed t}) (render-args args opts))]
+  (let [indent (+ entry/*indent* (:spacing (:opts trace) default/spacing))
+        rendered-args (type/attempt (render-args args (:opts trace)))]
     (record! trace indent :info (str "--> " fname))
-    (if (map? args-text)
-      (record! trace indent :warning (str "args: <could not be logged: "
-                                          (.getSimpleName (class (::failed args-text))) ">"))
-      (record! trace indent :info (str "args: " args-text) true))
+    (record-args! trace indent rendered-args)
     (let [ret (try
                 (binding [entry/*indent* indent]
                   (apply f args))
                 (catch Throwable t
-                  (when-not (contains? @(:seen trace) t)
-                    (swap! (:seen trace) conj t)
-                    (record! trace indent :error
-                             (str "threw " (.getSimpleName (class t))
-                                  (when-let [m (ex-message t)] (str ": " m)))))
-                  (record! trace indent :info (str "<-- " fname " (threw)"))
+                  (record-throw! trace indent fname t)
                   (throw t)))]
-      (when (:log-return? opts true)
-        (let [text (type/try-catching (fn [t] {::failed t}) (render-return ret opts))]
-          (record! trace indent :info
-                   (if (map? text)
-                     (str "returning: <could not be logged: "
-                          (.getSimpleName (class (::failed text))) ">")
-                     text)
-                   true)))
+      (record-return! trace indent ret)
       (record! trace indent :info (str "<-- " fname))
       ret)))
 
@@ -156,23 +177,51 @@
         (traced-call trace fname f args)
         (apply f args)))))
 
-(defn- targets->vars
-  "Vars named by `targets`: vars, or namespace symbols/objects meaning all
-   their instrumentable interned vars."
-  [targets]
-  (mapcat (fn [t]
-            (cond
-              (var? t) [t]
-              (or (symbol? t) (instance? clojure.lang.Namespace t))
-              (let [ns (the-ns t)]
-                (when (own-namespace? (ns-name ns))
-                  (throw (ex-info (str "instrument!: can't instrument " (ns-name ns)
-                                       " (bucket's own namespaces and clojure.* are excluded)")
-                                  {:ns (ns-name ns)})))
-                (->> ns ns-interns vals (filter instrumentable?)))
-              :else (throw (ex-info (str "instrument!: expected a var or a namespace, got " (pr-str t))
-                                    {:target t}))))
-          targets))
+(defn- namespace-target? [t]
+  (or (symbol? t) (instance? clojure.lang.Namespace t)))
+
+(defn- instrumentable-vars-of
+  "The instrumentable vars of namespace `t`. Throws for bucket's own
+   namespaces and clojure.*."
+  [t]
+  (let [ns-sym (ns-name (the-ns t))]
+    (when (own-namespace? ns-sym)
+      (throw (ex-info (str "instrument!: can't instrument " ns-sym
+                           " (bucket's own namespaces and clojure.* are excluded)")
+                      {:ns ns-sym})))
+    (->> ns-sym the-ns ns-interns vals (filter instrumentable?))))
+
+(defn- target->vars
+  "The vars a target of `instrument!` names: a var, or the instrumentable
+   vars of a namespace (symbol or object)."
+  [t]
+  (cond
+    (var? t) [t]
+    (namespace-target? t) (instrumentable-vars-of t)
+    :else (throw (ex-info (str "instrument!: expected a var or a namespace, got " (pr-str t))
+                          {:target t}))))
+
+(defn- instrumented? [v]
+  (contains? @instrumented v))
+
+(defn- instrument-var!
+  "Replace `v`'s function with a traced one, remembering the original."
+  [v]
+  (when-not (instrumentable? v)
+    (throw (ex-info (str "instrument!: " v " can't be instrumented"
+                         " (only plain functions outside bucket's own namespaces and clojure.*)")
+                    {:var v})))
+  (let [original @v]
+    (alter-var-root v (fn [f] (traced-fn v f)))
+    (swap! instrumented assoc v original)
+    v))
+
+(defn- unstrument-var!
+  "Put back `v`'s original function."
+  [v]
+  (alter-var-root v (constantly (get @instrumented v)))
+  (swap! instrumented dissoc v)
+  v)
 
 (defn instrument!
   "Instrument vars so their calls are recorded inside `traced`. Each target is
@@ -185,36 +234,24 @@
    not a function, or in bucket's own namespaces or clojure.*) throws when
    named directly and is skipped when part of a namespace."
   [& targets]
-  (vec
-   (for [v (targets->vars targets)
-         :when (not (contains? @instrumented v))]
-     (do
-       (when-not (instrumentable? v)
-         (throw (ex-info (str "instrument!: " v " can't be instrumented"
-                              " (only plain functions outside bucket's own namespaces and clojure.*)")
-                         {:var v})))
-       (let [original @v]
-         (alter-var-root v (fn [f] (traced-fn v f)))
-         (swap! instrumented assoc v original)
-         v)))))
+  (->> targets
+       (mapcat target->vars)
+       distinct
+       (remove instrumented?)
+       (mapv instrument-var!)))
 
 (defn unstrument!
   "Restore the original functions of `targets` (vars or namespaces), or of
    every instrumented var when called without arguments. Returns the vars
    restored."
   [& targets]
-  (let [vs (if (seq targets)
-             (->> targets
-                  (mapcat (fn [t] (if (var? t) [t] (-> t the-ns ns-interns vals))))
-                  (filter (fn [v] (contains? @instrumented v))))
-             (keys @instrumented))]
-    (vec
-     (for [v vs
-           :let [original (get @instrumented v)]
-           :when original]
-       (do (alter-var-root v (constantly original))
-           (swap! instrumented dissoc v)
-           v)))))
+  (let [candidates (if (seq targets)
+                     (mapcat (fn [t] (if (var? t) [t] (-> t the-ns ns-interns vals))) targets)
+                     (keys @instrumented))]
+    (->> candidates
+         distinct
+         (filter instrumented?)
+         (mapv unstrument-var!))))
 
 (defn instrumented-vars
   "The vars currently instrumented."
@@ -227,6 +264,19 @@
   #{:log-limits :args-limits :return-limits :secret-keys :check-secrets
     :log-return? :spacing :capture-stdout? :name :meta})
 
+(defn- written-text
+  "The text of a Writer.write call: a char code, a string or a char array,
+   optionally a slice of it."
+  ([x]
+   (cond
+     (integer? x) (str (char x))
+     (string? x) x
+     :else (String. ^chars x)))
+  ([x off len]
+   (if (string? x)
+     (subs x off (+ off len))
+     (String. ^chars x (int off) (int len)))))
+
 (defn- capture-writer
   "A Writer that records each printed line into `trace` at the current indent."
   [trace]
@@ -234,48 +284,52 @@
         flush-line! (fn []
                       (let [line (str buf)]
                         (.setLength buf 0)
-                        (record! trace entry/*indent* :info line)))]
+                        (record! trace entry/*indent* :info line)))
+        capture! (fn [text]
+                   (locking buf
+                     (doseq [c text]
+                       (if (= c \newline)
+                         (flush-line!)
+                         (.append buf c)))))]
     (proxy [java.io.Writer] []
       (write
-        ([x]
-         (locking buf
-           (if (integer? x)
-             (if (= (int x) (int \newline)) (flush-line!) (.append buf (char x)))
-             (doseq [c (str x)]
-               (if (= c \newline) (flush-line!) (.append buf c))))))
-        ([x off len]
-         (.write ^java.io.Writer this (if (string? x)
-                                        (subs x off (+ off len))
-                                        (String. ^chars x (int off) (int len))))))
+        ([x] (capture! (written-text x)))
+        ([x off len] (capture! (written-text x off len))))
       (flush [] nil)
       (close []
         (locking buf
           (when (pos? (.length buf)) (flush-line!)))))))
 
+(defn- check-traced-opts! [opts]
+  (step/check-step-opts! "traced" traced-keys opts)
+  (doseq [k [:log-limits :args-limits :return-limits]
+          :when (contains? opts k)]
+    (limit/check! "traced" k (get opts k))))
+
+(defn- call-capturing
+  "Call `thunk` with *out* bound to writer `out`, when there is one."
+  [thunk out]
+  (if out
+    (binding [*out* out] (thunk))
+    (thunk)))
+
 (defn traced*
   "Function behind `traced`: call `thunk` while recording instrumented calls,
    and return a Bucket with its value (or its error) and the trace."
   [opts thunk]
-  (step/check-step-opts! "traced" traced-keys (or opts {}))
-  (doseq [k [:log-limits :args-limits :return-limits]
-          :when (contains? opts k)]
-    (limit/check! "traced" k (get opts k)))
-  (let [trace {:logs (atom []) :opts (or opts {}) :seen (atom #{})}
-        capture? (:capture-stdout? opts true)
-        out (when capture? (capture-writer trace))
-        result (binding [*trace* trace
-                         entry/*indent* 0]
-                 (type/try-catching (fn [t] {::failed t})
-                   (let [v (if capture?
-                             (binding [*out* out] (thunk))
-                             (thunk))]
-                     {::value v})))]
+  (let [opts (or opts {})
+        _ (check-traced-opts! opts)
+        trace {:logs (atom []) :opts opts :seen (atom #{})}
+        out (when (:capture-stdout? opts true) (capture-writer trace))
+        [value failure] (binding [*trace* trace
+                                  entry/*indent* 0]
+                          (type/attempt (call-capturing thunk out)))]
     (when out (.close ^java.io.Writer out))
     (type/make "traced"
-               (cond-> {:value (::value result)
+               (cond-> {:value value
                         :logs @(:logs trace)
                         :meta (:meta opts {})
-                        :errors (if (contains? result ::failed) [(::failed result)] [])}
+                        :errors (if failure [failure] [])}
                  (:name opts) (assoc :name (:name opts))))))
 
 (defmacro traced

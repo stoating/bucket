@@ -8,36 +8,41 @@
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
+(defn- detail-lines
+  "The indented lines under an error's heading: where it came from, its
+   cause, its data and ex-data (redacted), and its stack trace."
+  [{:keys [exception message data bucket] :as e}]
+  (let [cause (some-> exception ex-cause)]
+    (cond-> []
+      bucket
+      (conj (str "  from bucket: " bucket))
+
+      cause
+      (conj (str "  cause: " (entry/exception-message e cause)))
+
+      (and (some? data) message)
+      (conj (str "  data: " (-> data secret/redact pr-str)))
+
+      (and exception (seq (ex-data exception)))
+      (conj (str "  ex-data: " (-> (entry/exception-data e exception) secret/redact pr-str)))
+
+      exception
+      (conj (str "  stacktrace:\n" (str/trimr (entry/stacktrace e)))))))
+
+(defn- error-text
+  "One error as text: \"error i/n: <description>\" and its detail lines."
+  [n i e]
+  (->> (detail-lines e)
+       (cons (str "error " (inc i) "/" n ": " (entry/describe e)))
+       (str/join "\n")))
+
 (defn errors-text
   "Human-readable text for a vector of error entries, or nil when empty."
   [errors]
   (when (seq errors)
-    (let [n (count errors)]
-      (->> errors
-           (map-indexed
-            (fn [i {:keys [exception message data bucket] :as e}]
-              (->> (cond-> [(str "error " (inc i) "/" n ": " (entry/describe e))]
-                     bucket
-                     (conj (str "  from bucket: " bucket))
-
-                     (and exception (ex-cause exception))
-                     (conj (->> (ex-cause exception)
-                                (entry/exception-message e)
-                                (str "  cause: ")))
-
-                     (and (some? data) message)
-                     (conj (->> data secret/redact pr-str (str "  data: ")))
-
-                     (and exception (seq (ex-data exception)))
-                     (conj (->> (entry/exception-data e exception)
-                                secret/redact
-                                pr-str
-                                (str "  ex-data: ")))
-
-                     exception
-                     (conj (->> (entry/stacktrace e) str/trimr (str "  stacktrace:\n"))))
-                   (str/join "\n"))))
-           (str/join "\n")))))
+    (->> errors
+         (map-indexed (partial error-text (count errors)))
+         (str/join "\n"))))
 
 (defn ->stdout
   "Print the errors of a sink (error vector or bucket) to stdout."

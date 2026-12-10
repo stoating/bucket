@@ -6,6 +6,30 @@
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]))
 
+(defn- render-args
+  "The argument vector `args` as text, within `limits` and with secrets redacted."
+  [args limits secret-keys]
+  (limit/render args
+                (apply limit/resolve-limits limits)
+                (fn [value] (secret/redact value secret-keys))
+                pr-str))
+
+(defn- append-args-line
+  "`logs` with the args: line appended; the entries after it keep its indent."
+  [logs text check-secrets]
+  (let [indent (entry/next-indent logs)]
+    (log/log logs (str "args: " text)
+             :indent indent
+             :check-secrets check-secrets
+             :indent-next indent)))
+
+(defn- keep-logs
+  "`response` with `logs` when it came back without any."
+  [response logs]
+  (if (and (map? response) (nil? (:logs response)))
+    (assoc response :logs logs)
+    response))
+
 (defn log-args
   "Wrap a function to log its arguments before execution.
 
@@ -33,22 +57,11 @@
              limits []}}]
   (let [wrapped (fn [bucket]
                   (let [logs (:logs bucket [])
-                        base-indent (entry/next-indent logs)
-                        args (type/try-catching (fn [t] {::failed t})
-                               (limit/render (:value bucket)
-                                             (apply limit/resolve-limits limits)
-                                             (fn [value] (secret/redact value secret-keys))
-                                             pr-str))]
-                    (if (map? args)
-                      (type/fail bucket (::failed args))
-                      (let [args-logs (log/log logs
-                                               (str "args: " args)
-                                               :indent base-indent
-                                               :check-secrets check-secrets
-                                               :indent-next base-indent)
-                            response (f (assoc bucket :logs args-logs))]
-                        (if (and (map? response)
-                                 (nil? (:logs response)))
-                          (assoc response :logs args-logs)
-                          response)))))]
+                        [text failure] (type/attempt
+                                        (render-args (:value bucket) limits secret-keys))]
+                    (if failure
+                      (type/fail bucket failure)
+                      (let [args-logs (append-args-line logs text check-secrets)]
+                        (-> (f (assoc bucket :logs args-logs))
+                            (keep-logs args-logs))))))]
     (with-meta wrapped (meta f))))

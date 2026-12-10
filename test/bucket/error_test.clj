@@ -2,6 +2,7 @@
   (:require [bucket :as bucket]
             [bucket.error :as error]
             [bucket.error.entry :as error-entry]
+            [bucket.error.print :as error-print]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
@@ -117,3 +118,8 @@
     (let [test-dir (str th/test-temp-root "/errors-none")]
       (error/handle [(Exception. "None")] :out :none :dir test-dir :exit :continue)
       (is (not (.exists (io/file test-dir)))))))
+
+(deftest errors-text-layout
+  (testing "each error gets a numbered heading, then its indented details"
+    (let [text (error-print/errors-text [{:message "first" :bucket "b1"} {:message "second"}])]
+      (is (str/starts-with? text "error 1/2: first\n  from bucket: b1\nerror 2/2: second")))))

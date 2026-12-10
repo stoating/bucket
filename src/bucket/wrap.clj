@@ -38,14 +38,22 @@
     (fn [call] (step/invoke f call {:meta meta-strategy :catch? false}))
     {:name fname}))
 
-(defn- wrapped-fn
-  [f {:keys [meta log-skip? grab-args fn-name] :or {meta :merge grab-args :auto} :as options}]
+(defn- check-wrap-opts! [{:keys [meta fn-name] :or {meta :merge} :as options}]
   (step/check-step-opts! "wrap" wrap-keys options)
   (when (contains? options :fn-name) (check-fn-name! "wrap" fn-name))
   (doseq [k [:log-limits :args-limits :return-limits]
           :when (contains? options k)]
     (limit/check! "wrap" k (get options k)))
-  (strategy/check-meta! "wrap" meta)
+  (strategy/check-meta! "wrap" meta))
+
+(defn- skip-logged?
+  "The :log-skip? option when given, else `step/*log-skips?*`."
+  [log-skip?]
+  (if (some? log-skip?) log-skip? step/*log-skips?*))
+
+(defn- wrapped-fn
+  [f {:keys [meta log-skip? grab-args fn-name] :or {meta :merge grab-args :auto} :as options}]
+  (check-wrap-opts! options)
   (let [fname (or fn-name (log-function/fn-name f))
         pipeline (->> (dissoc options :meta :log-skip? :grab-args :fn-name)
                       (compose/wrappers (->action f fname meta)))]
@@ -54,9 +62,28 @@
         (let [buckets (step/grab-args "wrap" grab-args args)
               call (step/combine-args "wrap" buckets {:meta meta})]
           (if (type/failed? call)
-            (step/skip call "wrap" fname (if (some? log-skip?) log-skip? step/*log-skips?*))
+            (step/skip call "wrap" fname (skip-logged? log-skip?))
             (pipeline call))))
       {:name fname})))
+
+(defn- options-map?
+  "Is `x` wrap's leading options map (a map that isn't a bucket)?"
+  [x]
+  (and (map? x) (not (type/bucket? x))))
+
+(defn- split-options
+  "wrap's arguments as [options f & args], with {} when no options were given."
+  [args]
+  (if (options-map? (first args))
+    args
+    (cons {} args)))
+
+(defn- check-wrappable! [opts f]
+  (when-not (ifn? f)
+    (throw (ex-info (str "wrap: expected a function"
+                         (when (seq opts) " after the options map")
+                         ", got " (type/type-name f))
+                    {:f f}))))
 
 (defn wrap
   "Call a plain function on values or buckets, returning a Bucket.
@@ -145,15 +172,8 @@
    (bucket/pass (grab 5) (wrap inc))              ; a wrapped fn works as a step
    ```"
   [& args]
-  (let [[opts f & more] (if (and (map? (first args))
-                                 (not (type/bucket? (first args))))
-                          args
-                          (cons {} args))]
-    (when-not (ifn? f)
-      (throw (ex-info (str "wrap: expected a function"
-                           (when (seq opts) " after the options map")
-                           ", got " (type/type-name f))
-                      {:f f})))
+  (let [[opts f & more] (split-options args)]
+    (check-wrappable! opts f)
     (let [g (wrapped-fn f opts)]
       (if (empty? more)
         g

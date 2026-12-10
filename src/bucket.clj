@@ -33,6 +33,7 @@
   (:refer-clojure :exclude [print])
   (:require [util.format :as format]
             [util.opts :as opts]
+            [util.output :as output]
             [bucket.core.type :as type]
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
@@ -283,21 +284,11 @@
    - :timestamp? prefix the file name with a timestamp (default true)
 
    Unknown options throw."
-  [bucket & {:keys [out dir name timestamp?]
-             :or {out :both}
-             :as options}]
-  (let [file-opts (cond-> {}
-                    dir (assoc :dir dir)
-                    name (assoc :name name)
-                    (some? timestamp?) (assoc :timestamp? timestamp?))]
-    (opts/check! "bucket/print" #{:out :dir :name :timestamp?} (or options {}))
-    (case out
-      :none nil
-      :stdout (print/->stdout bucket)
-      :file (apply print/->file bucket (apply concat file-opts))
-      :both (do
-              (print/->stdout bucket)
-              (apply print/->file bucket (apply concat file-opts))))))
+  [bucket & {:keys [out] :or {out :both} :as options}]
+  (opts/check! "bucket/print" #{:out :dir :name :timestamp?} (or options {}))
+  (output/emit! out
+                (fn [] (print/->stdout bucket))
+                (fn [] (apply print/->file bucket (output/file-args options)))))
 
 ;;; tracing existing code (see bucket.wrap.trace)
 

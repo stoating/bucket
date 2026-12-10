@@ -190,6 +190,19 @@
            call (step/combine-args "bucketize" buckets {:meta meta})]
        (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))
 
+(defn- handler-not-a-bucket [ret]
+  {:message (str "recover: the handler must return a bucket (use grab), but it returned "
+                 (type/type-name ret))})
+
+(defn- replace-failure
+  "`bucket` continued with the recovery handler's bucket `ret` in place of its
+   `errors`. A successful `ret` gets an :info log naming what was recovered."
+  [bucket ret errors meta-strategy]
+  (-> bucket
+      (assoc :errors [])
+      (cond-> (not (type/failed? ret)) (step/log-recovered errors))
+      (step/absorb ret meta-strategy)))
+
 (defn recover
   "Handle a failed Bucket (MonadError's catchError).
 
@@ -218,20 +231,11 @@
    (if-not (type/failed? bucket)
      bucket
      (let [errors (:errors bucket)
-           ret (type/try-catching (fn [t] {::thrown t}) (f errors))]
+           [ret failure] (type/attempt (f errors))]
        (cond
-         (and (map? ret) (contains? ret ::thrown))
-         (type/fail bucket (::thrown ret))
-
-         (not (type/bucket? ret))
-         (type/fail bucket {:message (->> (type/type-name ret)
-                                          (str "recover: the handler must return a bucket (use grab), but it returned "))})
-
-         :else
-         (-> bucket
-             (assoc :errors [])
-             (cond-> (not (type/failed? ret)) (step/log-recovered errors))
-             (step/absorb ret meta)))))))
+         failure (type/fail bucket failure)
+         (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
+         :else (replace-failure bucket ret errors meta))))))
 
 (defn >>
   "Left-to-right Kleisli composition: ((>> f g) x) = (bind (f x) g).

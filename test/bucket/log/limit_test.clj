@@ -37,6 +37,31 @@
              (limit/limit [(limit/with-limits [(vec (range 10))] {:max-items 1 :max-depth nil})] lim)))
       (is (= [0 1 2 3 4 '...+5] (limit/limit (limit/with-limits (vec (range 10)) {:max-items 5}) lim))))))
 
+(deftest limit-each-kind-of-value
+  (let [lim {:max-items 3 :max-depth 2 :max-string 5}]
+    (testing "values that aren't strings or collections pass through"
+      (is (= 42 (limit/limit 42 lim)))
+      (is (= :k (limit/limit :k lim)))
+      (is (nil? (limit/limit nil lim))))
+    (testing "collections within the limit get no marker"
+      (is (= [1 2 3] (limit/limit [1 2 3] lim)))
+      (is (= #{1 2} (limit/limit #{1 2} lim)))
+      (is (= {:a 1} (limit/limit {:a 1} lim)))
+      (is (= '(1 2) (limit/limit '(1 2) lim))))
+    (testing "a cut set holds its kept items and the marker"
+      (let [s (limit/limit (set (range 10)) lim)]
+        (is (contains? s '...+7))
+        (is (= 3 (count (disj s '...+7))))))
+    (testing "children are limited one level deeper"
+      (is (= {:k [0 1 2 '...+7]} (limit/limit {:k (vec (range 10))} lim)))
+      (is (= #{"abcde...+3 chars"} (limit/limit #{"abcdefgh"} lim))))
+    (testing "revealed secrets are hidden before a string is cut"
+      (secret/with-revealed ["hunter2-long"]
+        (is (= "pw=<r...+8 chars" (limit/limit "pw=hunter2-long" lim))
+            "no prefix of the secret survives the cut")
+        (is (= secret/redacted (limit/limit "hunter2-long" lim))
+            "a string that is the secret becomes the placeholder, uncut")))))
+
 (deftest render-caps
   (testing "lines and characters"
     (is (= "a\nb\n...+2 lines" (limit/render "a\nb\nc\nd" {:max-lines 2} identity str)))

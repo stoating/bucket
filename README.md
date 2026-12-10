@@ -724,7 +724,7 @@ bucket/
 ├── src/
 │   ├── monad.clj                     # A plain monad: Monad protocol (pure, bind) + derived ops
 │   ├── bucket.clj                    # Main API - grab, pass, stir-in, gather, ...
-│   ├── util/                         # opts (option validation), format, time, defaults
+│   ├── util/                         # opts (option validation), format, output (:out modes), time, defaults
 │   ├── schemas/                      # Malli schemas
 │   └── bucket/                       # every top-level file is the front door to the same-named dir
 │       ├── core/

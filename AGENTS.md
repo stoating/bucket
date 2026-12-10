@@ -26,11 +26,11 @@ non-empty.
 src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, recover, print, tracing)
-  util/                 option validation (opts), formatting (format), time, defaults
+  util/                 option validation (opts), formatting (format), stdout/file output modes (output), time, defaults
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
-      type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, try-catching, tag
+      type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, try-catching, attempt, tag
       step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke, *log-skips?*
       monad.clj         Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls
       strategy.clj      :meta / :logs / :errors combining strategies
@@ -78,7 +78,9 @@ Rules for the layout:
   what `bucket.core.type/catchable?` rejects (VirtualMachineError except
   StackOverflowError, LinkageError) is rethrown; interrupts re-set the
   thread's interrupt flag. Use `type/try-catching`, never a bare
-  `(catch Throwable ...)`.
+  `(catch Throwable ...)`. To branch on whether something threw, use
+  `(let [[v failure] (type/attempt ...)] (if failure ...))` rather than a
+  sentinel map like `{::failed t}`.
 - Misuse detectable up front throws immediately: unknown options (via
   `util.opts/check!`, which suggests "did you mean ...?"), invalid
   strategies, non-bucket arguments. Validate options of every public function.
@@ -114,6 +116,13 @@ Rules for the layout:
   - order a helper's arguments so the captured value comes first; then call
     sites can use `(partial helper captured)` instead of a lambda, e.g.
     `(some (partial contains-word? lower-input) words)`.
+  - name conditions too: a `cond` whose tests are named predicates
+    (`too-deep?`, `keep-unrealized?`) and whose branches each call one
+    helper reads as a table of cases. See `bucket.log.limit/limit` and
+    `bucket.log.secret/reveal-walk`.
+  - when logic is copied across namespaces, move it to one place
+    (`util.output` for the :out modes, `compares?` in the log filters).
+  - private helpers are tested through their var: `(@#'ns/helper ...)`.
   - examples: `bucket.log.secret/hide-secret`, `contains-word?`,
     `matches-ignoring-case?`, `bucket.core.step/skip-message`. The `:check`
     fns in `examples/` stay inline: each is a short one-off tied to its case.

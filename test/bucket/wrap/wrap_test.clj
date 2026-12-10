@@ -392,3 +392,11 @@
                           (wrap/wrap {:grab-args :sometimes} inc 1)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: expected a function after the options map"
                           (wrap/wrap {:log-args? false} 1 2)))))
+
+(deftest split-options
+  (let [split-options @#'wrap/split-options]
+    (is (= [{:a 1} inc 2] (split-options [{:a 1} inc 2])))
+    (is (= [{} inc 2] (split-options [inc 2])) "no options map: {} is added")
+    (let [b (bucket/grab 1)]
+      (is (= [{} inc b] (split-options [inc b])))
+      (is (= {} (first (split-options [b]))) "a leading bucket is not an options map"))))

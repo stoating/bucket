@@ -163,6 +163,83 @@
     (or (coll? x) (seq? x)) (do (doseq [e x] (realize-all e)) x)
     :else x))
 
+(defn- collection?
+  "Seqs count as collections here: a lazy seq is cut down like a list."
+  [x]
+  (or (coll? x) (seq? x)))
+
+(defn- too-deep?
+  "Is a collection at `depth` past :max-depth?"
+  [depth {:keys [max-depth]}]
+  (and max-depth (>= depth max-depth)))
+
+(defn- keep-unrealized?
+  "Should seq `x` be shown only as far as it is already realized (:realize
+   :never, the default)?"
+  [x {:keys [realize]}]
+  (and (seq? x) (= :never (or realize :never))))
+
+(defn- with-marker
+  "`items` with the more-marker appended when there is one."
+  [items more]
+  (cond-> items more (conj more)))
+
+(defn- map-marker-entry
+  "The more-marker of a map as one last entry: ...+3 becomes '... +3."
+  [more]
+  ['... (-> more str (subs 3) symbol)])
+
+;; Each limit-* function cuts down one kind of value; `sub` limits a child
+;; (one level deeper) with the same limits.
+
+(defn- limit-string [s {:keys [max-string]}]
+  ;; hide revealed secrets before cutting, so no prefix of one survives
+  (let [scrubbed (secret/scrub-value s)]
+    (if (string? scrubbed)
+      (truncate-string scrubbed max-string)
+      scrubbed)))
+
+(defn- limit-record
+  "Records keep every field (their keys are fixed); only the values are cut."
+  [r sub]
+  (reduce-kv (fn [acc k v] (assoc acc k (sub v))) r r))
+
+(defn- limit-map
+  "Built in one step so the entries, and the marker, keep their order."
+  [m sub {:keys [max-items]}]
+  (let [[items more] (shown m max-items)
+        kvs (->> items
+                 (mapcat (fn [[k v]] [(sub k) (sub v)]))
+                 vec)]
+    (->> (cond-> kvs more (into (map-marker-entry more)))
+         (apply array-map))))
+
+(defn- limit-set [s sub {:keys [max-items]}]
+  (let [[items more] (shown s max-items)]
+    (-> (->> items (map sub) set)
+        (with-marker more))))
+
+(defn- limit-vector [v sub {:keys [max-items]}]
+  (let [[items more] (shown v max-items)]
+    (-> (mapv sub items)
+        (with-marker more))))
+
+(defn- limit-seq
+  "Any other seq, realized as far as :max-items needs."
+  [xs sub {:keys [max-items]}]
+  (let [[items more] (shown xs max-items)]
+    (->> (with-marker (mapv sub items) more)
+         (apply list))))
+
+(defn- limit-realized-part
+  "A lazy seq shown only as far as it is already realized; <lazy, unrealized>
+   when none of it is."
+  [xs sub {:keys [max-items]}]
+  (if-let [[items more] (shown-realized xs max-items)]
+    (->> (with-marker (mapv sub items) more)
+         (apply list))
+    unrealized-whole))
+
 (defn limit
   "Return a copy of `x` cut down to `limits` (see namespace doc), ready to be
    printed. Lazy sequences are realized only as :realize allows."
@@ -170,34 +247,18 @@
   ([x limits] (limit x limits 0))
   ([x limits depth]
    (let [limits (own-limits x limits)
-         {:keys [max-items max-depth max-string realize]} limits
          sub (fn [child] (limit child limits (inc depth)))]
      (cond
        (nil? limits) x
-       ;; hide revealed secrets before cutting, so no prefix of one survives
-       (string? x) (let [v (secret/scrub-value x)]
-                     (if (string? v) (truncate-string v max-string) v))
-       (not (or (coll? x) (seq? x))) x
-       (and max-depth (>= depth max-depth)) depth-marker
-       (record? x) (reduce-kv (fn [r k v] (assoc r k (sub v))) x x)
-       ;; built in one step so the entries (and the marker) keep their order
-       (map? x) (let [[items more] (shown x max-items)
-                      kvs (->> items
-                               (mapcat (fn [[k v]] [(sub k) (sub v)]))
-                               vec)]
-                  (apply array-map (cond-> kvs
-                                     more (conj '... (-> more str (subs 3) symbol)))))
-       (set? x) (let [[items more] (shown x max-items)]
-                  (cond-> (->> items (map sub) set)
-                    more (conj more)))
-       (vector? x) (let [[items more] (shown x max-items)]
-                     (cond-> (mapv sub items) more (conj more)))
-       (and (seq? x) (= :never (or realize :never)))
-       (if-let [[items more] (shown-realized x max-items)]
-         (apply list (cond-> (mapv sub items) more (conj more)))
-         unrealized-whole)
-       :else (let [[items more] (shown x max-items)]
-               (apply list (cond-> (mapv sub items) more (conj more))))))))
+       (string? x) (limit-string x limits)
+       (not (collection? x)) x
+       (too-deep? depth limits) depth-marker
+       (record? x) (limit-record x sub)   ; before map?: records are maps
+       (map? x) (limit-map x sub limits)
+       (set? x) (limit-set x sub limits)
+       (vector? x) (limit-vector x sub limits)
+       (keep-unrealized? x limits) (limit-realized-part x sub limits)
+       :else (limit-seq x sub limits)))))
 
 (defn cap-lines
   "Keep the first `max-lines` of `lines` (a vector of strings), replacing the

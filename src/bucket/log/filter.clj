@@ -9,19 +9,37 @@
 (def ^:private level-order
   {:debug 0 :info 1 :warning 2 :error 3 :critical 4})
 
+(defn- level-rank
+  "Position of `level` in :debug < :info < :warning < :error < :critical;
+   unknown levels rank as :debug."
+  [level]
+  (level-order level 0))
+
+(defn- compares?
+  "Does `x` compare to `target` per `type` (:lte, :gte or :eq)? Any other
+   type keeps nothing."
+  [type x target]
+  (case type
+    :lte (<= x target)
+    :gte (>= x target)
+    :eq (= x target)
+    false))
+
+(defn- ->pattern [value]
+  (if (instance? java.util.regex.Pattern value)
+    value
+    (re-pattern (str value))))
+
+(defn- matches? [pattern text]
+  (boolean (and text (re-find pattern text))))
+
 (defn level
   "Entries whose :level compares to level `value` per `type` (:lte, :gte, :eq),
    in the order :debug < :info < :warning < :error < :critical. Unknown levels
    count as :debug."
   [logs type value]
-  (let [target (level-order value 0)]
-    (filterv (fn [{:keys [level]}]
-               (let [lvl (level-order level 0)]
-                 (case type
-                   :lte (<= lvl target)
-                   :gte (>= lvl target)
-                   :eq (= lvl target)
-                   false)))
+  (let [target (level-rank value)]
+    (filterv (fn [entry] (compares? type (level-rank (:level entry)) target))
              logs)))
 
 (defn indent
@@ -29,42 +47,28 @@
    (:lte, :gte, :eq). A non-numeric `value` counts as 0."
   [logs type value]
   (let [target (if (number? value) value 0)]
-    (filterv (fn [{:keys [indent]}]
-               (let [indent (or indent 0)]
-                 (case type
-                   :lte (<= indent target)
-                   :gte (>= indent target)
-                   :eq (= indent target)
-                   false)))
+    (filterv (fn [entry] (compares? type (or (:indent entry) 0) target))
              logs)))
 
 (defn time
   "Entries whose :time compares to `value` (an Instant or epoch millis; nil
    means now) per `type` (:lte, :gte, :eq). Entries without a time are dropped."
   [logs type value]
-  (let [comparison-ms (or (time/->millis value)
-                          (inst-ms (Instant/now)))]
-    (filterv (fn [{:keys [time]}]
-               (let [entry-ms (time/->millis time)]
-                 (when entry-ms
-                   (case type
-                     :lte (<= entry-ms comparison-ms)
-                     :gte (>= entry-ms comparison-ms)
-                     :eq (= entry-ms comparison-ms)
-                     false))))
+  (let [target (or (time/->millis value) (inst-ms (Instant/now)))]
+    (filterv (fn [entry]
+               (when-let [entry-ms (time/->millis (:time entry))]
+                 (compares? type entry-ms target)))
              logs)))
 
 (defn value
   "Entries whose :value matches regex `value` (a Pattern, or a string turned
    into one) when `type` is :eq, or doesn't match when it is :neq."
   [logs type value]
-  (let [pattern (if (instance? java.util.regex.Pattern value)
-                  value
-                  (re-pattern (str value)))]
-    (filterv (fn [{:keys [value]}]
-               (let [matches? (some? (and value (re-find pattern value)))]
+  (let [pattern (->pattern value)]
+    (filterv (fn [entry]
+               (let [match? (matches? pattern (:value entry))]
                  (case type
-                   :eq matches?
-                   :neq (not matches?)
+                   :eq match?
+                   :neq (not match?)
                    false)))
              logs)))
