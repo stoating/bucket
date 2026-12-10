@@ -169,10 +169,10 @@
     :code (b/pass (b/grab nil :errors [(ex-info "nope" {})] :logs (log/log [] "before failure"))
                   (fn [_] (b/grab :unreachable))))
 
-(uc "pass-> composes steps"
+(uc "brigade lines steps up into one step"
     :expect "the same result as two passes."
-    :code (let [step (b/pass-> (fn [id] (b/grab (fetch-user id)))
-                               (fn [u] (b/grab (price u 3))))]
+    :code (let [step (b/brigade (fn [id] (b/grab (fetch-user id)))
+                                (fn [u] (b/grab (price u 3))))]
             (step 4)))
 
 (uc "bucketize a unary function"

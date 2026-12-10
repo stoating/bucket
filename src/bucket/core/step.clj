@@ -134,6 +134,15 @@
                            "); wrap plain values with (bucket/grab x)")
                       {:index i :arg b})))))
 
+(defn check-steps!
+  "Throw unless every element of `steps` is a function."
+  [op steps]
+  (doseq [[i f] (map-indexed vector steps)]
+    (when-not (ifn? f)
+      (throw (ex-info (str op ": argument " i " is not a function (" (type/type-name f)
+                           "); a step takes a value and returns a bucket")
+                      {:index i :arg f})))))
+
 (defn check-collect-opts!
   "Validate the options of `collect` (:logs, :meta, :errors)."
   [op {:keys [logs meta errors] :as options}]

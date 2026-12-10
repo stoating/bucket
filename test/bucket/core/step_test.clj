@@ -38,3 +38,10 @@
   (let [tagged-entries @#'step/tagged-entries]
     (is (= [{:message "m" :bucket "id1"}]
            (tagged-entries :errors {:id "id1" :errors [{:message "m"}]})))))
+
+(deftest check-steps!
+  (testing "functions pass"
+    (is (nil? (step/check-steps! "brigade" [inc (fn [x] x) :k]))))
+  (testing "a non-function names its position and type"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: argument 1 is not a function \(java.lang.Long\)"
+                          (step/check-steps! "brigade" [inc 42])))))

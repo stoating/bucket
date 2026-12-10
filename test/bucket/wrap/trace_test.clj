@@ -15,17 +15,17 @@
 (defn login [cfg] (:user cfg))
 (defmacro a-macro [x] x)
 
-(use-fixtures :each (fn [t] (try (t) (finally (trace/unstrument!)))))
+(use-fixtures :each (fn [t] (try (t) (finally (trace/unfunnel!)))))
 
 (defn- lines [b] (mapv (juxt :indent :value) (:logs b)))
 
-(deftest instrumented-functions-keep-their-contract
-  (bucket/instrument! #'total #'report)
-  (testing "outside traced, nothing changes"
+(deftest funneled-functions-keep-their-contract
+  (bucket/funnel! #'total #'report)
+  (testing "outside fill, nothing changes"
     (is (= "total=6" (report [1 2 3])))
     (is (= 6 (total [1 2 3]))))
-  (testing "inside traced, the calls are recorded and the value is the body's"
-    (let [b (bucket/traced (fn [] (report [1 2 3])))]
+  (testing "inside fill, the calls are recorded and the value is the function's"
+    (let [b (bucket/fill (fn [] (report [1 2 3])))]
       (is (bucket/bucket? b))
       (is (= "total=6" (:value b)))
       (is (= [[0 "--> bucket.wrap.trace-test/report"]
@@ -39,15 +39,15 @@
              (lines b))))))
 
 (deftest recursion-through-the-var-is-traced
-  (bucket/instrument! #'fact)
-  (let [b (bucket/traced (fn [] (fact 3)))]
+  (bucket/funnel! #'fact)
+  (let [b (bucket/fill (fn [] (fact 3)))]
     (is (= 6 (:value b)))
     (is (= [0 4 8] (distinct (map first (filter (fn [x] (str/starts-with? (second x) "-->")) (lines b))))))))
 
 (deftest exceptions
-  (bucket/instrument! #'risky #'safe)
+  (bucket/funnel! #'risky #'safe)
   (testing "an exception caught by the code itself behaves as before, and the trace shows it"
-    (let [b (bucket/traced (fn [] (safe -1)))]
+    (let [b (bucket/fill (fn [] (safe -1)))]
       (is (= 0 (:value b)))
       (is (not (bucket/failed? b)))
       (is (some #{[8 "threw ExceptionInfo: negative"]} (lines b)))
@@ -55,70 +55,70 @@
           "the <-- line is at the call's indent; what was thrown is in its body")
       (is (some #{[4 "returning: 0"]} (lines b)))))
   (testing "an exception that escapes the body becomes the bucket's error, recorded once"
-    (let [b (bucket/traced (fn [] (risky -1)))]
+    (let [b (bucket/fill (fn [] (risky -1)))]
       (is (bucket/failed? b))
       (is (= "negative" (:message (first (:errors b)))))
       (is (= 1 (count (filter (fn [x] (str/starts-with? (second x) "threw")) (lines b)))))))
-  (testing "outside traced the exception is thrown as usual"
+  (testing "outside fill the exception is thrown as usual"
     (is (thrown? clojure.lang.ExceptionInfo (risky -1)))))
 
 (deftest output-and-threads
-  (bucket/instrument! #'chatty #'total #'parallel)
+  (bucket/funnel! #'chatty #'total #'parallel)
   (testing "printed output is captured at the caller's indent"
-    (let [b (bucket/traced (fn [] (chatty 1) (println "done")))]
+    (let [b (bucket/fill (fn [] (chatty 1) (println "done")))]
       (is (some #{[4 "working on 1"]} (lines b)))
       (is (some #{[0 "done"]} (lines b)))))
   (testing "calls made through pmap and future are recorded"
-    (let [b (bucket/traced (fn [] (parallel [[1 2] [3]]) @(future (total [4]))))]
+    (let [b (bucket/fill (fn [] (parallel [[1 2] [3]]) @(future (total [4]))))]
       (is (= 3 (count (filter #{"--> bucket.wrap.trace-test/total"} (map second (lines b))))))))
   (testing "a raw thread isn't traced, but still works"
     (let [p (promise)
-          b (bucket/traced (fn [] (doto (Thread. (fn [] (deliver p (total [5])))) .start .join) @p))]
+          b (bucket/fill (fn [] (doto (Thread. (fn [] (deliver p (total [5])))) .start .join) @p))]
       (is (= 5 (:value b)))
       (is (empty? (filter #{"--> bucket.wrap.trace-test/total"} (map second (lines b))))))))
 
 (deftest options
-  (bucket/instrument! #'total #'login)
+  (bucket/funnel! #'total #'login)
   (testing "limits, secrets and stdout capture can be configured"
-    (let [b (bucket/traced {:args-limits {:max-items 2} :log-return? false :name "job"}
+    (let [b (bucket/fill {:args-limits {:max-items 2} :log-return? false :name "job"}
                            (fn [] (total (vec (range 10)))))]
       (is (= "job" (:name b)))
       (is (some #{[4 "args: [[0 1 ...+8]]"]} (lines b)))
       (is (not-any? (fn [x] (str/starts-with? (second x) "returning")) (lines b))))
-    (let [b (bucket/traced {:secret-keys #{:pw} :check-secrets false} (fn [] (login {:user "ann" :pw "x"})))]
+    (let [b (bucket/fill {:secret-keys #{:pw} :check-secrets false} (fn [] (login {:user "ann" :pw "x"})))]
       (is (some #{[4 "args: [{:user \"ann\", :pw <redacted>}]"]} (lines b)))))
   (testing "unknown options throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :log-limits"
-                          (bucket/traced {:log-limit {}} (fn [] 1)))))
+                          (bucket/fill {:log-limit {}} (fn [] 1)))))
   (testing "passing code instead of a function throws"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"traced: expected a function of no arguments"
-                          (bucket/traced (+ 1 2))))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"with-instrumented: expected a function"
-                          (bucket/with-instrumented [#'total] (+ 1 2))))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: expected a function of no arguments"
+                          (bucket/fill (+ 1 2))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"with-funnels: expected a function"
+                          (bucket/with-funnels [#'total] (+ 1 2))))))
 
-(deftest instrumenting
+(deftest funneling
   (testing "namespaces, idempotence and undo"
-    (let [added (bucket/instrument! 'bucket.wrap.trace-test)]
+    (let [added (bucket/funnel! 'bucket.wrap.trace-test)]
       (is (some #{#'total} added))
       (is (not (some #{#'a-macro} added)) "macros are skipped")
-      (is (= [] (bucket/instrument! #'total)) "already instrumented")
-      (is (contains? (trace/instrumented-vars) #'fact))
-      (bucket/unstrument!)
-      (is (empty? (trace/instrumented-vars)))
+      (is (= [] (bucket/funnel! #'total)) "already funneled")
+      (is (contains? (trace/funneled-vars) #'fact))
+      (bucket/unfunnel!)
+      (is (empty? (trace/funneled-vars)))
       (is (= 6 (total [1 2 3])))))
-  (testing "with-instrumented restores only what it added"
-    (bucket/instrument! #'report)
-    (let [b (bucket/with-instrumented [#'total #'report]
-              (fn [] (bucket/traced (fn [] (report [1])))))]
+  (testing "with-funnels restores only what it added"
+    (bucket/funnel! #'report)
+    (let [b (bucket/with-funnels [#'total #'report]
+              (fn [] (bucket/fill (fn [] (report [1])))))]
       (is (= 8 (count (:logs b)))))
-    (is (= #{#'report} (trace/instrumented-vars))))
-  (testing "things that can't be instrumented"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be instrumented"
-                          (bucket/instrument! #'a-macro)))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't instrument bucket"
-                          (bucket/instrument! 'bucket)))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be instrumented"
-                          (bucket/instrument! #'clojure.core/map)))))
+    (is (= #{#'report} (trace/funneled-vars))))
+  (testing "things that can't be funneled"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be funneled"
+                          (bucket/funnel! #'a-macro)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't funnel bucket"
+                          (bucket/funnel! 'bucket)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be funneled"
+                          (bucket/funnel! #'clojure.core/map)))))
 
 (deftest written-text
   (let [written-text @#'trace/written-text]
@@ -135,7 +135,7 @@
     (is (true? (first-sighting! trace t)))
     (is (false? (first-sighting! trace t)) "the same throwable is reported once")))
 
-(deftest instrumented-functions-keep-their-name
-  (bucket/instrument! #'total)
+(deftest funneled-functions-keep-their-name
+  (bucket/funnel! #'total)
   (is (= "bucket.wrap.trace-test/total" (format/fn-name total))
-      "wrap and the <-- lines name an instrumented function after its var"))
+      "wrap and the <-- lines name a funneled function after its var"))

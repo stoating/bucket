@@ -13,8 +13,8 @@
   0)
 
 (def ^:dynamic *caller*
-  "Name of the wrapped or traced function currently running; nil outside
-   one. `log-function` and traced calls bind it while their function runs,
+  "Name of the wrapped or funneled function currently running; nil
+   outside one. `log-function` and funneled calls bind it while their function runs,
    so a <-- line can name the function control returns to."
   nil)
 

@@ -24,7 +24,7 @@
        returning: 2
    <-- f
 
-   The <-- line names the wrapped or traced function control returns to, if
+   The <-- line names the wrapped or funneled function control returns to, if
    any: <-- g (f).
 
    While the wrapped function runs, `bucket.log.entry/*indent*` is bound to

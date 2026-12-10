@@ -12,7 +12,7 @@
    - bind        :meta, :on-failure and :log-skip? options, skip logging
    - fmap        skip logging named after f; exceptions become errors
    - join        a non-bucket value is a type error, not a crash; :meta
-   - >>          the first step is protected like a bind step
+   - >>          one or more steps; the first is protected like a bind step
    bind, fmap, join and >> run on the generic operations with an instance
    configured from their options (see `monad-with`).
 
@@ -240,15 +240,22 @@
          :else (replace-failure bucket ret errors meta))))))
 
 (defn >>
-  "Left-to-right Kleisli composition: ((>> f g) x) = (bind (f x) g).
+  "Left-to-right Kleisli composition of one or more steps:
+   ((>> f g h) x) = (bind (bind (f x) g) h).
+
+   The first step is called like a bind step (an exception or a non-bucket
+   return fails the bucket); the rest run through bind, so a failure skips
+   them.
 
    Schema:
    ```clojure
-   [:=> [:cat ifn? ifn?] ifn?]
+   [:=> [:cat ifn? [:* ifn?]] ifn?]
    ```"
-  {:malli/schema [:=> [:cat ifn? ifn?] ifn?]}
-  [f g]
-  (m/>=> (monad-with {:op "pass"}) (fn [x] (step/call-step "pass->" f x)) g))
+  {:malli/schema [:=> [:cat ifn? [:* ifn?]] ifn?]}
+  [f & more]
+  (reduce (partial m/>=> (monad-with {:op "pass"}))
+          (fn [x] (step/call-step "brigade" f x))
+          more))
 
 (defn sequence-m
   "Collect buckets into one new Bucket whose :value is the vector of values.

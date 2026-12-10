@@ -174,4 +174,9 @@
               :errors [{:message "bad"}]
               :logs []}
              r)
-          ">> stops at first error without executing remaining functions"))))
+          ">> stops at first error without executing remaining functions")))
+
+  (testing ">> takes one or more steps"
+    (let [add1 (fn [x] (monad/pure (inc x)))]
+      (is (= 2 (:value ((monad/>> add1) 1))))
+      (is (= 4 (:value ((monad/>> add1 add1 add1) 1)))))))

@@ -2,17 +2,17 @@
   "Trace existing code without changing it.
 
    `wrap` changes a function's contract (it returns a bucket), so it can't be
-   dropped into code that expects the original function. Instrumenting keeps
-   the contract: an instrumented function takes and returns plain values and
+   dropped into code that expects the original function. Funneling keeps
+   the contract: a funneled function takes and returns plain values and
    throws exactly what it threw before. Its calls are only recorded while a
-   function runs under `traced`, which returns a Bucket holding that
-   function's value and the trace of every instrumented call made while it
+   function runs under `fill`, which returns a Bucket holding that
+   function's value and the trace of every funneled call made while it
    ran:
 
    ```clojure
-   (instrument! #'my.app/total #'my.app/report)   ; or (instrument! 'my.app)
-   (report [1 2 3])                               ; => \"total=6\", untraced
-   (traced (fn [] (report [1 2 3])))              ; => Bucket, value \"total=6\"
+   (funnel! #'my.app/total #'my.app/report)   ; or (funnel! 'my.app)
+   (report [1 2 3])                           ; => \"total=6\", nothing recorded
+   (fill (fn [] (report [1 2 3])))            ; => Bucket, value \"total=6\"
    ;;   --> my.app/report
    ;;       args: [[1 2 3]]
    ;;       --> my.app/total
@@ -21,17 +21,17 @@
    ;;       <-- my.app/total (my.app/report)
    ;;       returning: \"total=6\"
    ;;   <-- my.app/report
-   (unstrument!)
+   (unfunnel!)
    ```
 
-   Inside `traced`, exceptions keep propagating through your code as before
+   Inside `fill`, exceptions keep propagating through your code as before
    (so its own try/catch still works); the trace records where they were
-   thrown. An exception that escapes the traced function becomes the bucket's
+   thrown. An exception that escapes the function given to `fill` becomes the bucket's
    error.
    Printed output is captured into the trace.
 
    The trace travels into `future`, `pmap` and other code that conveys
-   bindings; calls on other threads, and calls outside `traced`, run the
+   bindings; calls on other threads, and calls outside `fill`, run the
    original function after one check.
 
    Limits of the approach (it works by replacing the var's function):
@@ -39,7 +39,7 @@
      most of clojure.core), code compiled with direct linking, `letfn` or
      local functions
    - macros, multimethods and protocol methods are skipped
-   - instrumenting is global (every thread sees the instrumented function)"
+   - funneling is global (every thread sees the funneled function)"
   (:require [util.defaults :as default]
             [bucket.core.step :as step]
             [bucket.core.type :as type]
@@ -53,7 +53,7 @@
 ;;; the trace being collected
 
 (def ^:dynamic *trace*
-  "While a `traced` block runs: {:logs (atom [...]), :opts {...},
+  "While a `fill` block runs: {:logs (atom [...]), :opts {...},
    :seen (atom #{throwables already recorded})}. nil otherwise."
   nil)
 
@@ -147,20 +147,20 @@
       (record! trace call-indent :info (entry/exit-message fname caller false))
       ret)))
 
-;;; instrumenting vars
+;;; funneling vars
 
-(defonce ^:private instrumented (atom {}))
+(defonce ^:private funneled (atom {}))
 
 (def ^:private tracer-namespaces
   "bucket's own namespaces loaded by the time this one is: the code that runs
-   while a call is being recorded. Instrumenting them would trace the tracer."
+   while a call is being recorded. Funneling them would trace the tracer."
   (into #{'bucket 'monad}
         (comp (map ns-name)
               (filter (fn [ns-sym] (re-matches #"(bucket|monad|util|schemas)(\..*)?" (str ns-sym)))))
         (all-ns)))
 
 (defn- own-namespace?
-  "True for namespaces that must not be instrumented: the tracer's own code and
+  "True for namespaces that must not be funneled: the tracer's own code and
    anything under clojure.*."
   [ns-sym]
   (or (contains? tracer-namespaces ns-sym)
@@ -170,7 +170,7 @@
   (let [{:keys [ns name]} (meta v)]
     (str (ns-name ns) "/" name)))
 
-(defn- instrumentable? [v]
+(defn- funnelable? [v]
   (let [m (meta v)]
     (and (var? v)
          (bound? v)
@@ -180,7 +180,7 @@
          (-> m :ns ns-name own-namespace? not))))
 
 (defn- traced-fn
-  "The function an instrumented var holds: records calls inside `traced`,
+  "The function a funneled var holds: records calls inside `fill`,
    else calls the original `f`. Named after the var (:name metadata), so
    wrap and the <-- lines still show the var's name."
   [v f]
@@ -195,83 +195,83 @@
 (defn- namespace-target? [t]
   (or (symbol? t) (instance? clojure.lang.Namespace t)))
 
-(defn- instrumentable-vars-of
-  "The instrumentable vars of namespace `t`. Throws for bucket's own
+(defn- funnelable-vars-of
+  "The funnelable vars of namespace `t`. Throws for bucket's own
    namespaces and clojure.*."
   [t]
   (let [ns-sym (ns-name (the-ns t))]
     (when (own-namespace? ns-sym)
-      (throw (ex-info (str "instrument!: can't instrument " ns-sym
+      (throw (ex-info (str "funnel!: can't funnel " ns-sym
                            " (bucket's own namespaces and clojure.* are excluded)")
                       {:ns ns-sym})))
-    (->> ns-sym the-ns ns-interns vals (filter instrumentable?))))
+    (->> ns-sym the-ns ns-interns vals (filter funnelable?))))
 
 (defn- target->vars
-  "The vars a target of `instrument!` names: a var, or the instrumentable
+  "The vars a target of `funnel!` names: a var, or the funnelable
    vars of a namespace (symbol or object)."
   [t]
   (cond
     (var? t) [t]
-    (namespace-target? t) (instrumentable-vars-of t)
-    :else (throw (ex-info (str "instrument!: expected a var or a namespace, got " (pr-str t))
+    (namespace-target? t) (funnelable-vars-of t)
+    :else (throw (ex-info (str "funnel!: expected a var or a namespace, got " (pr-str t))
                           {:target t}))))
 
-(defn- instrumented? [v]
-  (contains? @instrumented v))
+(defn- funneled? [v]
+  (contains? @funneled v))
 
-(defn- instrument-var!
+(defn- funnel-var!
   "Replace `v`'s function with a traced one, remembering the original."
   [v]
-  (when-not (instrumentable? v)
-    (throw (ex-info (str "instrument!: " v " can't be instrumented"
+  (when-not (funnelable? v)
+    (throw (ex-info (str "funnel!: " v " can't be funneled"
                          " (only plain functions outside bucket's own namespaces and clojure.*)")
                     {:var v})))
   (let [original @v]
     (alter-var-root v (fn [f] (traced-fn v f)))
-    (swap! instrumented assoc v original)
+    (swap! funneled assoc v original)
     v))
 
-(defn- unstrument-var!
+(defn- unfunnel-var!
   "Put back `v`'s original function."
   [v]
-  (alter-var-root v (constantly (get @instrumented v)))
-  (swap! instrumented dissoc v)
+  (alter-var-root v (constantly (get @funneled v)))
+  (swap! funneled dissoc v)
   v)
 
-(defn instrument!
-  "Instrument vars so their calls are recorded inside `traced`. Each target is
+(defn funnel!
+  "Funnel vars so their calls are recorded inside `fill`. Each target is
    a var (#'my.app/f) or a namespace (symbol or object) meaning all its
-   functions. Functions keep their behaviour; outside `traced` they just call
-   the original. Already-instrumented vars are left alone. Returns the vars
-   newly instrumented.
+   functions. Functions keep their behaviour; outside `fill` they just call
+   the original. Already-funneled vars are left alone. Returns the vars
+   newly funneled.
 
-   A var that can't be instrumented (a macro, a multimethod, a protocol method,
+   A var that can't be funneled (a macro, a multimethod, a protocol method,
    not a function, or in bucket's own namespaces or clojure.*) throws when
    named directly and is skipped when part of a namespace."
   [& targets]
   (->> targets
        (mapcat target->vars)
        distinct
-       (remove instrumented?)
-       (mapv instrument-var!)))
+       (remove funneled?)
+       (mapv funnel-var!)))
 
-(defn unstrument!
+(defn unfunnel!
   "Restore the original functions of `targets` (vars or namespaces), or of
-   every instrumented var when called without arguments. Returns the vars
+   every funneled var when called without arguments. Returns the vars
    restored."
   [& targets]
   (let [candidates (if (seq targets)
                      (mapcat (fn [t] (if (var? t) [t] (-> t the-ns ns-interns vals))) targets)
-                     (keys @instrumented))]
+                     (keys @funneled))]
     (->> candidates
          distinct
-         (filter instrumented?)
-         (mapv unstrument-var!))))
+         (filter funneled?)
+         (mapv unfunnel-var!))))
 
-(defn instrumented-vars
-  "The vars currently instrumented."
+(defn funneled-vars
+  "The vars currently funneled."
   []
-  (-> @instrumented keys set))
+  (-> @funneled keys set))
 
 ;;; collecting
 
@@ -317,7 +317,7 @@
 
 (defn- check-thunk!
   "Throw unless `thunk` is a function, so passing code directly
-   ((traced (report x)) instead of (traced (fn [] (report x)))) fails up
+   ((fill (report x)) instead of (fill (fn [] (report x)))) fails up
    front instead of running untraced."
   [op thunk]
   (when-not (fn? thunk)
@@ -326,10 +326,10 @@
                     {:thunk thunk}))))
 
 (defn- check-traced-opts! [opts]
-  (step/check-step-opts! "traced" traced-keys opts)
+  (step/check-step-opts! "fill" traced-keys opts)
   (doseq [k [:log-limits :args-limits :return-limits]
           :when (contains? opts k)]
-    (limit/check! "traced" k (get opts k))))
+    (limit/check! "fill" k (get opts k))))
 
 (defn- call-capturing
   "Call `thunk` with *out* bound to writer `out`, when there is one."
@@ -338,10 +338,12 @@
     (binding [*out* out] (thunk))
     (thunk)))
 
-(defn traced
-  "Call `thunk` (a function of no arguments), recording every call to an
-   instrumented function (see `instrument!`), and return a Bucket: the thunk's
-   value, or its error if an exception escapes it, with the trace as logs.
+(defn fill
+  "Fill a bucket by calling `thunk` (a function of no arguments): its value,
+   or its error if an exception escapes it, with everything it printed and
+   every call it made to a funneled function (see `funnel!`) as logs.
+
+   (fill (fn [] (legacy/checkout cart)))   ; => Bucket
 
    `opts` (optional, first):
    - :log-limits / :args-limits / :return-limits  limits for logged values
@@ -352,9 +354,9 @@
    - :spacing        indent per nesting level (default 4)
    - :capture-stdout? record printed output in the trace (default true)
    - :name, :meta    for the resulting bucket"
-  ([thunk] (traced {} thunk))
+  ([thunk] (fill {} thunk))
   ([opts thunk]
-   (check-thunk! "traced" thunk)
+   (check-thunk! "fill" thunk)
    (let [opts (or opts {})
          _ (check-traced-opts! opts)
          trace {:logs (atom []) :opts opts :seen (atom #{})}
@@ -363,24 +365,24 @@
                                    entry/*indent* 0]
                            (type/attempt (fn [] (call-capturing thunk out))))]
      (when out (.close ^java.io.Writer out))
-     (type/make "traced"
+     (type/make "fill"
                 (cond-> {:value value
                          :logs @(:logs trace)
                          :meta (:meta opts {})
                          :errors (if failure [failure] [])}
                   (:name opts) (assoc :name (:name opts)))))))
 
-(defn with-instrumented
-  "Instrument `targets` (vars or namespaces, see `instrument!`), call `thunk`
-   (a function of no arguments), then restore those that weren't instrumented
-   before. Returns what thunk returns. Usually combined with `traced`:
+(defn with-funnels
+  "Funnel `targets` (vars or namespaces, see `funnel!`), call `thunk`
+   (a function of no arguments), then restore those that weren't funneled
+   before. Returns what thunk returns. Usually combined with `fill`:
 
-   (with-instrumented [#'total #'report]
-     (fn [] (traced (fn [] (report [1 2 3])))))"
+   (with-funnels [#'total #'report]
+     (fn [] (fill (fn [] (report [1 2 3])))))"
   [targets thunk]
-  (check-thunk! "with-instrumented" thunk)
-  (let [added (apply instrument! targets)]
+  (check-thunk! "with-funnels" thunk)
+  (let [added (apply funnel! targets)]
     (try
       (thunk)
       (finally
-        (apply unstrument! added)))))
+        (apply unfunnel! added)))))

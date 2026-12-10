@@ -368,23 +368,23 @@
     :code (with-redefs [total (wrap total)]
             (report [1 2 3])))
 
-(uc "instrument existing functions and trace a call"
-    :expect "the functions keep their contract (`report` still returns a string); inside `traced`, every call to them is recorded, nested, in a bucket."
-    :code (b/with-instrumented [#'total #'report]
+(uc "funnel existing functions and trace a call"
+    :expect "the functions keep their contract (`report` still returns a string); inside `fill`, every call to them is recorded, nested, in a bucket."
+    :code (b/with-funnels [#'total #'report]
             (fn []
               (multi :untraced-call (report [1 2 3])
-                     :traced (b/traced (fn [] (report [1 2 3]))))))
+                     :filled (b/fill (fn [] (report [1 2 3]))))))
     :check (fn [{:keys [value thrown]}]
              (when (or thrown (not= "total=6" (:untraced-call value)))
-               "instrumenting changed what the function returns.")))
+               "funneling changed what the function returns.")))
 
-(uc "an exception inside traced code"
+(uc "an exception inside funneled code, under fill"
     :expect "the code's own try/catch still works; the trace shows where the exception was thrown; an exception escaping the traced function becomes the bucket's error."
-    :code (b/with-instrumented [#'flaky-fetch #'total]
+    :code (b/with-funnels [#'flaky-fetch #'total]
             (fn []
               (reset! attempts 0)
-              (multi :caught-by-the-code (b/traced (fn [] (try (flaky-fetch 7) (catch Exception _ :fallback))))
-                     :escaping (b/traced (fn [] (flaky-fetch 7)))))))
+              (multi :caught-by-the-code (b/fill (fn [] (try (flaky-fetch 7) (catch Exception _ :fallback))))
+                     :escaping (b/fill (fn [] (flaky-fetch 7)))))))
 
 ;;; ------------------------------------------------ 7. infinite data
 

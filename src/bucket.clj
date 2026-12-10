@@ -11,7 +11,7 @@
    Main helpers:
    - grab        - construct a Bucket (monad/pure)
    - pass        - chain a step that returns a Bucket (monad/bind)
-   - pass->      - compose steps (monad/>>)
+   - brigade     - line steps up into one step (monad/>>)
    - stir-in     - apply a plain function to the value (monad/fmap)
    - consolidate - flatten a Bucket of a Bucket (monad/join)
    - gather      - combine Buckets into a Bucket of a vector (monad/sequence-m)
@@ -29,11 +29,12 @@
 
    Output helpers live in bucket.spouts (spill, pour-in, drain-*), logging in
    bucket.log, calling plain functions with tracing in bucket.wrap. `print`
-   and the tracing helpers (`instrument!`, `traced`) are also here."
+   and the tracing helpers (`funnel!`, `fill`) are also here."
   (:refer-clojure :exclude [print])
   (:require [util.format :as format]
             [util.opts :as opts]
             [util.output :as output]
+            [bucket.core.step :as step]
             [bucket.core.type :as type]
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
@@ -209,18 +210,35 @@
   [bucket f & {:as options}]
   (monad/recover bucket f (or options {})))
 
-(defn pass->
-  "Compose two steps (Kleisli composition).
+(defn brigade
+  "Line steps up into one step, like a bucket brigade: the bucket is passed
+   from each step to the next. A step takes a plain value and returns a
+   bucket; so does the brigade, so it can be called, passed, gathered over or
+   put in another brigade.
 
-   Given f: a -> Bucket b and g: b -> Bucket c, returns a -> Bucket c.
+   ```clojure
+   (def checkout (brigade fetch-order price add-tax charge))
+
+   (checkout 42)                          ; => Bucket
+   (-> (grab 42) (pass checkout))         ; the same, from a bucket
+   (gather-with checkout [41 42 43])
+   (brigade checkout ship)                ; brigades nest
+   ```
+
+   ((brigade f g h) x) is (-> (f x) (pass g) (pass h)): logs accumulate, meta
+   is merged (later steps win), and once a step fails the rest are skipped
+   (each skip logged, see bucket.core.step/*log-skips?*). An exception or a
+   non-bucket return from any step fails the bucket instead of escaping.
+   Throws up front if a step isn't a function.
 
    Schema:
    ```clojure
-   [:=> [:cat BucketFunction BucketFunction] BucketFunction]
+   [:=> [:cat BucketFunction [:* BucketFunction]] BucketFunction]
    ```"
-  {:malli/schema [:=> [:cat bs/BucketFunction bs/BucketFunction] bs/BucketFunction]}
-  [f g]
-  (monad/>> f g))
+  {:malli/schema [:=> [:cat bs/BucketFunction [:* bs/BucketFunction]] bs/BucketFunction]}
+  [first-step & more-steps]
+  (step/check-steps! "brigade" (cons first-step more-steps))
+  (apply monad/>> first-step more-steps))
 
 (defn gather
   "Combine buckets into a new Bucket whose :value is the vector of their values.
@@ -302,28 +320,28 @@
 
 ;;; tracing existing code (see bucket.wrap.trace)
 
-(defn instrument!
-  "Instrument vars or whole namespaces so their calls are recorded inside
-   `traced`, without changing what they take, return or throw. See
-   `bucket.wrap.trace/instrument!`."
+(defn funnel!
+  "Funnel vars or whole namespaces so their calls are recorded inside
+   `fill`, without changing what they take, return or throw. See
+   `bucket.wrap.trace/funnel!`."
   [& targets]
-  (apply trace/instrument! targets))
+  (apply trace/funnel! targets))
 
-(defn unstrument!
-  "Undo `instrument!` for `targets`, or for everything when called without
-   arguments. See `bucket.wrap.trace/unstrument!`."
+(defn unfunnel!
+  "Undo `funnel!` for `targets`, or for everything when called without
+   arguments. See `bucket.wrap.trace/unfunnel!`."
   [& targets]
-  (apply trace/unstrument! targets))
+  (apply trace/unfunnel! targets))
 
-(defn traced
-  "Call `thunk` (a function of no arguments) and return a Bucket with its
-   value (or error) and a trace of every instrumented call it made. An options
-   map may come first: (traced opts thunk). See `bucket.wrap.trace/traced`."
-  ([thunk] (trace/traced thunk))
-  ([opts thunk] (trace/traced opts thunk)))
+(defn fill
+  "Fill a bucket by calling `thunk` (a function of no arguments): its value
+   (or error), what it printed, and every funneled call it made. An
+   options map may come first: (fill opts thunk). See `bucket.wrap.trace/fill`."
+  ([thunk] (trace/fill thunk))
+  ([opts thunk] (trace/fill opts thunk)))
 
-(defn with-instrumented
-  "Instrument `targets` while calling `thunk`, then undo it. See
-   `bucket.wrap.trace/with-instrumented`."
+(defn with-funnels
+  "Funnel `targets` while calling `thunk`, then undo it. See
+   `bucket.wrap.trace/with-funnels`."
   [targets thunk]
-  (trace/with-instrumented targets thunk))
+  (trace/with-funnels targets thunk))

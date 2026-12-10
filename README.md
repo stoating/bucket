@@ -118,6 +118,24 @@ its logs appended; the result keeps the original bucket's `:id` and `:name`.
 ;; => :errors [{:message "pass: the step must return a bucket (use grab), but it returned java.lang.Long"}]
 ```
 
+#### `brigade` - Lining Steps Up
+
+Like a bucket brigade passing a bucket hand to hand, `brigade` lines steps up
+into one new step. It runs nothing yet: call it later with a value, or use it
+anywhere a step goes.
+
+```clojure
+(def checkout (bucket/brigade fetch-order price add-tax charge))
+
+(checkout 42)                                  ; => Bucket
+(-> (bucket/grab 42) (bucket/pass checkout))   ; the same, from a bucket you have
+(bucket/gather-with checkout [41 42 43])       ; over many inputs
+(bucket/brigade checkout ship)                 ; brigades nest
+```
+
+`((brigade f g h) x)` is `(-> (f x) (pass g) (pass h))`: logs accumulate, meta
+is merged, and once a step fails the rest are skipped (each skip logged).
+
 #### Combining meta
 
 `pass`, `consolidate`, `gather`, `gather-with`, `bucketize` and `wrap` all take
@@ -532,18 +550,18 @@ name yourself, pass `:fn-name` to `wrap` or `bucketize`:
 
 `wrap` changes a function's contract (it returns a bucket), so it can't be
 dropped into code that expects the original. To see what existing code does
-without changing it, instrument its functions and call it from a function
-passed to `traced`:
+without changing it, funnel its functions and call it from a function
+passed to `fill`:
 
 ```clojure
 (defn total [xs] (reduce + xs))
 (defn report [xs] (str "total=" (total xs)))
 
-(bucket/instrument! #'total #'report)   ; or a whole namespace: (bucket/instrument! 'my.app)
+(bucket/funnel! #'total #'report)   ; or a whole namespace: (bucket/funnel! 'my.app)
 
-(report [1 2 3])                        ; => "total=6", unchanged and untraced
+(report [1 2 3])                    ; => "total=6", unchanged, nothing recorded
 
-(bucket/traced (fn [] (report [1 2 3])))
+(bucket/fill (fn [] (report [1 2 3])))
 ;; => Bucket with :value "total=6" and logs:
 ;;    --> my.app/report
 ;;        args: [[1 2 3]]
@@ -554,20 +572,21 @@ passed to `traced`:
 ;;        returning: "total=6"
 ;;    <-- my.app/report
 
-(bucket/unstrument!)                    ; everything, or name vars/namespaces
+(bucket/unfunnel!)                  ; everything, or name vars/namespaces
 
-(bucket/with-instrumented [#'total #'report]   ; scoped
-  (fn [] (bucket/traced (fn [] (report [1 2 3])))))
+(bucket/with-funnels [#'total #'report]   ; scoped
+  (fn [] (bucket/fill (fn [] (report [1 2 3])))))
 ```
 
-- Instrumented functions take, return and throw exactly what they did before.
-  Outside `traced` they call the original after one check.
-- Inside `traced`, exceptions propagate through your code as before (its own
+- Funneled functions take, return and throw exactly what they did before.
+  Outside `fill` they call the original after one check.
+- Inside `fill`, exceptions propagate through your code as before (its own
   `try`/`catch` still works) and the trace shows where they were thrown; one
-  that escapes the traced function becomes the bucket's error. Printed output is captured.
+  that escapes the function given to `fill` becomes the bucket's error.
+  Printed output is captured.
 - The trace follows `future` and `pmap`; other threads are unaffected.
-- `traced` takes a function of no arguments, and optionally an options map
-  before it, `(bucket/traced {:name "job"} (fn [] ...))`: `:log-limits`, `:args-limits`,
+- `fill` takes a function of no arguments, and optionally an options map
+  before it, `(bucket/fill {:name "job"} (fn [] ...))`: `:log-limits`, `:args-limits`,
   `:return-limits`, `:secret-keys`, `:check-secrets`, `:log-return?`,
   `:spacing`, `:capture-stdout?`, `:name`, `:meta`.
 
@@ -575,7 +594,7 @@ It works by replacing the var's function, so only calls through the var are
 seen: not inlined functions (`+`, `inc`, most of `clojure.core`), code compiled
 with direct linking, or local functions. Macros, multimethods and protocol
 methods are skipped, and `clojure.*` and bucket's own namespaces can't be
-instrumented.
+funneled.
 
 #### Limiting logged values
 
@@ -742,7 +761,7 @@ bucket/
 │       ├── log.clj, log/             # Log entries, filters, limits, printing, secrets
 │       ├── meta.clj, meta/           # Meta printing
 │       ├── spouts.clj, spouts/       # spill, pour-in, drain-*; reserve, pour, print
-│       └── wrap.clj, wrap/           # wrap, trace (instrument!), wrapper/ steps
+│       └── wrap.clj, wrap/           # wrap, trace (funnel!), wrapper/ steps
 ├── test/                             # clojure -M:test (mirrors src; test/bucket/api tests bucket.clj)
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
 ├── deps.edn
@@ -870,6 +889,7 @@ Academic monad terminology can be intimidating:
 - **fmap/map** → **stir-in** (stir something into the bucket)
 - **join/flatten** → **consolidate** (consolidate nested buckets)
 - **sequence** → **gather** (gather multiple buckets)
+- **Kleisli composition (>=>)** → **brigade** (a line of steps passing the bucket hand to hand)
 
 We prefer metaphors that make sense: you grab a bucket, pass it around, stir things into it, pour it into other buckets, and eventually spill out the contents. Much more intuitive than "monadic bind operations"!
 
@@ -878,7 +898,7 @@ We prefer metaphors that make sense: you grab a bucket, pass it around, stir thi
 The library includes an extensive test suite with over 50 test namespaces covering:
 
 - Core operations (grab, pass, stir-in)
-- Combinators (gather, gather-with, consolidate)
+- Combinators (gather, gather-with, consolidate, brigade)
 - Spouts (spill, pour-in, drain-*)
 - Error handling
 - Logging

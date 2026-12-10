@@ -8,7 +8,7 @@ Bucket is a Clojure library: a beginner-friendly monad that carries a value
 together with logs, errors and metadata. The public vocabulary avoids monad
 jargon: `grab` (pure), `pass` (bind), `stir-in` (fmap), `consolidate` (join),
 `gather` (sequence), `gather-with` (map-m), `bucketize` (lift), `recover`
-(catchError), `pass->` (Kleisli composition), and `spill` / `pour-in` /
+(catchError), `brigade` (Kleisli composition), and `spill` / `pour-in` /
 `drain-*` for getting things out.
 
 A Bucket is a plain map:
@@ -38,7 +38,7 @@ src/
     log.clj    log/     log entries, filters, size limits, printing, secrets
     meta.clj   meta/    meta printing
     spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, print
-    wrap.clj   wrap/    wrap, trace (instrument!/traced), wrapper/ (the composable wrapper steps)
+    wrap.clj   wrap/    wrap, trace (funnel!/fill), wrapper/ (the composable wrapper steps)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 examples/               runnable reports; each .clj regenerates the .md next to it
 ```
@@ -92,7 +92,7 @@ Rules for the layout:
   `limit/render`.
 - `bucket.wrap.trace/tracer-namespaces` matches the library's own top-level
   namespace prefixes (`bucket|monad|util|schemas`) so they can't be
-  instrumented. Update it when adding or renaming a top-level namespace.
+  funneled. Update it when adding or renaming a top-level namespace.
 
 ## Code style
 
@@ -114,7 +114,7 @@ construct, even if it is a few lines longer.
     ...)
   ```
   See `bucket.log.limit/limit`, `bucket.log.secret/reveal-walk`,
-  `bucket.wrap.trace/traced-call`.
+  `bucket.wrap.trace/fill-call`.
 - Long bodies of public functions (option checks, message building, the
   inside of a `reduce`) go into named helpers: `check-wrap-opts!`,
   `unknown-options-message`, `next-row`.
@@ -135,7 +135,7 @@ construct, even if it is a few lines longer.
 - No macros. A function taking a thunk does the same job and is easier to
   read, test and compose: `(type/try-catching handler (fn [] ...))`,
   `(type/attempt (fn [] ...))`, `(secret/with-revealed values (fn [] ...))`,
-  `(bucket/traced opts (fn [] ...))`. Functions that take a thunk check it
+  `(bucket/fill opts (fn [] ...))`. Functions that take a thunk check it
   up front (`fn?`) so passing code by mistake throws a clear error. The only
   macros left need the source of their argument, which a function can't
   get: `uc` in `examples/harness.clj` (shows each case's code verbatim), and
