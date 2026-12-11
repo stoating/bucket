@@ -1,94 +1,189 @@
 # `bucketize`
 
-Turn a plain function of any number of arguments into one that takes buckets
-(or plain values, which are grabbed) and returns a bucket. The result
-continues the first argument's bucket; a failed argument means the function
-isn't called; an exception becomes an error.
+`bucketize` turns a plain function of any number of arguments into one
+that takes buckets and returns a bucket. The function itself doesn't
+change.
+
+## What this page calls
+
+- `legacy/line-total`: existing code. It prices a parsed line like
+  `{:sku "pear" :qty 2}`, prints what it prices, and throws for a fruit it
+  has no price for.
+- `shop/checkout`, `shop/parse-line`: steps written for bucket, logging
+  what they did.
+- `b/bucketize`: the function this page is about.
+- `spouts/spill`: prints a bucket's logs, errors and value, then returns
+  the value.
+
+## How `bucketize` works
 
 ```clojure no-run
 (b/bucketize f)
 (b/bucketize f :meta :merge :grab-args :auto :unmark-args :auto :fn-name "..." :log-skip? true)
 ```
 
-`bucketize` is [`wrap`](wrap.md) without the tracing, argument logging and
-stdout capture.
+`(b/bucketize f)` returns a new function. Calling it with arguments does
+this:
 
-## Basic usage
+1. **Make every argument a bucket.** Plain values are grabbed
+   (`:grab-args :auto`); `:never` insists on buckets, `:always` grabs
+   buckets too, so `f` receives them as values.
+2. **Combine the argument buckets** into one: the result continues the
+   *first* argument (same id and name), every argument's logs and errors
+   are collected, and their metas merge.
+3. **If any argument failed**, `f` is not called: the result carries all
+   the errors and a warning naming `f`.
+4. **Otherwise call `f`** on the plain values, with a safety net: an
+   exception becomes an error. If `f` returns a bucket, it is absorbed as a
+   step's would be; any other value becomes the value.
+
+`bucketize` adds no log lines of its own and doesn't capture what `f`
+prints. [`wrap`](wrap.md) is the same plus tracing.
+
+## The monad underneath
+
+`bucketize` is the monad operation **lift** (liftM): make a function on
+plain values work on monadic values. In [src/monad.clj](../src/monad.clj)
+it is `sequence-m` on the arguments, then `fmap`. The generic version is
+`monad/lift`:
 
 ```clojure
-(def add (b/bucketize +))
+(defn add-totals [& items]
+  (reduce + (map :total items)))
 
-(spouts/drain-value (add (b/grab 1) 2 (b/grab 3)))
-;; => 6
+(def lifted-add-totals (monad/lift bucket-monad/instance add-totals))  ;; lift: add-totals, on buckets
+(def bucketized-add-totals (b/bucketize add-totals))                   ;; bucketize: the same, with bucket ideas
 
-;; a failed argument: + is not called, the errors carry over
-(b/failed? (add (b/grab 1) (b/grab nil :errors ["missing"])))
-;; => true
+(let [apples (shop/checkout "apple:4")  ;; a bucket: the apple line, priced
+      pears (shop/checkout "pear:2")]   ;; another: the pear line, priced
+  (-> (lifted-add-totals apples pears)  ;; add the two totals; a bucket with both buckets' logs
+      (spouts/spill :out :stdout)))     ;; print the bucket; return its value
+;; => 3.5
+;; prints:
+;;   ... INFO    :parsed apple:4
+;;   ... INFO    :priced 4 x apple
+;;   ... INFO    :parsed pear:2
+;;   ... INFO    :priced 2 x pear
+;;   === Bucket Value ===
+;;   3.5
 
-;; an exception becomes an error
-(map :message (:errors ((b/bucketize /) 1 0)))
-;; => ("Divide by zero")
+(let [apples (shop/checkout "apple:4")      ;; a bucket: the apple line, priced
+      pears (shop/checkout "pear:2")]       ;; another: the pear line, priced
+  (-> (bucketized-add-totals apples pears)  ;; add the two totals; a bucket with both buckets' logs
+      (spouts/spill :out :stdout)))         ;; print the bucket; return its value
+;; => 3.5
+;; prints:
+;;   ... INFO    :parsed apple:4
+;;   ... INFO    :priced 4 x apple
+;;   ... INFO    :parsed pear:2
+;;   ... INFO    :priced 2 x pear
+;;   === Bucket Value ===
+;;   3.5
 ```
 
-## Starting from legacy code
-
-`bucketize` makes a legacy function safe to call with buckets, without
-changing it and without adding log lines:
+The same total and logs. With two failed arguments:
 
 ```clojure
-(def line-total (b/bucketize legacy/line-total))
+(let [kiwis (shop/checkout "kiwi:2")  ;; a failed bucket: no price for kiwi
+      figs (shop/checkout "fig:1")]   ;; another: no price for fig
+  (-> (lifted-add-totals kiwis figs)  ;; an argument failed: add-totals is not called
+      (spouts/spill :out :stdout)))   ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :parsed kiwi:2
+;;   error 1/1: no price for kiwi
+;;   === Bucket Value ===
+;;   nil
 
-(-> (b/grab {:sku "pear" :qty 2})
-    line-total
-    spouts/drain-value)
+(let [kiwis (shop/checkout "kiwi:2")      ;; a failed bucket: no price for kiwi
+      figs (shop/checkout "fig:1")]       ;; another: no price for fig
+  (-> (bucketized-add-totals kiwis figs)  ;; an argument failed: add-totals is not called
+      (spouts/spill :out :stdout)))       ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :parsed kiwi:2
+;;   ... INFO    :parsed fig:1
+;;   ... WARNING :skipped bucketize docs.page.bucketize/add-totals: the bucket has 2 errors
+;;   error 1/2: no price for kiwi
+;;   error 2/2: no price for fig
+;;     from bucket: ...
+;;   === Bucket Value ===
+;;   nil
+```
+
+Bucket ideas that are not part of lift:
+- **Every argument is looked at.** The generic lift stops at the first
+  failed argument and drops the rest, logs included. `bucketize` keeps all
+  errors and logs, so you see that the fig failed too.
+- **The result continues the first argument**: its id and name. The
+  generic lift builds a new bucket.
+- **Plain values are welcome** as arguments, and the skip is logged.
+
+## Before: the legacy code
+
+```clojure
+(legacy/line-total {:sku "pear" :qty 2})
 ;; => 1.5
 ;; prints:
 ;;   pricing 2 x pear
 
-(map :message (:errors (line-total {:sku "kiwi" :qty 2})))
-;; => ("no price for kiwi")
+(legacy/line-total {:sku "kiwi" :qty 2})
+;; throws: ExceptionInfo: no price for kiwi
+;; prints:
+;;   pricing 2 x kiwi
 ```
 
-Use [`wrap`](wrap.md) instead when you want the call and its arguments in the
-logs, and its printed output captured.
+## After: with `bucketize`
 
-## In a bucket-friendly codebase
-
-Combine the values of several buckets with an ordinary function, keeping the
-first bucket's identity and everyone's logs and errors:
+`bucketize` makes the legacy function safe to call on the result of a
+bucket step, without changing it:
 
 ```clojure
-(def order-total (b/bucketize (fn [& items] (reduce + (map :total items)))))
+(def line-total (b/bucketize legacy/line-total))  ;; line-total, taking and returning buckets
 
-(let [apples (shop/checkout "apple:4")
-      pears (shop/checkout "pear:2")]
-  (spouts/drain-value (order-total apples pears)))
-;; => 3.5
+(-> (shop/parse-line "pear:2")    ;; a bucket from a step
+    (line-total)                  ;; the parsed line, priced; this bucket continues
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => 1.5
+;; prints:
+;;   pricing 2 x pear
+;;   ... INFO    :parsed pear:2
+;;   === Bucket Value ===
+;;   1.5
 ```
 
-`:grab-args :never` insists on buckets, to catch a plain value passed by
-mistake:
+`pricing 2 x pear` went straight to the console: `bucketize` doesn't
+capture output. The `parsed pear:2` log came along from the argument. When
+the legacy code throws, or an argument already failed:
 
 ```clojure
-(try ((b/bucketize inc :grab-args :never) 1)
-     (catch Exception e (ex-message e)))
-;; => "bucketize: argument 1 is not a bucket (java.lang.Long); wrap plain values with (bucket/grab x)"
-```
+(-> (shop/parse-line "kiwi:2")    ;; a bucket from a step
+    (line-total)                  ;; line-total throws: the exception becomes the error
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   pricing 2 x kiwi
+;;   ... INFO    :parsed kiwi:2
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   === Bucket Value ===
+;;   nil
 
-## With other bucket functions
-
-A bucketized one-argument function is a step, so it can be passed, put in a
-[`brigade`](brigade.md) or used with [`gather-with`](gather-with.md):
-
-```clojure
-(-> (b/grab "plum:3")
-    (b/pass shop/checkout)
-    (b/pass (b/bucketize shop/add-shipping))
-    spouts/drain-value
-    :total)
-;; => 8.74
+(-> (shop/parse-line "pear:two")  ;; a bucket from a step
+    (line-total)                  ;; the argument failed: line-total is not called
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... WARNING :skipped bucketize legacy.shop/line-total: the bucket has 1 error
+;;   error 1/1: bad quantity in "pear:two"
+;;   === Bucket Value ===
+;;   nil
 ```
 
 ## See also
 
-[`wrap`](wrap.md) · [`stir-in`](stir-in.md) · [index](README.md)
+[`wrap`](wrap.md) (the same, traced) · [`stir-in`](stir-in.md) for one
+bucket · [index](README.md)

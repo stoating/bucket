@@ -1,10 +1,21 @@
 # `wrap`
 
-Call an ordinary function and get a bucket back. The call is traced
-(`-->` / `<--`), its arguments and result logged, what it prints captured
-into the logs, and an exception turned into an error. Arguments may be plain
-values or buckets. Values marked secret reach the function as they are but
-are logged as `<redacted>`.
+`wrap` calls an ordinary function and gives you a bucket with the whole
+call recorded: when it started and ended, its arguments, what it printed,
+what it returned, or the exception it threw.
+
+## What this page calls
+
+- `legacy/order-total` and `legacy/parse-line`: existing code. They take
+  and return plain values, print as they go, and throw on bad input.
+- `shop/checkout`, `shop/add-shipping`: a step and a plain function
+  written for bucket.
+- `wrap`: the function this page is about.
+- `secret/mark`: marks a value as secret.
+- `spouts/spill`: prints a bucket's logs, errors and value, then returns
+  the value.
+
+## How `wrap` works
 
 ```clojure no-run
 (wrap f a b ...)          ; call now
@@ -13,102 +24,159 @@ are logged as `<redacted>`.
 (wrap opts f)
 ```
 
+When the call happens:
+
+1. **Make every argument a bucket**: plain values are grabbed, buckets are
+   used as they are. If an argument bucket failed, `f` isn't called (a
+   warning says so) and the errors carry over.
+2. **Log `--> name`**, then `args: [...]`, with secrets shown as
+   `<redacted>`.
+3. **Call `f`** on the plain values, with everything it prints captured
+   into the logs (indented under the `-->` line) instead of going to the
+   console. Marked secrets reach `f` unwrapped.
+4. **Log `returning: ...`** and `<-- name`. If `f` threw, the exception
+   becomes the bucket's error instead, and there is no `returning:` line.
+5. If `f` returned a bucket, it is used as is (its logs are added), so
+   wrapping a step only adds the trace.
+
+The result continues the first argument's bucket (its id and name).
+
 Common options: `:log-args?`, `:log-return?`, `:log-function?`,
 `:redirect-stdout?` (all default `true`), `:secret-keys`, `:log-limits`,
 `:fn-name`, `:grab-args`. See the docstring for the full list.
 
-## Basic usage
+[`bucketize`](bucketize.md) is `wrap` without steps 2 to 4: it is the
+monad operation lift, and `wrap` adds the tracing on top.
+
+## Before: the legacy code
 
 ```clojure
-(spouts/drain-value (wrap / 10 4))
-;; => 5/2
+(legacy/order-total ["apple:4" "pear:2"])
+;; => 3.5
+;; prints:
+;;   pricing 4 x apple
+;;   pricing 2 x pear
 
-(map :message (spouts/drain-errors (wrap / 1 0)))
-;; => ("Divide by zero")
-
-(map :value (spouts/drain-logs (wrap + 1 2)))
-;; => ("--> clojure.core/+" "args: [1 2]" "returning: 3" "<-- clojure.core/+")
-
-;; quieter
-(map :value (spouts/drain-logs (wrap {:log-args? false :log-return? false} + 1 2)))
-;; => ("--> clojure.core/+" "<-- clojure.core/+")
+(legacy/order-total ["apple:4" "kiwi:2"])
+;; throws: ExceptionInfo: no price for kiwi
+;; prints:
+;;   pricing 4 x apple
+;;   pricing 2 x kiwi
 ```
 
-## Starting from legacy code
+## After: with `wrap`
 
-This is what `wrap` is for: call existing code, unchanged, and get a full
-record of the call. Printed output lands in the logs instead of stdout:
+The same calls, unchanged, wrapped:
 
 ```clojure
-(->> (wrap legacy/order-total ["apple:4" "pear:2"])
-     spouts/drain-logs
-     (map :value))
-;; => ("--> legacy.shop/order-total" "args: [[\"apple:4\" \"pear:2\"]]" "pricing 4 x apple" "pricing 2 x pear" "returning: 3.5" "<-- legacy.shop/order-total")
+(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
+    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
+;; => 3.5
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "pear:2"]]
+;;   ... INFO    :    pricing 4 x apple
+;;   ... INFO    :    pricing 2 x pear
+;;   ... INFO    :    returning: 3.5
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   === Bucket Value ===
+;;   3.5
+
+(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])  ;; order-total throws: a new bucket with the trace and the error
+    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
+;;   ... INFO    :    pricing 4 x apple
+;;   ... INFO    :    pricing 2 x kiwi
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   === Bucket Value ===
+;;   nil
 ```
 
-Keep secrets out of the record. Marked values and flagged keys are logged as
-`<redacted>`:
+Nothing reached the console while the legacy code ran: its output is in
+the logs, in order, between the call's `-->` and `<--` lines.
+
+Keep secrets out of the record. Marked values, and the values of keys
+named in `:secret-keys`, are logged as `<redacted>`:
 
 ```clojure
 (defn charge [card amount]
+  (println "charging" amount)
   {:charged amount :last4 (subs card 15)})
 
-(->> (wrap charge (secret/mark "4242 4242 4242 4242") 2.0)
-     spouts/drain-logs
-     (map :value)
-     second)
-;; => "args: [<redacted> 2.0]"
+(-> (wrap charge (secret/mark "4242 4242 4242 4242") 2.0)  ;; charge gets the real card number; the log doesn't
+    (spouts/spill :out :stdout))                           ;; print the bucket; return its value
+;; => {:charged 2.0, :last4 "4242"}
+;; prints:
+;;   ... INFO    :--> docs.page.wrap/charge
+;;   ... INFO    :    args: [<redacted> 2.0]
+;;   ... INFO    :    charging 2.0
+;;   ... INFO    :    returning: {:charged 2.0, :last4 "4242"}
+;;   ... INFO    :<-- docs.page.wrap/charge
+;;   === Bucket Value ===
+;;   {:charged 2.0, :last4 "4242"}
 
-(->> (wrap {:secret-keys #{:card}} identity {:user "ann" :card "4242 4242 4242 4242"})
-     spouts/drain-logs
-     (map :value)
-     second)
-;; => "args: [{:user \"ann\", :card <redacted>}]"
+(-> (wrap {:secret-keys #{:card}} identity {:user "ann" :card "4242 4242 4242 4242"})  ;; :card is redacted in the logs
+    (spouts/spill :out :stdout))                                                       ;; print the bucket; return its value
+;; => {:user "ann", :card "4242 4242 4242 4242"}
+;; prints:
+;;   ... INFO    :--> clojure.core/identity
+;;   ... INFO    :    args: [{:user "ann", :card <redacted>}]
+;;   ... INFO    :    returning: {:user "ann", :card <redacted>}
+;;   ... INFO    :<-- clojure.core/identity
+;;   === Bucket Value ===
+;;   {:user "ann", :card "4242 4242 4242 4242"}
 ```
 
-`(wrap f)` makes a reusable, safe version of a legacy function:
+`(wrap f)` makes a reusable, safe version of a legacy function, which is
+also a step for [`pass`](pass.md):
 
 ```clojure
-(def parse-line (wrap legacy/parse-line))
+(def parse-line (wrap legacy/parse-line))  ;; parse-line, returning a traced bucket
 
-(map b/failed? [(parse-line "pear:2") (parse-line "pear:two")])
-;; => (false true)
+(-> (parse-line "pear:two")       ;; it throws: a new bucket with the trace and the error
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :--> legacy.shop/parse-line
+;;   ... INFO    :    args: ["pear:two"]
+;;   ... INFO    :<-- legacy.shop/parse-line
+;;   error 1/1: ExceptionInfo: bad quantity in "pear:two"
+;;     ex-data: {:line "pear:two"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   ...
+;;   === Bucket Value ===
+;;   nil
 ```
 
-## In a bucket-friendly codebase
+## In code written for bucket
 
-A wrapped function is a step, so library calls slot into a chain of steps
-written for bucket, with their trace nested in the chain's logs:
-
-```clojure
-(->> (-> (b/grab "pear:2")
-         (b/pass shop/checkout)
-         (b/pass (wrap shop/add-shipping)))
-     spouts/drain-logs
-     (map :value))
-;; => ("parsed pear:2" "priced 2 x pear" "--> shop/add-shipping" "args: [{:sku \"pear\", :qty 2, :total 1.5}]" "returning: {:sku \"pear\", :qty 2, :total 6.49}" "<-- shop/add-shipping")
-```
-
-If `f` returns a bucket, it is used as is (logs appended), so wrapping a
-bucket-friendly step only adds the trace:
+Wrapping a plain function makes it a step, with its call traced next to
+the logs of the steps around it:
 
 ```clojure
-(spouts/drain-value (wrap shop/checkout "pear:2"))
-;; => {:sku "pear", :qty 2, :total 1.5}
-```
-
-## With other bucket functions
-
-Wrapped calls gather like any other step ([`gather-with`](gather-with.md)),
-and buckets passed as arguments bring their history along:
-
-```clojure
-(let [item (shop/checkout "plum:3")
-      with-shipping (wrap shop/add-shipping item)]
-  [(:total (spouts/drain-value with-shipping))
-   (= (spouts/drain-id item) (spouts/drain-id with-shipping))
-   (count (spouts/drain-logs with-shipping))])
-;; => [8.74 true 6]
+(-> (b/grab "pear:2")                  ;; a new bucket holding "pear:2"
+    (b/pass shop/checkout)             ;; run checkout on the contents; pour its result and logs into this bucket
+    (b/pass (wrap shop/add-shipping))  ;; run add-shipping on the contents, traced; pour its result and trace in
+    (spouts/spill :out :stdout))       ;; print the bucket; return its value
+;; => {:sku "pear", :qty 2, :total 6.49}
+;; prints:
+;;   ... INFO    :parsed pear:2
+;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :--> shop/add-shipping
+;;   ... INFO    :    args: [{:sku "pear", :qty 2, :total 1.5}]
+;;   ... INFO    :    returning: {:sku "pear", :qty 2, :total 6.49}
+;;   ... INFO    :<-- shop/add-shipping
+;;   === Bucket Value ===
+;;   {:sku "pear", :qty 2, :total 6.49}
 ```
 
 ## See also

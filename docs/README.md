@@ -1,13 +1,22 @@
 # Bucket function guide
 
 One page per function of `bucket`, `bucket.spouts`, `bucket.spouts.reserve`
-and `bucket.wrap`. Each page shows:
+and `bucket.wrap`. Each page is a short walkthrough for someone new to the
+library:
 
-- **Basic usage**: what it does, on small values.
-- **Starting from legacy code**: using it with existing code that returns
-  plain values, prints, and throws.
-- **In a bucket-friendly codebase**: using it with steps written for bucket.
-- **With other bucket functions**: how it combines with the rest of the API.
+1. **What this page calls**: every function the examples use, in one line
+   each.
+2. **How it works**: what the function does inside, step by step, and what
+   to expect in the output.
+3. **The monad underneath** (only for functions that are a monad operation:
+   `grab`, `pass`, `stir-in`, `consolidate`, `brigade`, `gather`,
+   `gather-with`, `bucketize`): the plain operation from
+   [src/monad.clj](../src/monad.clj) next to the bucket version, on the same
+   input, and what the bucket version adds that isn't part of the monad.
+4. **Before**: the legacy code called as it is, with everything it prints,
+   returns or throws.
+5. **After**: the same work done with the function, and the full output of
+   the resulting bucket.
 
 ## The example code
 
@@ -29,8 +38,33 @@ Every page builds on two small shops selling the same fruit, defined in
 (shop/checkout "kiwi:2")   ; => failed bucket, error "no price for kiwi"
 ```
 
-Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `secret`,
-`str`, and `wrap` referred from `bucket.wrap`.
+## Reading the examples
+
+Examples are written one bucket call per line, each with a comment on the
+right saying how to read it: what the call does, and which bucket comes
+out of it. Most calls work on the contents of the bucket they were given
+and keep that bucket (same id and name): `stir-in` puts a function's
+result back in, and `pass` pours in the bucket a step returns. `grab`,
+`fill`, `gather` and `gather-with` make a new bucket, and so does `wrap`
+unless its first argument is a bucket, which it then continues.
+
+```clojure no-run
+(-> (b/grab "pear:2")             ;; a new bucket holding "pear:2"
+    (b/pass shop/parse-line)      ;; run parse-line on the contents; pour its result and logs into this bucket
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+```
+
+## Seeing a whole bucket
+
+The examples end with [`spill`](spill.md), as a program would:
+`(spouts/spill bucket :out :stdout)` prints the bucket's logs (with a
+timestamp and level), then its errors, then its value, and returns the
+value. So the output under each example is everything the bucket holds.
+
+Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `secret`,
+`str`, `wrap` referred from `bucket.wrap`, and, for the monad sections,
+`monad` (the plain monad) and `bucket-monad` (`bucket.core.monad`, whose
+`instance` is the bare Bucket monad).
 
 ## Pages
 
@@ -71,14 +105,24 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `secret`,
 
 ## Keeping the pages correct
 
-Every `clojure` block on these pages is run by [check.clj](check.clj), which
-compares each `;; =>` comment with the real result and each `;; prints:`
-line with the real output (a leading `...` stands for a timestamp). Blocks
-fenced as `clojure no-run` are only shown. Run it after changing behaviour:
+Every `clojure` block on these pages is run by [check.clj](check.clj).
+Blocks fenced as `clojure no-run` are only shown. After each form it checks:
+
+- `;; => value`: the result, compared with `=`. When it contains `...`, it
+  is compared as printed text, `...` standing for text that changes (an
+  id, a time).
+- `;; throws: Class: message`: the form throws this.
+- `;; prints:` and the lines under it: the whole printed output, in order.
+  Blank lines and indentation are ignored, `...` within a line stands for
+  any text (a timestamp, an id), and a line of just `...` for any number
+  of lines (a stack trace).
+
+Run it after changing behaviour:
 
 ```
 clojure -M docs/check.clj
 ```
 
-It ends with "N pages, 0 failing" and exits 1 when a page is wrong. Files a
-page writes go under `out/docs/`, which the run removes again.
+It ends with "N pages, 0 failing" and exits 1 when a page is wrong; for a
+wrong `prints:` it shows what was really printed. Files a page writes go
+under `out/docs/`, which the run removes again.

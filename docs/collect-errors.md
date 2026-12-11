@@ -1,62 +1,93 @@
 # `collect-errors`
 
-All the error entries of several buckets, in order, each tagged with
-`:bucket`, the id of the bucket it came from. The buckets themselves are not
-combined (that is [`gather`](gather.md)'s job).
+`collect-errors` lists the errors of several buckets in one vector, each
+tagged with the bucket it came from. The buckets themselves are left as
+they are.
+
+## What this page calls
+
+- `legacy/order-total`: existing code. It returns the total of order
+  lines and throws for a fruit it has no price for or a bad quantity.
+- `wrap`: calls a legacy function and returns a bucket with the call traced
+  in its logs (see [`wrap`](wrap.md)).
+- `reserve/collect-errors`: the function this page is about.
+- `error/handle`: prints error entries the way [`spill`](spill.md) does.
+- `spouts/drain-id`: takes the id out of a bucket (see
+  [`drain-*`](drains.md)).
+
+## How `collect-errors` works
 
 ```clojure no-run
 (reserve/collect-errors buckets)   ; => [{:message ... :bucket "<id>"} ...]
 ```
 
-## Basic usage
+1. Take each bucket's `:errors`, in order.
+2. Tag each entry with `:bucket`, the id of the bucket it came from
+   (unless it already has one, from an earlier gather).
+3. Return them all in one vector.
+
+[`gather`](gather.md) collects the same errors, but also combines the
+buckets into one failed bucket. `collect-errors` only reports.
+
+## Before: the legacy code
+
+Running orders one by one, the legacy way to collect failures is a `try`
+around each call:
 
 ```clojure
-(let [results (map shop/checkout ["apple:4" "kiwi:2" "fig:1"])
-      errors (reserve/collect-errors results)]
-  [(map :message errors)
-   (= (map :bucket errors) (map :id (filter b/failed? results)))])
-;; => [("no price for kiwi" "no price for fig") true]
+(defn failures [orders]
+  (into []
+        (keep (fn [lines]
+                (try
+                  (legacy/order-total lines)
+                  nil
+                  (catch Exception e
+                    {:order lines :message (ex-message e)}))))
+        orders))
+
+(failures [["apple:4"] ["kiwi:2"] ["pear:x"]])
+;; => [{:order ["kiwi:2"], :message "no price for kiwi"} {:order ["pear:x"], :message "bad quantity in \"pear:x\""}]
+;; prints:
+;;   pricing 4 x apple
+;;   pricing 2 x kiwi
 ```
 
-## Starting from legacy code
+Each failure is a message, and the stack trace and data are gone.
 
-Run legacy calls one by one, keep the successful values, and list every
-failure with the input it came from:
+## After: with `collect-errors`
+
+Wrap each order, keep the buckets, and collect their errors. The `:bucket`
+tag leads back to the order:
 
 ```clojure
-(let [lines ["apple:4" "kiwi:2" "pear:x"]
-      results (map (fn [line] (wrap {:fn-name "order-total"} legacy/order-total [line])) lines)
-      line-of (zipmap (map :id results) lines)]
-  (map (fn [error] [(line-of (:bucket error)) (:message error)])
-       (reserve/collect-errors results)))
-;; => (["kiwi:2" "no price for kiwi"] ["pear:x" "bad quantity in \"pear:x\""])
+(def orders [["apple:4"] ["kiwi:2"] ["pear:x"]])
+
+(def results (map (fn [lines] (wrap legacy/order-total lines)) orders))  ;; one bucket per order
+
+(-> (reserve/collect-errors results)  ;; every bucket's errors, each tagged with its bucket's id
+    (error/handle :out :stdout))      ;; print them as spill would
+;; prints:
+;;   error 1/2: ExceptionInfo: no price for kiwi
+;;     from bucket: ...
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   error 2/2: ExceptionInfo: bad quantity in "pear:x"
+;;     from bucket: ...
+;;     ex-data: {:line "pear:x"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: bad quantity in "pear:x"
+;;   ...
+
+(let [order-of (zipmap (map spouts/drain-id results) orders)]                       ;; bucket id -> the order it ran
+  (mapv (fn [error] {:order (order-of (:bucket error)) :message (:message error)})  ;; the order an error came from
+        (reserve/collect-errors results)))
+;; => [{:order ["kiwi:2"], :message "no price for kiwi"} {:order ["pear:x"], :message "bad quantity in \"pear:x\""}]
 ```
 
-## In a bucket-friendly codebase
-
-Keep processing the good results while building an error report for the
-rest:
-
-```clojure
-(let [results (map shop/checkout ["apple:4" "kiwi:2" "pear:2"])]
-  {:totals (->> results
-                (remove b/failed?)
-                (map (comp :total spouts/drain-value)))
-   :errors (map :message (reserve/collect-errors results))})
-;; => {:totals (2.0 1.5), :errors ("no price for kiwi")}
-```
-
-## With other bucket functions
-
-[`gather`](gather.md) gives the same errors, but makes one failed bucket of
-everything; `collect-errors` leaves the buckets as they are:
-
-```clojure
-(let [results (map shop/checkout ["kiwi:2" "pear:2"])]
-  (= (map :message (spouts/drain-errors (b/gather results)))
-     (map :message (reserve/collect-errors results))))
-;; => true
-```
+Each error keeps its exception, data and stack trace, and each bucket its
+trace of the call, for a closer look.
 
 ## See also
 

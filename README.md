@@ -245,9 +245,9 @@ ends the process with status 1:
 ;; out/import/<timestamp>-nightly-value.edn   the result
 ```
 
-Every function has its own page in [docs/](docs/README.md): basic usage,
-starting from legacy code, in a bucket-friendly codebase, and combined with
-the other functions. More worked cases, each with its output, are in
+Every function has its own page in [docs/](docs/README.md): what it does
+inside, the monad operation it is built on (where there is one), and
+legacy code before and after using it, with the full output of each. More worked cases, each with its output, are in
 [examples/usecases.md](examples/usecases.md) (the core API) and
 [examples/wrapping.md](examples/wrapping.md) (`wrap`, `fill`, secrets).
 

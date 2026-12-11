@@ -1,63 +1,63 @@
 # `log-metrics`
 
-Counts and timing of a bucket's logs: how many entries, how many per level,
-the first and last timestamps and the time between them (in milliseconds).
+`log-metrics` counts a bucket's log entries, per level, and measures the
+time between the first and the last: a quick way to see how long a call
+took and whether anything was skipped.
+
+## What this page calls
+
+- `legacy/order-total`: existing code. It returns the total of order
+  lines, printing each line it prices.
+- `wrap`: calls a legacy function and returns a bucket with the call traced
+  in its logs (see [`wrap`](wrap.md)).
+- `shop/checkout`, `shop/add-shipping`: a step and a plain function
+  written for bucket.
+- `reserve/log-metrics`: the function this page is about.
+
+## How `log-metrics` works
 
 ```clojure no-run
 (reserve/log-metrics bucket)
-;; => {:total-logs n :log-levels {:info n ...} :first-timestamp t :last-timestamp t :time-span ms}
 ```
 
-## Basic usage
+It reads the `:logs` vector and returns:
+- `:total-logs`: the number of entries;
+- `:log-levels`: how many of each level, like `{:info 5 :warning 1}`;
+- `:first-timestamp`, `:last-timestamp`: the `:time` of the first and last
+  entries, in epoch milliseconds;
+- `:time-span`: the milliseconds between them (`nil` with fewer than two
+  entries).
+
+## Before: the legacy code
+
+How long did this take? The legacy code doesn't say:
 
 ```clojure
-(-> (shop/checkout "pear:2")
-    reserve/log-metrics
-    (select-keys [:total-logs :log-levels]))
-;; => {:total-logs 2, :log-levels {:info 2}}
-
-;; a skipped step shows up as a warning
-(-> (b/grab "kiwi:2")
-    (b/pass shop/checkout)
-    (b/stir-in shop/add-shipping)
-    reserve/log-metrics
-    :log-levels)
-;; => {:info 1, :warning 1}
+(legacy/order-total ["apple:4" "pear:2"])
+;; => 3.5
+;; prints:
+;;   pricing 4 x apple
+;;   pricing 2 x pear
 ```
 
-## Starting from legacy code
-
-How long did a legacy call take, between its first and last log line?
+## After: with `log-metrics`
 
 ```clojure
-;; a zero-argument function is called as ((wrap f))
-(let [metrics (reserve/log-metrics ((wrap (fn [] (Thread/sleep 20) :done))))]
-  [(:total-logs metrics) (>= (:time-span metrics) 20)])
-;; => [4 true]
+(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
+    reserve/log-metrics)                            ;; count and time its logs
+;; => {:total-logs 6, :log-levels {:info 6}, :first-timestamp ..., :last-timestamp ..., :time-span ...}
 ```
 
-## In a bucket-friendly codebase
-
-Alert on warnings in a batch run: skipped steps are logged as warnings, so
-their count is a quick signal:
-
-```clojure
-(let [run (b/gather-with (b/brigade shop/checkout (b/bucketize shop/add-shipping))
-                         ["apple:4" "kiwi:2" "fig:1"])
-      warnings (get-in (reserve/log-metrics run) [:log-levels :warning] 0)]
-  (if (pos? warnings) (str warnings " steps skipped") "clean run"))
-;; => "2 steps skipped"
-```
-
-## With other bucket functions
-
-Combine with [`summarize`](summarize.md) for a compact report of a run:
+The six entries are the trace of the call; the time span is how long it
+ran. A skipped step shows up as a warning, which makes a quick alert for a
+batch run:
 
 ```clojure
-(let [run (b/gather-with shop/checkout ["apple:4" "pear:2"])]
-  (merge (select-keys (reserve/summarize run) [:error-count])
-         (select-keys (reserve/log-metrics run) [:total-logs])))
-;; => {:error-count 0, :total-logs 4}
+(-> (b/grab "kiwi:2")              ;; a new bucket holding "kiwi:2"
+    (b/pass shop/checkout)         ;; run checkout on the contents: it fails; its error is poured in
+    (b/stir-in shop/add-shipping)  ;; failed: skipped, with a warning
+    reserve/log-metrics)           ;; count and time its logs
+;; => {:total-logs 2, :log-levels {:info 1, :warning 1}, :first-timestamp ..., :last-timestamp ..., :time-span ...}
 ```
 
 ## See also

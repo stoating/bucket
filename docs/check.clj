@@ -1,13 +1,19 @@
 (ns check
   "Runs every page in docs/: each ```clojure block is evaluated, form by form,
-   in a namespace of its own (see `page-requires`). Two kinds of comment after
-   a form are checked:
+   in a namespace of its own (see `page-requires`). Three kinds of comment
+   after a form are checked:
 
    (f x)
-   ;; => {:a 1}          the result, read as EDN and compared with =
+   ;; => {:a 1}          the result, read as EDN and compared with =; when it
+   ;;                    has ..., compared as printed text, ... standing for
+   ;;                    any text (an id, a time)
+   ;; throws: ExceptionInfo: no price for kiwi
+   ;;                    the form throws: class name and message
    ;; prints:
-   ;;   some line        each line must appear in what the form printed
-   ;;   ... INFO  :x     a leading ... stands for a timestamp
+   ;;   some line        the whole output, line by line, in order (blank lines
+   ;;   ... INFO  :x     and indentation are ignored); ... within a line stands
+   ;;   ...              for any text (a timestamp, an id), a line of just ...
+   ;;                    for any number of lines (a stack trace)
 
    Blocks fenced as ```clojure no-run are shown but not run. Prints a report
    and exits 1 when anything fails. Run: clojure -M docs/check.clj"
@@ -18,6 +24,8 @@
 (def page-requires
   "What every page can use without requiring it."
   '[[bucket :as b]
+    [bucket.core.monad :as bucket-monad]
+    [bucket.error :as error]
     [bucket.log :as log]
     [bucket.log.secret :as secret]
     [bucket.spouts :as spouts]
@@ -25,6 +33,7 @@
     [bucket.wrap :refer [wrap]]
     [clojure.string :as str]
     [legacy.shop :as legacy]
+    [monad]
     [shop]])
 
 (def block-pattern #"(?s)```clojure( no-run)?\n(.*?)```")
@@ -43,6 +52,9 @@
 (defn- continuation [line]
   (second (re-find #"^\s*;+\s{2,}(\S.*)$" line)))
 
+(defn- throws-start [line]
+  (second (re-find #"^\s*;+ throws: (.*)$" line)))
+
 (defn- prints-start? [line]
   (boolean (re-find #"^\s*;+ prints:\s*$" line)))
 
@@ -52,42 +64,95 @@
 
 (defn annotations
   "The expectations written after a form that ends on `end-line` (1-based):
-   {:expected \"edn text\" :prints [\"line\" ...]}. Reads a trailing comment
-   on the form's last line, then the comment lines that follow it."
+   {:expected \"edn text\" :throws \"text\" :prints [\"line\" ...]}, :prints
+   only when the form has a prints: comment. Reads a trailing comment on the
+   form's last line, then the comment lines that follow it."
   [lines end-line]
   (let [trailing (some-> (nth lines (dec end-line) nil) (->> (re-find #";+ => (.*)$")) second)
         following (->> (drop end-line lines)
                        (take-while comment-or-blank?))]
     (loop [[line & more] following
            mode nil
-           result (cond-> {:prints []} trailing (assoc :expected trailing))]
+           result (cond-> {} trailing (assoc :expected trailing))]
       (cond
         (nil? line) result
         (expectation-start line) (recur more :expected (assoc result :expected (expectation-start line)))
-        (prints-start? line) (recur more :prints result)
+        (throws-start line) (recur more nil (assoc result :throws (throws-start line)))
+        (prints-start? line) (recur more :prints (assoc result :prints []))
         (and (= mode :expected) (continuation line)) (recur more mode (update result :expected str " " (continuation line)))
         (and (= mode :prints) (continuation line)) (recur more mode (update result :prints conj (continuation line)))
         :else (recur more nil result)))))
 
-(defn- printed-line-present? [out expected-line]
-  (let [needle (str/replace expected-line #"^\.\.\.\s*" "")]
-    (str/includes? out needle)))
+(defn- line-pattern
+  "The matcher of one expected output line: :any-lines for a line of just
+   ..., else a regex where ... stands for any text."
+  [expected-line]
+  (if (= "..." expected-line)
+    :any-lines
+    (->> (str/split expected-line #"\.\.\." -1)
+         (map (fn [part] (java.util.regex.Pattern/quote part)))
+         (str/join ".*")
+         re-pattern)))
+
+(defn- output-lines
+  "The non-blank lines of printed output, trimmed."
+  [out]
+  (->> (str/split-lines out)
+       (map str/trim)
+       (remove str/blank?)))
+
+(defn- lines-match?
+  "True when `patterns` (from line-pattern) match `lines` one by one."
+  [patterns lines]
+  (let [[pattern & more-patterns] patterns
+        [line & more-lines] lines]
+    (cond
+      (empty? patterns)       (empty? lines)
+      (= :any-lines pattern)  (or (lines-match? more-patterns lines)
+                                  (and (seq lines) (lines-match? patterns more-lines)))
+      (empty? lines)          false
+      (re-matches pattern line) (lines-match? more-patterns more-lines)
+      :else                   false)))
+
+(defn- actual-output-comment
+  "What a form printed, written as the prints: comment that would match it."
+  [out]
+  (->> (output-lines out)
+       (map (fn [line] (str "      ;;   " line)))
+       (str/join "\n")))
+
+(defn- wildcard?
+  "Does an expected result use ... for text that changes (ids, times)?"
+  [expected]
+  (str/includes? expected "..."))
+
+(defn- thrown-text [thrown]
+  (str (.getSimpleName (class thrown)) ": " (ex-message thrown)))
 
 (defn- check-form
   "Problems with one evaluated form, as strings."
-  [{:keys [result out thrown]} {:keys [expected prints]}]
+  [{:keys [result out thrown]} {:keys [expected throws prints]}]
   (concat
-   (when thrown
-     [(str "threw " (.getName (class thrown)) ": " (ex-message thrown))])
-   (when (and expected (not thrown))
+   (cond
+     (and thrown (not throws))
+     [(str "threw " (.getName (class thrown)) ": " (ex-message thrown))]
+
+     (and throws (not thrown))
+     [(str "expected it to throw " throws ", but it returned " (pr-str result))]
+
+     (and throws (not= throws (thrown-text thrown)))
+     [(str "expected it to throw " throws "\n      got " (thrown-text thrown))])
+   (when (and expected (not thrown) (wildcard? expected))
+     (when-not (re-matches (line-pattern expected) (pr-str result))
+       [(str "expected " expected "\n      got      " (pr-str result))]))
+   (when (and expected (not thrown) (not (wildcard? expected)))
      (let [[wanted read-error] (try [(edn/read-string {:default tagged-literal} expected) nil]
                                     (catch Exception e [nil e]))]
        (cond
          read-error [(str "can't read the expected value: " expected)]
          (not= wanted result) [(str "expected " expected "\n      got      " (pr-str result))])))
-   (->> prints
-        (remove (partial printed-line-present? out))
-        (map (fn [line] (str "didn't print: " line))))))
+   (when (and prints (not (lines-match? (map line-pattern prints) (output-lines out))))
+     [(str "printed something else; it printed:\n      ;; prints:\n" (actual-output-comment out))])))
 
 (defn- eval-capturing [form]
   (let [writer (java.io.StringWriter.)]

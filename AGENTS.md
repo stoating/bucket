@@ -204,12 +204,25 @@ construct, even if it is a few lines longer.
   helper.
 - Keep docs in step with code: README (including its repository tree),
   namespace docstrings, AGENTS.md, the examples and the pages in `docs/`.
-- A `docs/` page has the sections Basic usage, Starting from legacy code,
-  In a bucket-friendly codebase, With other bucket functions, See also. Its
-  examples use `legacy.shop` and `shop` from `docs/setup.clj`, and state
-  results as `;; =>` and output as `;; prints:` comments, which
-  `docs/check.clj` verifies. A new public function gets a page and a line in
-  `docs/README.md`.
+- A `docs/` page is a walkthrough for a newcomer, with the sections: What
+  this page calls (every function the examples use, one line each), How it
+  works (the internals step by step, and what the output will show), The
+  monad underneath (only for monad operations: the `monad` op on
+  `bucket-monad/instance` next to the bucket function, same input, then the
+  bucket ideas that aren't part of the monad), Before: the legacy code (the
+  `legacy.shop` call as it is), After: with `<fn>` (the same work with the
+  function), optionally In code written for bucket (`shop`), and See also.
+- Show whole outputs, as a program would produce them: end examples with
+  `(spouts/spill bucket :out :stdout)` and give its complete `;; prints:`
+  block, rather than picking parts out of a bucket with `map`/`filter`.
+  Results are `;; =>`, throws `;; throws: Class: message`; `...` stands for
+  timestamps, ids and stack traces. Write each example as a `->` chain
+  (or `let`), one bucket call per line, and give every bucket call an
+  aligned end-of-line `;;` comment saying how to read it: what it does and
+  which bucket comes out (a new one, or the same one continued).
+  `docs/check.clj` verifies all of it,
+  printed output line by line. A new public function gets a page and a
+  line in `docs/README.md`.
 
 ### How to work with the maintainer
 

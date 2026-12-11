@@ -1,89 +1,115 @@
 # `pour-in`
 
-Pour one bucket into another: the values combine, logs and errors are
-collected, meta merges. The filled bucket (the first argument) keeps its id
-and name, so in a `->` chain the threaded bucket is the one that continues.
+`pour-in` pours one bucket into another: the values combine, the logs and
+errors of both are kept, and the bucket being filled keeps its identity.
+
+## What this page calls
+
+- `legacy/parse-line` and `legacy/unit-price`: existing code. One parses
+  `"pear:2"` into `{:sku "pear" :qty 2}`, the other looks up the price of
+  one fruit. Both throw on bad input.
+- `wrap`: calls a legacy function and returns a bucket with the call traced
+  in its logs (see [`wrap`](wrap.md)).
+- `spouts/pour-in`: the function this page is about.
+- `spouts/spill`: prints a bucket's logs, errors and value, then returns
+  the value. Here it also prints the name, with `:name-out`.
+
+## How `pour-in` works
 
 ```clojure no-run
 (spouts/pour-in to-bucket from-bucket)
 (spouts/pour-in to-bucket from-bucket :type :auto :logs :concat :errors :collect :meta :merge :name "...")
 ```
 
-`:type` says how the values combine. `:auto` (default) picks by type: maps
-merge, sequences concatenate, sets union, a function is applied to the other
-value, `nil` gives the other value, anything else becomes `[from to]`. Or
-`:stir-in`, `:gather`, `:drop`, or a function `(fn [from to] ...)`.
+The first argument is the bucket being filled, so in a `->` chain the
+threaded bucket is the one that continues: `(-> order (spouts/pour-in shipping))`.
 
-## Basic usage
+1. **Identity**: the result keeps `to-bucket`'s id and name.
+2. **Logs**: `from-bucket`'s first, then `to-bucket`'s. Entries poured in
+   are tagged with the id of `from-bucket`.
+3. **Errors**: both buckets' errors are kept.
+4. **Meta**: merged, `to-bucket`'s keys winning.
+5. **Value**: if either bucket failed, the values aren't combined and the
+   value is `nil`. Otherwise `:type` says how they combine. `:auto`
+   (default) picks by type: maps merge, sequences concatenate, sets
+   union, a function is applied to the other value, `nil` gives the other
+   value, anything else becomes `[from to]`. Or `:stir-in`, `:gather`,
+   `:drop`, or a function `(fn [from to] ...)`.
 
-```clojure
-(let [order (b/grab {:sku "pear" :qty 2} :name "order-7")
-      shipping (b/grab {:carrier "post" :days 2})]
-  (-> order
-      (spouts/pour-in shipping)
-      (select-keys [:name :value])))
-;; => {:name "order-7", :value {:carrier "post", :days 2, :sku "pear", :qty 2}}
+`pour-in` is not a monad operation. [`gather`](gather.md) is the monadic
+way to combine buckets; it makes a new one.
 
-;; sequences concatenate, from first
-(spouts/drain-value (spouts/pour-in (b/grab [3 4]) (b/grab [1 2])))
-;; => [1 2 3 4]
+## Before: the legacy code
 
-;; choose the combination
-(spouts/drain-value (spouts/pour-in (b/grab 10) (b/grab 5) :type (fn [from to] (+ from to))))
-;; => 15
-```
-
-If either bucket failed, the values aren't combined and all errors are kept:
+Combining two legacy results is done by hand, and anything that goes
+wrong in one call stops everything:
 
 ```clojure
-(let [result (spouts/pour-in (b/grab {:sku "pear"}) (b/grab nil :errors ["no shipping quote"]))]
-  [(spouts/drain-value result) (map :message (spouts/drain-errors result))])
-;; => [nil ("no shipping quote")]
+(assoc (legacy/parse-line "pear:2") :unit (legacy/unit-price "pear"))
+;; => {:sku "pear", :qty 2, :unit 0.75}
+
+(assoc (legacy/parse-line "kiwi:2") :unit (legacy/unit-price "kiwi"))
+;; throws: ExceptionInfo: no price for kiwi
 ```
 
-## Starting from legacy code
+## After: with `pour-in`
 
-Combine the results of two legacy calls, each made safe with
-[`wrap`](wrap.md), into one bucket with both traces:
+Wrap each call and pour the price into the parsed line. The `:type`
+function says where the price goes:
 
 ```clojure
-(let [item (wrap legacy/parse-line "pear:2")
-      unit (wrap (fn [line] {:unit (legacy/unit-price (:sku (legacy/parse-line line)))}) "pear:2")
-      combined (spouts/pour-in item unit)]
-  [(spouts/drain-value combined)
-   (count (filter (fn [entry] (str/starts-with? (:value entry) "-->")) (spouts/drain-logs combined)))])
-;; => [{:unit 0.75, :sku "pear", :qty 2} 2]
+(defn add-unit-price [unit item]
+  (assoc item :unit unit))
+
+(-> (wrap legacy/parse-line (b/grab "pear:2" :name "line-1"))              ;; call parse-line on a bucket named line-1: line-1 continues, with the result and trace
+    (spouts/pour-in (wrap legacy/unit-price "pear") :type add-unit-price)  ;; pour a second call's bucket into line-1
+    (spouts/spill :out :stdout :name-out :stdout))                         ;; print line-1, its name first; return its value
+;; => {:sku "pear", :qty 2, :unit 0.75}
+;; prints:
+;;   === Bucket Name ===
+;;   "line-1"
+;;   ... INFO    :--> legacy.shop/unit-price
+;;   ... INFO    :    args: ["pear"]
+;;   ... INFO    :    returning: 0.75
+;;   ... INFO    :<-- legacy.shop/unit-price
+;;   ... INFO    :--> legacy.shop/parse-line
+;;   ... INFO    :    args: ["pear:2"]
+;;   ... INFO    :    returning: {:sku "pear", :qty 2}
+;;   ... INFO    :<-- legacy.shop/parse-line
+;;   === Bucket Value ===
+;;   {:sku "pear", :qty 2, :unit 0.75}
 ```
 
-## In a bucket-friendly codebase
-
-Enrich a record step by step from separate sources, keeping one identity:
+The result is still `line-1`, and the logs hold both calls: the price
+lookup that was poured in, then the parsing. When one side fails:
 
 ```clojure
-(defn shipping-quote [item]
-  (b/grab {:shipping (if (> (:total item) 3) 0 4.99)}
-          :logs (log/log [] "quoted shipping")))
-
-(let [priced (shop/checkout "plum:3")]
-  (-> priced
-      (spouts/pour-in (b/pass priced shipping-quote))
-      spouts/drain-value))
-;; => {:sku "plum", :qty 3, :total 3.75, :shipping 0}
+(-> (wrap legacy/parse-line (b/grab "kiwi:2" :name "line-2"))              ;; call parse-line on a bucket named line-2: line-2 continues, with the result and trace
+    (spouts/pour-in (wrap legacy/unit-price "kiwi") :type add-unit-price)  ;; pour a second call's bucket into line-2
+    (spouts/spill :out :stdout :name-out :stdout))                         ;; print line-2, its name first; return its value
+;; => nil
+;; prints:
+;;   === Bucket Name ===
+;;   "line-2"
+;;   ... INFO    :--> legacy.shop/unit-price
+;;   ... INFO    :    args: ["kiwi"]
+;;   ... INFO    :<-- legacy.shop/unit-price
+;;   ... INFO    :--> legacy.shop/parse-line
+;;   ... INFO    :    args: ["kiwi:2"]
+;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
+;;   ... INFO    :<-- legacy.shop/parse-line
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     from bucket: ...
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   === Bucket Value ===
+;;   nil
 ```
 
-`:meta :snapshot` keeps a history of the buckets poured in under
-`:previous-buckets`.
-
-## With other bucket functions
-
-[`gather`](gather.md) combines many buckets into a new one with a vector
-value; `pour-in` fills an existing bucket from another, keeping its
-identity. With `:type :gather`, `pour-in` gives the pair instead of merging:
-
-```clojure
-(spouts/drain-value (spouts/pour-in (b/grab {:a 1}) (b/grab {:b 2}) :type :gather))
-;; => [{:b 2} {:a 1}]
-```
+The error came from the poured-in bucket, so it says which bucket that
+was.
 
 ## See also
 

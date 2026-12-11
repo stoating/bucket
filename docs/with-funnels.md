@@ -1,66 +1,111 @@
 # `with-funnels`
 
-Funnel some targets, call a function of no arguments, then undo the
-funneling, even if the function throws. Targets that were already funneled
-stay funneled. Returns what the function returns.
+`with-funnels` funnels some functions for the length of one call, then
+undoes it, even if the call throws. Use it to look inside code for one
+investigation, or one test, and leave everything as it was.
+
+## What this page calls
+
+- `legacy/order-total`, `legacy/unit-price`: existing code. `order-total`
+  prices each line with `unit-price`, printing as it goes.
+- `b/with-funnels`: the function this page is about.
+- `b/fill`: calls a function and records the funneled calls it makes (see
+  [`fill`](fill.md)).
+- `spouts/spill`: prints a bucket's logs, errors and value, then returns
+  the value.
+
+## How `with-funnels` works
 
 ```clojure no-run
 (b/with-funnels [targets ...] (fn [] ...))
 ```
 
-## Basic usage
+1. **Funnel the targets** (vars or namespaces, as for
+   [`funnel!`](funnel.md)), remembering which were newly funneled.
+2. **Call the function** of no arguments.
+3. **Unfunnel** what step 1 funneled, in a `finally`, so it happens even
+   when the function throws. Targets that were already funneled stay
+   funneled.
+4. **Return** what the function returned.
+
+## Before: the legacy code
 
 ```clojure
-(b/with-funnels ['legacy.shop]
-  (fn [] (legacy/unit-price "pear")))
-;; => 0.75
-
-;; nothing is left funneled afterwards
-(spouts/drain-logs (b/fill legacy/unit-price "pear"))
-;; => []
+(legacy/order-total ["plum:1"])
+;; => 1.25
+;; prints:
+;;   pricing 1 x plum
 ```
 
-## Starting from legacy code
-
-Look inside legacy code for one investigation, and leave the system exactly
-as it was:
+## After: with `with-funnels`
 
 ```clojure
-(->> (b/with-funnels ['legacy.shop]
-       (fn [] (b/fill legacy/order-total ["plum:1"])))
-     spouts/drain-logs
-     (map :value)
-     (filter (fn [line] (str/starts-with? line "-->"))))
-;; => ("--> legacy.shop/order-total" "--> legacy.shop/parse-line" "--> legacy.shop/line-total" "--> legacy.shop/unit-price")
+(b/with-funnels ['legacy.shop]                  ;; funnel legacy.shop while this runs
+  (fn []
+    (-> (b/fill legacy/order-total ["plum:1"])  ;; call order-total: a new bucket with every funneled call
+        (spouts/spill :out :stdout))))          ;; print the bucket; return its value
+;; => 1.25
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["plum:1"]]
+;;   ... INFO    :    --> legacy.shop/parse-line
+;;   ... INFO    :        args: ["plum:1"]
+;;   ... INFO    :        returning: {:sku "plum", :qty 1}
+;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/line-total
+;;   ... INFO    :        args: [{:sku "plum", :qty 1}]
+;;   ... INFO    :        pricing 1 x plum
+;;   ... INFO    :        --> legacy.shop/unit-price
+;;   ... INFO    :            args: ["plum"]
+;;   ... INFO    :            returning: 1.25
+;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
+;;   ... INFO    :        returning: 1.25
+;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
+;;   ... INFO    :    returning: 1.25
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   === Bucket Value ===
+;;   1.25
 ```
 
-## In a bucket-friendly codebase
-
-In tests, scope the funneling to the test so it never leaks into others:
+Afterwards nothing is funneled, so a `fill` records only the value and the
+printed output:
 
 ```clojure
-(defn trace-of [targets f & args]
-  (b/with-funnels targets
-    (fn [] (->> (apply b/fill f args)
-                spouts/drain-logs
-                (map :value)))))
-
-;; pass the var: the function value was taken before with-funnels funneled it
-(trace-of [#'shop/add-shipping] #'shop/add-shipping {:total 1.0})
-;; => ("--> shop/add-shipping" "args: [{:total 1.0}]" "returning: {:total 5.99}" "<-- shop/add-shipping")
+(-> (b/fill legacy/order-total ["plum:1"])  ;; nothing funneled now: only the value and output
+    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+;; => 1.25
+;; prints:
+;;   ... INFO    :pricing 1 x plum
+;;   === Bucket Value ===
+;;   1.25
 ```
 
-## With other bucket functions
+## In code written for bucket
 
-Any bucket code can run inside: here a whole batch through
-[`gather-with`](gather-with.md) and [`fill`](fill.md):
+In tests, scope the funneling to the test so it never leaks into other
+tests:
 
 ```clojure
-(b/with-funnels [#'legacy/unit-price]
-  (fn [] (->> [["apple:4"] ["pear:2"]]
-              (b/gather-with (partial b/fill legacy/order-total))
-              spouts/drain-value)))
-;; => [2.0 1.5]
+(defn traced [targets f & args]
+  (b/with-funnels targets            ;; funnel the targets while this runs
+    (fn [] (apply b/fill f args))))  ;; call f: a new bucket with every funneled call
+
+(-> (traced [#'legacy/unit-price] legacy/order-total ["apple:4" "pear:2"])  ;; only unit-price is recorded
+    (spouts/spill :out :stdout))                                            ;; print the bucket; return its value
+;; => 3.5
+;; prints:
+;;   ... INFO    :pricing 4 x apple
+;;   ... INFO    :--> legacy.shop/unit-price
+;;   ... INFO    :    args: ["apple"]
+;;   ... INFO    :    returning: 0.5
+;;   ... INFO    :<-- legacy.shop/unit-price
+;;   ... INFO    :pricing 2 x pear
+;;   ... INFO    :--> legacy.shop/unit-price
+;;   ... INFO    :    args: ["pear"]
+;;   ... INFO    :    returning: 0.75
+;;   ... INFO    :<-- legacy.shop/unit-price
+;;   === Bucket Value ===
+;;   3.5
 ```
 
 ## See also

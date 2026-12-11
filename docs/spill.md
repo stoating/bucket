@@ -1,8 +1,19 @@
 # `spill`
 
-The end of a chain: print or save what happened, then return the value. By
-default the logs, errors and value go to stdout and to files; meta, id, name
-and the whole bucket are off until you ask for them.
+`spill` is the end of a chain: it prints or saves what happened, then
+returns the value, so the rest of the program can use it.
+
+## What this page calls
+
+- `legacy/order-total`: existing code. It returns the total of order
+  lines, printing each line it prices, and throws for a fruit it has no
+  price for.
+- `wrap`: calls a legacy function and returns a bucket with the call traced
+  in its logs (see [`wrap`](wrap.md)).
+- `spouts/spill`: the function this page is about.
+- `slurp`, `println`: read the files `spill` wrote, and show them.
+
+## How `spill` works
 
 ```clojure no-run
 (spouts/spill bucket)
@@ -10,9 +21,13 @@ and the whole bucket are off until you ask for them.
 (spouts/spill bucket :out :file :error-out :both :dir "out/run" :name "nightly")
 ```
 
+`spill` prints the parts of the bucket in this order: id, name, logs,
+meta, errors, value, whole bucket. Each part goes to `:none`, `:stdout`,
+`:file` or `:both`:
+
 | Option | Default | Choices / meaning |
 |---|---|---|
-| `:out` | `:both` | where value, logs and errors go: `:none` `:stdout` `:file` `:both` |
+| `:out` | `:both` | where value, logs and errors go |
 | `:value-out` `:log-out` `:error-out` | `:out` | override `:out` for one part |
 | `:meta-out` `:id-out` `:name-out` `:bucket-out` | `:none` | turn on the other parts |
 | `:exit` | `:continue` | on errors: `:continue`, or `:success` / `:fail` to end the process |
@@ -21,91 +36,100 @@ and the whole bucket are off until you ask for them.
 | `:timestamp?` | `true` | prefix file names with a timestamp |
 | `:require-value` | `false` | throw when the value is `nil` |
 
-## Basic usage
+What each part looks like on stdout:
+- **logs**: one line per entry, `<time> - <LEVEL> :<text>`, indented to
+  show nesting (a traced call's body is indented under its `-->` line);
+- **errors**: only when there are any, as `error i/n: <message>`, then
+  where it came from, its data, and for an exception its stack trace;
+- **value**: under `=== Bucket Value ===`, pretty-printed;
+- secrets are redacted everywhere.
+
+With `:exit :fail`, a failed bucket ends the process with status 1: a
+script run by cron or CI then reports the failure. Only use it in scripts.
+
+## Before: the legacy code
+
+Legacy code prints as it goes and returns a value. The output is
+scattered over the console, without times, and is gone once it scrolls
+away:
 
 ```clojure
-(spouts/spill (shop/checkout "pear:2") :out :stdout)
-;; => {:sku "pear", :qty 2, :total 1.5}
+(legacy/order-total ["apple:4" "pear:2"])
+;; => 3.5
 ;; prints:
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   pricing 4 x apple
+;;   pricing 2 x pear
+```
+
+## After: with `spill`
+
+Spill the bucket of a wrapped call to stdout: the trace, then the value,
+which is also returned:
+
+```clojure
+(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
+    (spouts/spill :out :stdout))                    ;; print logs, errors and value; return the value
+;; => 3.5
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "pear:2"]]
+;;   ... INFO    :    pricing 4 x apple
+;;   ... INFO    :    pricing 2 x pear
+;;   ... INFO    :    returning: 3.5
+;;   ... INFO    :<-- legacy.shop/order-total
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :total 1.5}
+;;   3.5
+```
 
-;; nothing printed, just the value
-(spouts/spill (shop/checkout "pear:2") :out :none)
-;; => {:sku "pear", :qty 2, :total 1.5}
+In a script, write the same to files instead. With `:out :file`, the
+logs go to `<name>.log`, the errors to `<name>.err` and the value to
+`<name>-value.edn`; only the value's path is printed:
 
-;; a failed bucket: errors are reported, the value is nil
-(spouts/spill (shop/checkout "kiwi:2") :out :stdout :value-out :none)
+```clojure
+(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])                                ;; call order-total: a failed bucket with the trace
+    (spouts/spill :out :file :dir "out/docs" :name "nightly" :timestamp? false))  ;; write each part to a file; return the value
 ;; => nil
 ;; prints:
-;;   error 1/1: no price for kiwi
+;;   Value written to: out/docs/nightly-value.edn
+
+(println (slurp "out/docs/nightly.log"))  ;; the logs, as spill wrote them
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
+;;   ... INFO    :    pricing 4 x apple
+;;   ... INFO    :    pricing 2 x kiwi
+;;   ... INFO    :<-- legacy.shop/order-total
+
+(println (slurp "out/docs/nightly.err"))  ;; the errors
+;; prints:
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
 ```
 
 Ask for the other parts by name:
 
 ```clojure
-(spouts/spill (b/grab 1 :name "order-7" :meta {:channel "web"})
-              :out :none :name-out :stdout :meta-out :stdout)
+(-> (b/grab {:sku "pear"} :name "order-7" :meta {:channel "web"})     ;; a new bucket with a name and meta
+    (spouts/spill :out :stdout :name-out :stdout :meta-out :stdout))  ;; print the name and meta too
+;; => {:sku "pear"}
 ;; prints:
-;;   order-7
-;;   :channel "web"
-```
-
-## Starting from legacy code
-
-Spill the result of a wrapped legacy call to see its trace, its printed
-output and its exception, without a debugger:
-
-```clojure
-(spouts/spill (wrap legacy/order-total ["apple:4" "kiwi:2"]) :out :stdout)
-;; => nil
-;; prints:
-;;   --> legacy.shop/order-total
-;;   pricing 4 x apple
-;;   error 1/1: ExceptionInfo: no price for kiwi
-```
-
-## In a bucket-friendly codebase
-
-In a script, spill once at the end: logs and errors go to the console and to
-files, and `:exit :fail` turns a failure into a non-zero exit status for
-cron or CI (left out here, so the docs keep running):
-
-```clojure
-(spouts/spill (b/gather-with shop/checkout ["apple:4" "pear:2"])
-              :out :file :dir "out/docs" :name "nightly" :timestamp? false)
-;; prints:
-;;   Value written to: out/docs/nightly-value.edn
-
-(->> (.listFiles (java.io.File. "out/docs"))
-     (map (fn [file] (.getName file)))
-     (filter (fn [file-name] (str/starts-with? file-name "nightly")))
-     sort)
-;; => ("nightly-value.edn" "nightly.log")
+;;   === Bucket Name ===
+;;   "order-7"
+;;   === Bucket Metadata ===
+;;   {:channel "web"}
+;;   === Bucket Value ===
+;;   {:sku "pear"}
 ```
 
 `:require-value true` catches a chain that quietly produced `nil`:
 
 ```clojure
-(try (spouts/spill (b/grab nil) :out :none :require-value true)
-     (catch Exception e (ex-message e)))
-;; => "spill: the bucket's value is nil, but :require-value is true. Pass :require-value false to allow a nil value."
-```
-
-## With other bucket functions
-
-`spill` returns the value, so it ends a `->` chain of
-[`pass`](pass.md), [`stir-in`](stir-in.md) and [`recover`](recover.md)
-directly:
-
-```clojure
-(-> (b/grab "kiwi:2")
-    (b/pass shop/checkout)
-    (b/recover (fn [_errors] (b/grab {:status :needs-review})))
-    (spouts/spill :out :none))
-;; => {:status :needs-review}
+(-> (b/grab nil)                                    ;; a new bucket holding nil
+    (spouts/spill :out :none :require-value true))  ;; a nil value is a mistake here: throws
+;; throws: ExceptionInfo: spill: the bucket's value is nil, but :require-value is true. Pass :require-value false to allow a nil value.
 ```
 
 ## See also

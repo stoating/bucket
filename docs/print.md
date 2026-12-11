@@ -1,66 +1,103 @@
 # `print`
 
-Print the whole bucket (id, name, meta, value, logs, errors) with secrets
-redacted, to stdout and/or an `.edn` file.
+`print` shows the whole bucket, every key, as it is stored: useful when
+you want to see the raw map rather than [`spill`](spill.md)'s formatted
+report.
+
+## What this page calls
+
+- `legacy/parse-line`: existing code. It turns `"pear:2"` into
+  `{:sku "pear" :qty 2}`.
+- `wrap`: calls a legacy function and returns a bucket with the call traced
+  in its logs (see [`wrap`](wrap.md)).
+- `secret/mark`: marks a value as secret.
+- `b/print`: the function this page is about.
+
+## How `print` works
 
 ```clojure no-run
 (b/print bucket)
 (b/print bucket :out :both :dir "..." :name "..." :timestamp? true)
 ```
 
-`:out` is `:both` (default), `:stdout`, `:file` or `:none`.
+1. **Hide secrets**: marked values and flagged keys become `<redacted>`.
+2. **Print the map** under `=== Bucket ===`, pretty-printed: `:id`,
+   `:meta`, `:value`, `:logs` (each entry with its `:time`, `:level`,
+   `:indent` and text) and `:errors`, then `:name` if there is one.
+3. **Or write it** to `<name>-bucket.edn` (`:out :file`), in `out/<name>/`
+   for a named bucket unless `:dir` says otherwise, and print the path.
 
-## Basic usage
+`:out` is `:both` (default), `:stdout`, `:file` or `:none`. `print`
+returns `nil`.
+
+## Before: the legacy code
 
 ```clojure
-(b/print (b/grab {:sku "pear"} :name "order-7") :out :stdout)
+(legacy/parse-line "pear:2")
+;; => {:sku "pear", :qty 2}
+```
+
+## After: with `print`
+
+```clojure
+(-> (wrap legacy/parse-line "pear:2")  ;; call parse-line: a new bucket with the result and trace
+    (b/print :out :stdout))            ;; print every key of the bucket
 ;; prints:
 ;;   === Bucket ===
-;;   :name "order-7"
-;;   :value {:sku "pear"}
+;;   {:id "...",
+;;    :meta {},
+;;    :value {:sku "pear", :qty 2},
+;;    :logs
+;;    [{:indent 0,
+;;      :time ...,
+;;      :level :info,
+;;      :value "--> legacy.shop/parse-line",
+;;      :indent-next 4}
+;;     {:indent 4,
+;;      :time ...,
+;;      :level :info,
+;;      :value "args: [\"pear:2\"]",
+;;      :indent-next 4}
+;;     {:indent 4,
+;;      :time ...,
+;;      :level :info,
+;;      :value "returning: {:sku \"pear\", :qty 2}",
+;;      :indent-next 4}
+;;     {:indent 0,
+;;      :time ...,
+;;      :level :info,
+;;      :value "<-- legacy.shop/parse-line",
+;;      :indent-next 0}],
+;;    :errors []}
+```
 
-(b/print (b/grab 1 :name "order-7") :out :file :dir "out/docs" :timestamp? false)
+Each log entry carries `:indent-next`, the indent of what comes after it,
+which is how nested traces line up.
+
+Secrets stay hidden in the printout:
+
+```clojure
+(-> (b/grab {:user "ann" :card (secret/mark "4242 4242 4242 4242")})  ;; a bucket holding a secret
+    (b/print :out :stdout))                                           ;; print every key; the secret is redacted
+;; prints:
+;;   === Bucket ===
+;;   {:id "...",
+;;    :meta {},
+;;    :value {:user "ann", :card <redacted>},
+;;    :logs [],
+;;    :errors []}
+```
+
+Written to a file instead:
+
+```clojure
+(-> (b/grab {:sku "pear"} :name "order-7")                   ;; a new bucket named order-7
+    (b/print :out :file :dir "out/docs" :timestamp? false))  ;; write it to a file named after it
 ;; prints:
 ;;   Bucket written to: out/docs/order-7-bucket.edn
 ```
 
-## Starting from legacy code
-
-When a wrapped legacy call misbehaves, print the whole bucket to see its
-value, errors and trace at once:
-
-```clojure
-(b/print (wrap legacy/order-total ["apple:4" "kiwi:2"]) :out :stdout)
-;; prints:
-;;   :message "no price for kiwi"
-;;   "--> legacy.shop/order-total"
-```
-
-## In a bucket-friendly codebase
-
-Secrets stay hidden in the printout, whether marked values or flagged keys:
-
-```clojure
-(b/print (b/grab {:user "ann" :card (secret/mark "4242 4242 4242 4242")}) :out :stdout)
-;; prints:
-;;   :card <redacted>
-```
-
-## With other bucket functions
-
-[`spill`](spill.md) prints the parts you choose and returns the value;
-`print` shows everything and returns `nil`. `(spouts/spill b :bucket-out :stdout)`
-includes the same printout among the others. For a quick look in the middle
-of a chain, use `doto`:
-
-```clojure
-(-> (b/grab "pear:2")
-    (b/pass shop/checkout)
-    (doto (b/print :out :none))
-    spouts/drain-value)
-;; => {:sku "pear", :qty 2, :total 1.5}
-```
-
 ## See also
 
-[`spill`](spill.md) · [`serialize-bucket`](serialize-bucket.md) · [index](README.md)
+[`spill`](spill.md) · [`serialize-bucket`](serialize-bucket.md) ·
+[index](README.md)

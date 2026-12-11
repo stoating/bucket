@@ -1,10 +1,23 @@
 # `fill`
 
-Call a function and fill a bucket with what happened: its return value (or
-the exception that escaped it, as an error), everything it printed, and every
-call it made to a [funneled](funnel.md) function. Unlike [`wrap`](wrap.md),
-nothing about the code changes: funneled functions still return plain values
-and throw as before.
+`fill` calls a function and fills a bucket with what happened inside it:
+its return value (or the exception that escaped it), everything it
+printed, and every call it made to a [funneled](funnel.md) function. The
+code being traced doesn't change at all.
+
+## What this page calls
+
+- `legacy/order-total`, `legacy/line-total`: existing code. `order-total`
+  calls `parse-line` and `line-total`, which calls `unit-price`. They
+  print as they go and throw on bad input.
+- `shop/add-shipping`: a plain function written for bucket.
+- `b/funnel!`, `b/unfunnel!`: choose which functions `fill` records (see
+  [`funnel!`](funnel.md)).
+- `b/fill`: the function this page is about.
+- `spouts/spill`: prints a bucket's logs, errors and value, then returns
+  the value.
+
+## How `fill` works
 
 ```clojure no-run
 (b/fill f arg ...)
@@ -13,84 +26,155 @@ and throw as before.
 (partial b/fill f)                     ; a step
 ```
 
+1. **Start a trace** for this call only, and capture what is printed.
+2. **Call `(f arg ...)`.** Each time a funneled function is called inside,
+   it records `--> name`, its `args:`, what it prints, `returning: ...`
+   and `<-- name (caller)`, indented by how deep the call is. Exceptions
+   pass through the code exactly as before, so its own `try`/`catch` still
+   works; the trace records where they were thrown.
+3. **Build the bucket**: the value `f` returned, or, if an exception
+   escaped `f`, that exception as the error; the trace as the logs.
+
 Pass the function and its arguments, not the result of calling it:
 `(b/fill (f x))` has already run `f` before `fill` sees it.
 
-## Basic usage
+[`wrap`](wrap.md) records one call and changes the function into one that
+returns a bucket. `fill` leaves every function as it is and records the
+calls between them.
+
+## Before: the legacy code
 
 ```clojure
-(spouts/drain-value (b/fill + 1 2))
-;; => 3
-
-(map :message (spouts/drain-errors (b/fill / 1 0)))
-;; => ("Divide by zero")
-
-;; printed output is captured, even with nothing funneled
-(->> (b/fill (fn [] (println "working") :done))
-     spouts/drain-logs
-     (map :value))
-;; => ("working")
+(legacy/order-total ["apple:4" "kiwi:2"])
+;; throws: ExceptionInfo: no price for kiwi
+;; prints:
+;;   pricing 4 x apple
+;;   pricing 2 x kiwi
 ```
 
-## Starting from legacy code
+The exception says what went wrong, but not how the code got there.
 
-Funnel the legacy namespace, then fill: you get the whole call tree with
-arguments and results, and the legacy code doesn't know:
+## After: with `fill`
+
+Funnel the legacy namespace, then fill. You get the whole call tree with
+arguments and results:
 
 ```clojure
-(b/funnel! 'legacy.shop)
+(b/funnel! 'legacy.shop)  ;; record calls to legacy.shop's functions, inside fill
 
-(->> (b/fill legacy/line-total {:sku "pear" :qty 2})
-     spouts/drain-logs
-     (map (fn [entry] (str (apply str (repeat (:indent entry) " ")) (:value entry)))))
-;; => ("--> legacy.shop/line-total" "    args: [{:sku \"pear\", :qty 2}]" "    pricing 2 x pear" "    --> legacy.shop/unit-price" "        args: [\"pear\"]" "        returning: 0.75" "    <-- legacy.shop/unit-price (legacy.shop/line-total)" "    returning: 1.5" "<-- legacy.shop/line-total")
+(-> (b/fill legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with every funneled call
+    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
+;; => 3.5
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "pear:2"]]
+;;   ... INFO    :    --> legacy.shop/parse-line
+;;   ... INFO    :        args: ["apple:4"]
+;;   ... INFO    :        returning: {:sku "apple", :qty 4}
+;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/parse-line
+;;   ... INFO    :        args: ["pear:2"]
+;;   ... INFO    :        returning: {:sku "pear", :qty 2}
+;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/line-total
+;;   ... INFO    :        args: [{:sku "apple", :qty 4}]
+;;   ... INFO    :        pricing 4 x apple
+;;   ... INFO    :        --> legacy.shop/unit-price
+;;   ... INFO    :            args: ["apple"]
+;;   ... INFO    :            returning: 0.5
+;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
+;;   ... INFO    :        returning: 2.0
+;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/line-total
+;;   ... INFO    :        args: [{:sku "pear", :qty 2}]
+;;   ... INFO    :        pricing 2 x pear
+;;   ... INFO    :        --> legacy.shop/unit-price
+;;   ... INFO    :            args: ["pear"]
+;;   ... INFO    :            returning: 0.75
+;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
+;;   ... INFO    :        returning: 1.5
+;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
+;;   ... INFO    :    returning: 3.5
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   === Bucket Value ===
+;;   3.5
 ```
 
-When it throws, the trace shows how far it got:
+When it throws, the trace shows how far it got, and which calls the
+exception passed through on its way out:
 
 ```clojure
-(let [bucket (b/fill legacy/order-total ["apple:4" "kiwi:2"])]
-  [(map :message (spouts/drain-errors bucket))
-   (->> (spouts/drain-logs bucket)
-        (map :value)
-        (filter (fn [line] (str/starts-with? line "pricing"))))])
-;; => [("no price for kiwi") ("pricing 4 x apple" "pricing 2 x kiwi")]
+(-> (b/fill legacy/order-total ["apple:4" "kiwi:2"])  ;; it throws: the trace up to the throw, and the error
+    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
+;;   ... INFO    :    --> legacy.shop/parse-line
+;;   ... INFO    :        args: ["apple:4"]
+;;   ... INFO    :        returning: {:sku "apple", :qty 4}
+;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/parse-line
+;;   ... INFO    :        args: ["kiwi:2"]
+;;   ... INFO    :        returning: {:sku "kiwi", :qty 2}
+;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/line-total
+;;   ... INFO    :        args: [{:sku "apple", :qty 4}]
+;;   ... INFO    :        pricing 4 x apple
+;;   ... INFO    :        --> legacy.shop/unit-price
+;;   ... INFO    :            args: ["apple"]
+;;   ... INFO    :            returning: 0.5
+;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
+;;   ... INFO    :        returning: 2.0
+;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
+;;   ... INFO    :    --> legacy.shop/line-total
+;;   ... INFO    :        args: [{:sku "kiwi", :qty 2}]
+;;   ... INFO    :        pricing 2 x kiwi
+;;   ... INFO    :        --> legacy.shop/unit-price
+;;   ... INFO    :            args: ["kiwi"]
+;;   ... ERROR   :            threw ExceptionInfo: no price for kiwi
+;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total, threw)
+;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total, threw)
+;;   ... INFO    :<-- legacy.shop/order-total (threw)
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   === Bucket Value ===
+;;   nil
 
-(b/unfunnel!)
+(b/unfunnel!)  ;; stop recording
 ```
 
-## In a bucket-friendly codebase
+## In code written for bucket
 
 `(partial b/fill f)` is a step, so legacy code can sit in the middle of a
-new pipeline while it's replaced piece by piece:
+new pipeline while it is replaced piece by piece:
 
 ```clojure
-(b/funnel! 'legacy.shop)
+(b/funnel! 'legacy.shop)  ;; record calls to legacy.shop's functions, inside fill
 
-(-> (b/grab {:sku "plum" :qty 2})
-    (b/pass (partial b/fill legacy/line-total))     ; old code
-    (b/stir-in (fn [total] {:total total}))
-    (b/stir-in shop/add-shipping)                   ; new code
-    spouts/drain-value)
+(-> (b/grab {:sku "plum" :qty 2})                ;; a new bucket holding a parsed line
+    (b/pass (partial b/fill legacy/line-total))  ;; run the old code on the contents, traced; pour its result and trace in
+    (b/stir-in (fn [total] {:total total}))      ;; run the fn on the contents; put the result back in: {:total 2.5}
+    (b/stir-in shop/add-shipping)                ;; run add-shipping (new code) on the contents; put the result back in
+    (spouts/spill :out :stdout))                 ;; print the bucket; return its value
 ;; => {:total 7.49}
+;; prints:
+;;   ... INFO    :--> legacy.shop/line-total
+;;   ... INFO    :    args: [{:sku "plum", :qty 2}]
+;;   ... INFO    :    pricing 2 x plum
+;;   ... INFO    :    --> legacy.shop/unit-price
+;;   ... INFO    :        args: ["plum"]
+;;   ... INFO    :        returning: 1.25
+;;   ... INFO    :    <-- legacy.shop/unit-price (legacy.shop/line-total)
+;;   ... INFO    :    returning: 2.5
+;;   ... INFO    :<-- legacy.shop/line-total
+;;   === Bucket Value ===
+;;   {:total 7.49}
 
-(b/unfunnel!)
-```
-
-## With other bucket functions
-
-Name the bucket and give it meta, then gather a batch of legacy calls and
-report every failure:
-
-```clojure
-(b/funnel! 'legacy.shop)
-
-(let [orders [["apple:4"] ["kiwi:2"] ["pear:x"]]
-      batch (b/gather-with (partial b/fill {:meta {:source :legacy}} legacy/order-total) orders)]
-  [(spouts/drain-meta batch) (map :message (spouts/drain-errors batch))])
-;; => [{:source :legacy} ("no price for kiwi" "bad quantity in \"pear:x\"")]
-
-(b/unfunnel!)
+(b/unfunnel!)  ;; stop recording
 ```
 
 ## See also
