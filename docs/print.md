@@ -52,7 +52,8 @@ returns `nil`.
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "--> legacy.shop/parse-line",
-;;      :indent-next 4}
+;;      :indent-next 4,
+;;      :call {:event :enter, :fn "legacy.shop/parse-line"}}
 ;;     {:indent 4,
 ;;      :time ...,
 ;;      :level :info,
@@ -67,7 +68,8 @@ returns `nil`.
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "<-- legacy.shop/parse-line",
-;;      :indent-next 0}],
+;;      :indent-next 0,
+;;      :call {:event :exit, :fn "legacy.shop/parse-line"}}],
 ;;    :errors []}
 ```
 

@@ -5,6 +5,7 @@
    bucket has failed when it is non-empty."
   (:require [util.opts :as opts]
             [bucket.error.print :as print]
+            [bucket.export :as export]
             [bucket.error.protocol :as protocol]
             [util.output :as output]))
 
@@ -28,16 +29,20 @@
    - dir, name, timestamp?: file options, see bucket.error.print/->file
    - exit: :continue (default), :success or :fail - what to do when there
      are errors. :success and :fail end the process with System/exit (status
-     0 or 1); only use them in scripts, never in a REPL"
+     0 or 1); only use them in scripts, never in a REPL
+   - format: :text (default) the human-readable report | :json-lines | :ecs |
+     :otel, the structured formats of bucket.export (files get the .jsonl
+     extension)"
   [sink & args]
-  (let [{:keys [out exit] :or {out :both exit :continue} :as options} (opts/keyword-args "error/handle" args)]
-    (output/check-options! "error/handle" #{:exit} options)
+  (let [{:keys [out exit format] :or {out :both exit :continue format :text} :as options} (opts/keyword-args "error/handle" args)]
+    (output/check-options! "error/handle" #{:exit :format} options)
     (opts/check-choice! "error/handle" :exit [:continue :success :fail] exit)
+    (export/check-format! "error/handle" format :text)
     (let [errors (protocol/-current-errors sink)]
       (when (seq errors)
         (output/emit! out
-                      (fn [] (print/->stdout errors))
-                      (fn [] (apply print/->file sink (output/file-args options))))
+                      (fn [] (print/->stdout sink format))
+                      (fn [] (apply print/->file sink :format format (output/file-args options))))
         (exit-per! exit)))))
 
 (defn ?

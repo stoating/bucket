@@ -122,11 +122,25 @@
   (let [[seen-before _] (swap-vals! (:seen trace) conj t)]
     (not (contains? seen-before t))))
 
-(defn- describe-throw [t]
-  (str "threw " (-> t
-                    class
-                    .getSimpleName)
+(defn- throw-text
+  "What `t` is: \"ExceptionInfo: no price for kiwi\"."
+  [t]
+  (str (-> t
+           class
+           .getSimpleName)
        (when-let [message (ex-message t)] (str ": " message))))
+
+(defn- describe-throw [t]
+  (str "threw " (throw-text t)))
+
+(defn- record-call!
+  "Append the --> or <-- entry of a call to the trace, marked with `call`
+   (see bucket.log.entry/call-marker)."
+  [{:keys [logs]} indent message call]
+  (swap! logs log/log message
+         :indent indent
+         :level :info
+         :call call))
 
 (defn- record-throw!
   "Record what `t` is (in the body, where it was thrown) and the <-- line
@@ -134,7 +148,9 @@
   [trace call-indent body-indent fname caller t]
   (when (first-sighting! trace t)
     (record! trace body-indent :error (describe-throw t)))
-  (record! trace call-indent :info (entry/exit-message fname caller true)))
+  (record-call! trace call-indent
+                (entry/exit-message fname caller true)
+                (entry/call-marker :exit fname (throw-text t))))
 
 (defn- traced-call
   "Run (apply f args) recording the call in `trace`: the --> line at the
@@ -146,7 +162,7 @@
         caller entry/*caller*
         body-indent (+ call-indent (:spacing (:opts trace) default/spacing))
         rendered-args (type/attempt (fn [] (render-args args (:opts trace))))]
-    (record! trace call-indent :info (str "--> " fname))
+    (record-call! trace call-indent (str "--> " fname) (entry/call-marker :enter fname))
     (record-args! trace body-indent rendered-args)
     (let [ret (try
                 (binding [entry/*indent* body-indent
@@ -156,7 +172,9 @@
                   (record-throw! trace call-indent body-indent fname caller t)
                   (throw t)))]
       (record-return! trace body-indent ret)
-      (record! trace call-indent :info (entry/exit-message fname caller false))
+      (record-call! trace call-indent
+                    (entry/exit-message fname caller false)
+                    (entry/call-marker :exit fname))
       ret)))
 
 ;;; funneling vars

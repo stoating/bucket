@@ -3,6 +3,7 @@
             [bucket.log :as log]
             [bucket.meta :as meta]
             [clojure.test :refer [deftest is testing]]
+            [test-helpers]
             [util.output :as output]))
 
 (deftest file-args
@@ -47,3 +48,19 @@
                           (meta/print (bucket/grab 1) :out :console)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucket/print: invalid :out :console"
                           (bucket/print (bucket/grab 1) :out :console)))))
+
+(deftest labeled-name
+  (is (= "job-logs" (output/labeled-name "job" "logs")))
+  (is (nil? (output/labeled-name nil "logs"))))
+
+(deftest write-file!
+  (let [dir (str test-helpers/test-temp-root "/write")]
+    (try
+      (testing "<name>-<type>.<ext> in the directory given"
+        (is (= (str dir "/job-traces.jsonl")
+               (output/write-file! [] "x" {:dir dir :name "job" :timestamp? false :type "traces" :ext "jsonl"})))
+        (is (= "x" (slurp (str dir "/job-traces.jsonl")))))
+      (testing "without a name, <type>.<ext>"
+        (is (= (str dir "/traces.jsonl")
+               (output/write-file! [] "y" {:dir dir :timestamp? false :type "traces" :ext "jsonl"}))))
+      (finally (test-helpers/clean-test-temp!)))))

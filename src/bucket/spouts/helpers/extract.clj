@@ -19,7 +19,7 @@
 
 (defn spill-formatted
   "Spill a bucket through formatters, in order id, name, logs, meta, errors,
-   value, whole bucket.
+   value, whole bucket, traces.
 
   Each formatter is called with the whole bucket and may print as a side effect
   and/or return a string, which is printed to `out`; nil formatters are skipped.
@@ -28,19 +28,19 @@
   - bucket: Bucket map
   - out: output stream/writer (optional, defaults to *out*)
   - id-formatter, name-formatter, log-formatter, meta-formatter,
-    error-formatter, value-formatter, bucket-formatter: functions
-    (bucket -> nil or string)
+    error-formatter, value-formatter, bucket-formatter, trace-formatter:
+    functions (bucket -> nil or string)
   - require-value: boolean, when true checks if :value is nil (default false)
   - op: name of the public function, used in the error message (default \"spill\")
 
   Returns the :value (throws if nil and require-value is true)"
   [bucket & {:keys [out id-formatter name-formatter log-formatter meta-formatter
-                   error-formatter value-formatter bucket-formatter require-value op]
+                   error-formatter value-formatter bucket-formatter trace-formatter require-value op]
              :or {out *out*
                   require-value false
                   op "spill"}}]
   (doseq [formatter [id-formatter name-formatter log-formatter meta-formatter
-                     error-formatter value-formatter bucket-formatter]]
+                     error-formatter value-formatter bucket-formatter trace-formatter]]
     (apply-formatter formatter bucket out))
   (let [value (:value bucket)]
     (when (and require-value (nil? value))

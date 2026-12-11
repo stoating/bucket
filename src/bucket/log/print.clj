@@ -2,18 +2,35 @@
   "Printing log entries, to stdout or a .log file. bucket.log/print is the
    public front door."
   (:require [util.format :as format]
+            [bucket.export :as export]
             [bucket.log.protocol :as protocol]
+            [util.output :as output]
             [clojure.string :as str]
             [clojure.java.io :as io]))
 
+(defn lines
+  "The lines printed for the logs of `sink` in `log-format`: :text (one
+   formatted line per entry), or a structured format of bucket.export (JSON
+   lines)."
+  [sink log-format]
+  (if (= :text log-format)
+    (map format/log-text (protocol/-current-logs sink))
+    (export/lines (export/logs sink log-format))))
+
+(defn- extension
+  "The file extension for `log-format`."
+  [log-format]
+  (if (= :text log-format) "log" "jsonl"))
+
 (defn ->stdout
-  "Print logs from a sink (vector, bucket, etc.) to stdout."
-  [sink]
-  (let [logs (protocol/-current-logs sink)
-        formatted (map format/log-text logs)]
-    (doseq [line formatted]
-      (println line))
-    (protocol/-with-logs sink logs)))
+  "Print logs from a sink (vector, bucket, etc.) to stdout, in `log-format`
+   (default :text)."
+  ([sink]
+   (->stdout sink :text))
+  ([sink log-format]
+   (doseq [line (lines sink log-format)]
+     (println line))
+   (protocol/-with-logs sink (protocol/-current-logs sink))))
 
 (defn ->file
   "Write logs from a sink (vector, bucket, etc.) to a file.
@@ -23,6 +40,8 @@
    - dir: optional output directory (defaults to ./logs, or out/<bucket-name> when the sink is a bucket with a name)
    - name: optional base filename (without extension)
    - timestamp?: boolean, whether to prepend timestamp to filename (default: true)
+   - format: :text (default) or a structured format of bucket.export, written
+     to a .jsonl file
 
    Filename generation:
    - If both name and timestamp?: <timestamp>-<n>.log
@@ -31,16 +50,18 @@
    - If neither: logs.log
 
    Returns the sink unchanged."
-  [sink & {:keys [dir name timestamp?]
-           :or {timestamp? true}}]
+  [sink & {:keys [dir name timestamp? format]
+           :or {timestamp? true format :text}}]
   (let [logs (protocol/-current-logs sink)
-        formatted (map format/log-text logs)
+        formatted (lines sink format)
         bucket-name (when (map? sink) (:name sink))
         default-dir (if bucket-name (str "out/" bucket-name) "logs")
         chosen-dir (or dir default-dir)
         dir-file (io/file chosen-dir)]
     (.mkdirs dir-file)
-    (let [filename (format/filename name :timestamp? timestamp? :type "logs" :ext "log")
+    (let [file-name (if (= :text format) name (output/labeled-name name "logs"))
+          filename (format/filename file-name :timestamp? timestamp? :type "logs" :ext (extension format))
           filepath (str chosen-dir "/" filename)]
-      (spit filepath (str/join "\n" formatted)))
+      (spit filepath (cond-> (str/join "\n" formatted)
+                       (and (not= :text format) (seq formatted)) (str "\n"))))
     (protocol/-with-logs sink logs)))

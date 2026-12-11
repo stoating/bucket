@@ -1,6 +1,7 @@
 (ns bucket.log.entry-test
   "Helpers in bucket.log.entry."
   (:require [bucket.log.entry :as entry]
+            [bucket.log.secret :as secret]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest exit-message
@@ -22,3 +23,21 @@
                           #"log-entry/make: options must come in key/value pairs, got 3 arguments: <value> :level :info"
                           (entry/make :value "m" :level :info))
         "the old options-only form no longer pairs up")))
+
+(deftest call-marker
+  (is (= {:event :enter :fn "f"} (entry/call-marker :enter "f")))
+  (is (= {:event :exit :fn "f"} (entry/call-marker :exit "f" nil)))
+  (is (= {:event :exit :fn "f" :error "boom"} (entry/call-marker :exit "f" "boom"))))
+
+(deftest hide-revealed
+  (is (= "token hunter2" (@#'entry/hide-revealed "token hunter2")))
+  (binding [secret/*revealed* #{"hunter2"}]
+    (is (not (re-find #"hunter2" (@#'entry/hide-revealed "token hunter2"))))
+    (is (= 3 (@#'entry/hide-revealed 3)))))
+
+(deftest append-call
+  (testing ":call is kept on the entry; revealed secrets are hidden in its error"
+    (binding [secret/*revealed* #{"hunter2"}]
+      (let [[logged] (entry/append [] {:value "<-- f" :call (entry/call-marker :exit "f" "bad hunter2")})]
+        (is (= :exit (get-in logged [:call :event])))
+        (is (not (re-find #"hunter2" (get-in logged [:call :error]))))))))

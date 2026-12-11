@@ -3,6 +3,8 @@
    is the public front door."
   (:require [util.format :as format]
             [bucket.error.entry :as entry]
+            [bucket.export :as export]
+            [util.output :as output]
             [bucket.error.protocol :as protocol]
             [bucket.log.secret :as secret]
             [clojure.java.io :as io]
@@ -49,11 +51,26 @@
          (map-indexed (partial error-text (count errors)))
          (str/join "\n"))))
 
+(defn text
+  "What is printed for the errors of `sink` in `error-format`: :text (the
+   human-readable report), or a structured format of bucket.export (JSON
+   lines); nil when there are no errors."
+  [sink error-format]
+  (if (= :text error-format)
+    (errors-text (protocol/-current-errors sink))
+    (some->> (export/errors sink error-format)
+             export/lines
+             seq
+             (str/join "\n"))))
+
 (defn ->stdout
-  "Print the errors of a sink (error vector or bucket) to stdout."
-  [sink]
-  (when-let [text (errors-text (protocol/-current-errors sink))]
-    (println text)))
+  "Print the errors of a sink (error vector or bucket) to stdout, in
+   `error-format` (default :text)."
+  ([sink]
+   (->stdout sink :text))
+  ([sink error-format]
+   (when-let [printed (text sink error-format)]
+     (println printed))))
 
 (defn ->file
   "Write the errors of a sink (error vector or bucket) to a file.
@@ -63,15 +80,18 @@
    - dir: optional output directory (defaults to ./errors, or out/<bucket-name> for a named bucket)
    - name: optional base filename (without extension)
    - timestamp?: boolean, whether to prepend timestamp to filename (default: true)
+   - format: :text (default), or a structured format of bucket.export, written
+     to a .jsonl file
 
    Returns the sink unchanged."
-  [sink & {:keys [dir name timestamp?]
-           :or {timestamp? true}}]
-  (let [errors (protocol/-current-errors sink)]
-    (when (seq errors)
-      (let [bucket-name (when (map? sink) (:name sink))
-            chosen-dir (or dir (if bucket-name (str "out/" bucket-name) "errors"))
-            filename (format/filename name :timestamp? timestamp? :type "error" :ext "err")]
-        (.mkdirs (io/file chosen-dir))
-        (spit (str chosen-dir "/" filename) (str (errors-text errors) "\n"))))
-    sink))
+  [sink & {:keys [dir name timestamp? format]
+           :or {timestamp? true format :text}}]
+  (when-let [printed (text sink format)]
+    (let [bucket-name (when (map? sink) (:name sink))
+          chosen-dir (or dir (if bucket-name (str "out/" bucket-name) "errors"))
+          filename (if (= :text format)
+                     (format/filename name :timestamp? timestamp? :type "error" :ext "err")
+                     (format/filename (output/labeled-name name "errors") :timestamp? timestamp? :type "errors" :ext "jsonl"))]
+      (.mkdirs (io/file chosen-dir))
+      (spit (str chosen-dir "/" filename) (str printed "\n"))))
+  sink)

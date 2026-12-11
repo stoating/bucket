@@ -109,7 +109,8 @@ function returns in as the value:
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "--> legacy.shop/parse-line",
-;;      :indent-next 4}
+;;      :indent-next 4,
+;;      :call {:event :enter, :fn "legacy.shop/parse-line"}}
 ;;     {:indent 4,
 ;;      :time ...,
 ;;      :level :info,
@@ -124,7 +125,8 @@ function returns in as the value:
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "<-- legacy.shop/parse-line",
-;;      :indent-next 0}],
+;;      :indent-next 0,
+;;      :call {:event :exit, :fn "legacy.shop/parse-line"}}],
 ;;    :errors []}
 ```
 

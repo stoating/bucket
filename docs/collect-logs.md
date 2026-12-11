@@ -49,7 +49,7 @@ call?
 ;; => 10
 
 (first (reserve/collect-logs runs))  ;; one entry, tagged with its bucket's id
-;; => {:indent 0, :time ..., :level :info, :value "--> legacy.shop/order-total", :indent-next 4, :bucket "..."}
+;; => {:indent 0, :time ..., :level :info, :value "--> legacy.shop/order-total", :indent-next 4, :call {:event :enter, :fn "legacy.shop/order-total"}, :bucket "..."}
 ```
 
 Each entry is the log entry of its bucket with `:bucket` added, the id it

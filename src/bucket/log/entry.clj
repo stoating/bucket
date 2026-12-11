@@ -42,9 +42,31 @@
       (contains? last-entry :indent-next) (:indent-next last-entry)
       :else (:indent last-entry))))
 
+(defn call-marker
+  "The :call value of the entry that starts or ends a traced call of the
+   function named `fname` (see bucket.wrap and bucket.wrap.trace). Exporters
+   read it to rebuild the calls as spans (see bucket.export.span):
+
+   (call-marker :enter \"f\")                         {:event :enter :fn \"f\"}
+   (call-marker :exit \"f\")                          {:event :exit :fn \"f\"}
+   (call-marker :exit \"f\" \"ExceptionInfo: boom\")  {:event :exit :fn \"f\" :error \"ExceptionInfo: boom\"}"
+  ([event fname]
+   {:event event :fn fname})
+  ([event fname error]
+   (cond-> (call-marker event fname)
+     error (assoc :error error))))
+
 (def option-keys
   "The options bucket.log/log takes after the message."
-  #{:level :indent :indent-next :check-secrets?})
+  #{:level :indent :indent-next :check-secrets? :call})
+
+(defn- hide-revealed
+  "`value` with the currently revealed secrets hidden, when it is a string
+   (see bucket.log.secret/*revealed*)."
+  [value]
+  (if (and (string? value) (seq secret/*revealed*))
+    (secret/scrub value)
+    value))
 
 (defn make
   "Create a log entry map for the message `value`.
@@ -67,15 +89,16 @@
     {:indent (or indent 0)
      :time (inst-ms (Instant/now))
      :level (or level :info)
-     :value (if (and (string? value) (seq secret/*revealed*)) (secret/scrub value) value)}))
+     :value (hide-revealed value)}))
 
 (defn append
   "Append a log entry built from `opts` to `sink` and return the sink.
 
    Options: :value, :level (default :info), :indent (default `next-indent`),
-   :indent-next, and :check-secrets? (replace the message with
-   \"* log redacted *\" when it looks password-like)."
-  [sink {:keys [value level indent check-secrets? indent-next]}]
+   :indent-next, :check-secrets? (replace the message with
+   \"* log redacted *\" when it looks password-like), and :call (marks the
+   entry as the start or end of a traced call, see `call-marker`)."
+  [sink {:keys [value level indent check-secrets? indent-next call]}]
   (let [logs (protocol/-current-logs sink)
         actual-indent (or indent (next-indent logs))
         actual-message (if (and check-secrets? (secret/likely-secret? value))
@@ -85,6 +108,8 @@
                          :level (or level :info)
                          :indent actual-indent)
         entry (cond-> base-entry
-                (some? indent-next) (assoc :indent-next indent-next))
+                (some? indent-next) (assoc :indent-next indent-next)
+                call (assoc :call (cond-> call
+                                    (:error call) (update :error hide-revealed))))
         updated-logs (conj logs entry)]
     (protocol/-with-logs sink updated-logs)))

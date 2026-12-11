@@ -77,7 +77,7 @@
    [:args (1 2)]    \"args: [1 2]\"
    [:output line]   the line
    [:return 3]      \"returning: 3\"
-   [:exit \"f\"]    \"<-- f\""
+   [:exit \"f\" e]  \"<-- f\" (e: the failure, or nil)"
   [[kind detail]]
   (case kind
     :enter (str "--> " detail)
@@ -154,16 +154,17 @@
                        (returning m options ((:result options) value)))))))
 
 (defn- with-exit
-  "`mv` followed by the [:exit name] event, also when mv failed (if m can
-   fail); the value or the failure stays."
+  "`mv` followed by the [:exit name failure] event (failure nil when mv
+   succeeded), also when mv failed (if m can fail); the value or the failure
+   stays."
   [m options name mv]
-  (let [exit (fn [] (record m options [:exit name]))
+  (let [exit (fn [failure] (record m options [:exit name failure]))
         exited-on-failure (if (error/can-fail? m)
                             (error/catch-error m mv (fn [failure]
-                                                      (then m (exit) (fn [] (error/throw-error m failure)))))
+                                                      (then m (exit failure) (fn [] (error/throw-error m failure)))))
                             mv)]
     (monad/bind m exited-on-failure (fn [value]
-                                (then m (exit) (fn [] (monad/pure m value)))))))
+                                      (then m (exit nil) (fn [] (monad/pure m value)))))))
 
 (def ^:private traced-keys
   #{:name :entry :around :result :capture-output? :attempt})
@@ -190,7 +191,8 @@
      [:output line]   each non-blank line f printed
                       (then the log of f's result, when :result gives one)
      [:return value]  the value, unless the call failed
-     [:exit name]     last; also after a failure, when m implements MonadError
+     [:exit name e]   last, with e the failure or nil; also after a failure,
+                      when m implements MonadError
    With MonadError, an exception thrown by f, or by :entry, becomes a failure;
    without it, exceptions propagate.
 

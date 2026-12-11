@@ -458,6 +458,16 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no namespace not.loaded is loaded"
                           (wrap/wrap-ns 'not.loaded)))))
 
+(deftest wrap-marks-calls
+  (testing "the --> and <-- entries carry a :call marker; a failed call says why"
+    (let [nested (fn [x] (wrap/wrap boom x))
+          resp (wrap/wrap {:fn-name "outer"} nested 1)]
+      (is (= [{:event :enter :fn "outer"}
+              {:event :enter :fn "bucket.wrap.wrap-test/boom"}
+              {:event :exit :fn "bucket.wrap.wrap-test/boom" :error "ExceptionInfo: explode"}
+              {:event :exit :fn "outer" :error "ExceptionInfo: explode"}]
+             (keep :call (:logs resp)))))))
+
 (deftest var-fn-name
   (is (= "bucket.wrap.wrap-test/add" (@#'wrap/var-fn-name #'add))))
 
@@ -469,7 +479,7 @@
   (let [call (bucket/grab [1] :logs [{:indent 2 :time 0 :level :info :value "pre"}])
         options (@#'wrap/traced-options "f" call recorder/defaults)]
     (is (= "f" (:name options)))
-    (is (= {:value "--> f" :indent 2 :indent-next 6} ((:entry options) [:enter "f"])))
+    (is (= {:value "--> f" :indent 2 :indent-next 6 :call {:event :enter :fn "f"}} ((:entry options) [:enter "f"])))
     (is (true? (:capture-output? options)))
     (is (= type/attempt (:attempt options)))
     (is (= @#'wrap/run-plainly (:attempt (@#'wrap/traced-options "f" call (assoc recorder/defaults :catch-error? false)))))))

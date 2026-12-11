@@ -11,7 +11,8 @@
    - :bucket       (optional) id of the bucket the entry came from, set when
                    entries move into a different bucket (see bucket.core.type/tag)"
   (:refer-clojure :exclude [filter print])
-  (:require [bucket.log.entry :as entry]
+  (:require [bucket.export :as export]
+            [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.print :as print]
             [bucket.log.protocol :as protocol]
@@ -27,6 +28,9 @@
    - dir: optional output directory for :file or :both modes (default: ./logs)
    - name: optional base filename (without extension) for :file or :both modes
    - timestamp?: boolean, whether to prepend timestamp to filename (default: true)
+   - format: :text (default) one formatted line per entry | :json-lines |
+     :ecs | :otel, the structured formats of bucket.export (files get the
+     .jsonl extension)
 
    Output modes:
    - :none   - Don't output logs anywhere
@@ -44,11 +48,12 @@
 
    Unknown options and an invalid :out throw."
   [sink & args]
-  (let [{:keys [out] :or {out :both} :as options} (opts/keyword-args "log/print" args)]
-    (output/check-options! "log/print" #{} options)
+  (let [{:keys [out format] :or {out :both format :text} :as options} (opts/keyword-args "log/print" args)]
+    (output/check-options! "log/print" #{:format} options)
+    (export/check-format! "log/print" format :text)
     (output/emit! out
-                  (fn [] (print/->stdout sink))
-                  (fn [] (apply print/->file sink (output/file-args options))))))
+                  (fn [] (print/->stdout sink format))
+                  (fn [] (apply print/->file sink :format format (output/file-args options))))))
 
 (defn filter
   "Keep the log entries that meet every criterion given; the rest are
@@ -94,6 +99,8 @@
    - :check-secrets?  replace the whole message with \"* log redacted *\" when
                    it looks password-like (see bucket.log.secret/likely-secret?)
                    (default false)
+   - :call         marks the entry as the start or end of a traced call
+                   (see bucket.log.entry/call-marker); wrap and fill set it
 
    Examples:
      (log logs \"Hello\")

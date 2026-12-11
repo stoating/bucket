@@ -554,10 +554,26 @@ and any errors, to stdout and to files, and returns the value.
 | `:id-out` | the id | `:none` |
 | `:name-out` | the name | `:none` |
 | `:bucket-out` | the whole bucket | `:none` |
+| `:trace-out` | the traced calls, as OpenTelemetry spans | `:none` |
 
 Each takes `:none`, `:stdout`, `:file` or `:both`. `:out` only sets the first
 three. Parts print in the order id, name, logs, meta, errors, value, whole
-bucket.
+bucket, traces.
+
+For log pipelines and tracing tools, `:format` writes the logs and errors as
+structured JSON lines instead of text (files get the `.jsonl` extension):
+
+```clojure
+(spouts/spill my-bucket :format :json-lines)  ; one JSON object per log entry and error
+(spouts/spill my-bucket :format :ecs)         ; the same, in the Elastic Common Schema
+(spouts/spill my-bucket :format :otel)        ; an OpenTelemetry (OTLP JSON) logs document
+(spouts/spill my-bucket :trace-out :file)     ; also the calls wrap and fill traced, as OTLP spans
+```
+
+A bucket is one trace: its id becomes the trace id, each traced call a span,
+and every record carries the ids of the span it was logged in.
+`bucket.export` (`logs`, `errors`, `traces`) gives the same data as maps.
+See [docs/export.md](docs/export.md).
 
 #### `drain-*` - Extracting Specific Fields
 
@@ -1080,6 +1096,7 @@ bucket/
 │       │   ├── monad.clj             # Bucket's Monad instance + the extended operations
 │       │   └── strategy.clj          # :meta / :logs / :errors combining strategies
 │       ├── error.clj, error/         # Error entries, printing, handle
+│       ├── export.clj, export/       # JSON lines, ECS, OpenTelemetry logs and spans
 │       ├── log.clj, log/             # Log entries, filters, limits, printing, secrets
 │       ├── meta.clj, meta/           # Meta printing
 │       ├── spouts.clj, spouts/       # spill, pour-in, drain-*; reserve, pour, part, print

@@ -26,6 +26,7 @@
   '[[bucket :as b]
     [bucket.core.monad :as bucket-monad]
     [bucket.error :as error]
+    [bucket.export :as export]
     [bucket.log :as log]
     [bucket.log.secret :as secret]
     [bucket.spouts :as spouts]

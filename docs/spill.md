@@ -136,4 +136,5 @@ Ask for the other parts by name:
 
 [`drain-*`](drains.md) take one part without printing ·
 [`print`](print.md) · [`serialize-bucket`](serialize-bucket.md) ·
-[index](README.md)
+[exporting](export.md) (`:format` and `:trace-out`: JSON lines, ECS,
+OpenTelemetry) · [index](README.md)

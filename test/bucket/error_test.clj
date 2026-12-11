@@ -6,6 +6,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
+            [jsonista.core :as json]
             [test-helpers :as th]))
 
 (use-fixtures :each th/clean-test-temp-fixture)
@@ -129,3 +130,30 @@
     (is (= ":errors must be a vector of errors, got java.lang.Exception; wrap a single error in a vector: [x]"
            (ex-message error)))
     (is (instance? Exception (:errors (ex-data error))))))
+
+(deftest describe-all
+  (is (= "bad; ExceptionInfo: worse"
+         (error-entry/describe-all ["bad" {:exception (ex-info "worse" {}) :message "worse"}])))
+  (is (= "" (error-entry/describe-all []))))
+
+(deftest text
+  (let [errors [{:message "bad"}]]
+    (is (str/includes? (error-print/text errors :text) "error 1/1: bad"))
+    (is (= ["bad" "bad"] ((juxt (fn [o] (get o "message")) (fn [o] (get o "error.message")))
+                          (json/read-value (error-print/text errors :ecs))))
+        "ECS: one JSON line")
+    (is (nil? (error-print/text [] :json-lines)) "nothing without errors")))
+
+(deftest handle-format
+  (testing ":format writes structured lines, files as .jsonl"
+    (let [test-dir (str th/test-temp-root "/errors-json")
+          stdout (with-out-str
+                   (error/handle [{:message "bad"}] :out :both :dir test-dir :timestamp? false
+                                 :name "job" :format :json-lines))]
+      (is (= "bad" (get (json/read-value stdout) "message")))
+      (is (= (dissoc (json/read-value stdout) "time")
+             (dissoc (json/read-value (slurp (io/file test-dir "job-errors.jsonl"))) "time"))
+          "the same line (errors get the time of the export)")))
+  (testing "an unknown format throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: invalid :format :xml"
+                          (error/handle [{:message "bad"}] :format :xml)))))

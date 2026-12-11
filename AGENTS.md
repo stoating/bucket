@@ -36,6 +36,7 @@ src/
       monad.clj         Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls
       strategy.clj      :meta / :logs / :errors combining strategies
     error.clj  error/   error entries, printing, handle
+    export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel
     log.clj    log/     log entries, filters, size limits, printing, secrets
     meta.clj   meta/    meta printing
     spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, part (value/id/name printing), print
@@ -50,7 +51,8 @@ Rules for the layout:
   door to `foo/`. New internals go into the directory they belong to.
 - Public namespaces people `require` are `bucket`, `bucket.log`,
   `bucket.error`, `bucket.meta`, `bucket.spouts`, `bucket.wrap`,
-  `bucket.log.secret`, `bucket.spouts.reserve`. Don't rename them casually.
+  `bucket.export`, `bucket.log.secret`, `bucket.spouts.reserve`. Don't
+  rename them casually.
 - Tests mirror the source path (`src/bucket/core/type.clj` ->
   `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`).
 
@@ -115,6 +117,10 @@ Rules for the layout:
   never reach logs, printed output, serialization or error entries.
   Anything printed goes through `secret/redact` and `limit/printable` or
   `limit/render`.
+- The `-->` and `<--` entries of wrap and fill carry a `:call` marker
+  (`bucket.log.entry/call-marker`); `bucket.export.span` rebuilds the call
+  tree from those, never from the text of the messages. Keep them on any
+  new kind of traced call.
 - `bucket.wrap.trace/tracer-namespaces` matches the library's own top-level
   namespace prefixes (`bucket|monad|util|schemas`) so they can't be
   funneled. Update it when adding or renaming a top-level namespace.

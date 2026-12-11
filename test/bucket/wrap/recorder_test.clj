@@ -59,10 +59,15 @@
     (is (= 0 (:body-indent (recorder/layout [] {:log-function? false :spacing 4}))))))
 
 (deftest enter-entry
-  (is (= {:value "--> f" :indent 2 :indent-next 6} (@#'recorder/enter-entry place "f"))))
+  (is (= {:value "--> f" :indent 2 :indent-next 6 :call {:event :enter :fn "f"}}
+         (@#'recorder/enter-entry place "f"))))
 
 (deftest exit-entry
-  (is (= {:value "<-- f (outer)" :indent 2 :indent-next 2} (@#'recorder/exit-entry place "f"))))
+  (is (= {:value "<-- f (outer)" :indent 2 :indent-next 2 :call {:event :exit :fn "f"}}
+         (@#'recorder/exit-entry place "f" nil)))
+  (is (= {:event :exit :fn "f" :error "bad"}
+         (:call (@#'recorder/exit-entry place "f" [{:message "bad"}])))
+      "a failed call says why"))
 
 (deftest body-entry
   (is (= {:value "x" :indent 6 :indent-next 6 :check-secrets? true} (@#'recorder/body-entry place "x" true))))
@@ -84,7 +89,7 @@
         none (recorder/entry place (assoc recorder/defaults :log-function? false :log-args? false :log-return? false))]
     (testing "every event, by default"
       (is (= ["--> f" "args: [1]" "a line" "returning: 2" "<-- f (outer)"]
-             (map (comp :value all) [[:enter "f"] [:args [1]] [:output "a line"] [:return 2] [:exit "f"]]))))
+             (map (comp :value all) [[:enter "f"] [:args [1]] [:output "a line"] [:return 2] [:exit "f" nil]]))))
     (testing "the options leave events out; output stays"
       (is (= [nil nil "a line" nil nil]
              (map (comp :value none) [[:enter "f"] [:args [1]] [:output "a line"] [:return 2] [:exit "f"]]))))))

@@ -1,7 +1,7 @@
 # Bucket function guide
 
 One page per function of `bucket`, `bucket.spouts`, `bucket.spouts.reserve`
-and `bucket.wrap`. Each page is a short walkthrough for someone new to the
+and `bucket.wrap`, and one for `bucket.export`. Each page is a short walkthrough for someone new to the
 library:
 
 1. **What this page calls**: every function the examples use, in one line
@@ -61,7 +61,7 @@ The examples end with [`spill`](spill.md), as a program would:
 timestamp and level), then its errors, then its value, and returns the
 value. So the output under each example is everything the bucket holds.
 
-Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `secret`,
+Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `export`, `secret`,
 `str`, `wrap` and `wrap-ns` referred from `bucket.wrap`, and, for the monad sections,
 `monad` (the plain monad), `instrument` (`monad.instrument`) and `bucket-monad` (`bucket.core.monad`, whose
 `instance` is the bare Bucket monad).
@@ -92,6 +92,8 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `sec
 - [`drain-*`](drains.md): take one part
 - [`print`](print.md): print the whole bucket
 - [`serialize-bucket`](serialize-bucket.md): EDN or JSON text
+- [Exporting](export.md): logs and errors as JSON lines, ECS or
+  OpenTelemetry, and traced calls as OpenTelemetry spans
 - [`summarize`](summarize.md): a small description of a bucket
 - [`log-metrics`](log-metrics.md): counts and timing of the logs
 - [`collect-errors`](collect-errors.md), [`collect-logs`](collect-logs.md):

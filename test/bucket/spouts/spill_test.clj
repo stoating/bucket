@@ -5,7 +5,9 @@
             [bucket.log.entry :as log-entry]
             [bucket.spouts :as spouts]
             [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
+            [jsonista.core :as json]
             [test-helpers :as th]))
 
 (use-fixtures :each th/clean-test-temp-fixture)
@@ -391,3 +393,23 @@
   (testing ":value-out alone turns off the value"
     (is (not (.contains (with-out-str (spouts/spill (bucket/grab 1) :out :stdout :value-out :none))
                         "=== Bucket Value ===")))))
+
+(deftest spill-format-test
+  (testing ":format writes logs and errors as structured lines"
+    (let [job (bucket/grab 1 :name "job"
+                           :logs [(log-entry/make "hello")]
+                           :errors [{:message "bad"}])
+          printed (with-out-str (spouts/spill job :out :stdout :value-out :none :format :ecs))
+          [log-line error-line] (str/split-lines printed)]
+      (is (= ["hello" "bad"] [(get (json/read-value log-line) "message")
+                              (get (json/read-value error-line) "message")]))))
+  (testing "an unknown format throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: invalid :format :xml"
+                          (spouts/spill (bucket/grab 1) :format :xml)))))
+
+(deftest spill-trace-out-test
+  (testing ":trace-out writes the traces, after everything else"
+    (let [printed (with-out-str (spouts/spill (bucket/grab 1) :out :none :trace-out :stdout))]
+      (is (contains? (json/read-value printed) "resourceSpans"))))
+  (testing "off by default"
+    (is (not (str/includes? (with-out-str (spouts/spill (bucket/grab 1) :out :stdout)) "resourceSpans")))))

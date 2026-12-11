@@ -19,6 +19,7 @@
    runs the call itself: marked arguments reach f unwrapped, and while f
    runs, nested wrapped calls start at the body's indent."
   (:require [bucket.core.type :as type]
+            [bucket.error.entry :as error-entry]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
@@ -91,12 +92,15 @@
 (defn- enter-entry [{:keys [call-indent body-indent]} fname]
   {:value (str "--> " fname)
    :indent call-indent
-   :indent-next body-indent})
+   :indent-next body-indent
+   :call (entry/call-marker :enter fname)})
 
-(defn- exit-entry [{:keys [call-indent caller]} fname]
+(defn- exit-entry [{:keys [call-indent caller]} fname failure]
   {:value (entry/exit-message fname caller false)
    :indent call-indent
-   :indent-next call-indent})
+   :indent-next call-indent
+   :call (entry/call-marker :exit fname (some-> failure
+                                                error-entry/describe-all))})
 
 (defn- body-entry
   "An entry in the call's body; `check-secrets?` redacts the whole line when
@@ -129,13 +133,13 @@
    bucket.log.entry/append), or nil for events the options leave out
    (:log-function?, :log-args?, :log-return?)."
   [place {:keys [log-function? log-args? log-return?] :as options}]
-  (fn [[kind detail]]
+  (fn [[kind detail failure]]
     (case kind
       :enter  (when log-function? (enter-entry place detail))
       :args   (when log-args? (args-entry place detail options))
       :output (output-entry place detail)
       :return (when log-return? (return-entry place detail options))
-      :exit   (when log-function? (exit-entry place detail)))))
+      :exit   (when log-function? (exit-entry place detail failure)))))
 
 ;;; running the call
 

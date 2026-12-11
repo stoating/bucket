@@ -10,6 +10,7 @@
             [util.output :as output]
             [bucket :as bucket]
             [bucket.error :as error]
+            [bucket.export :as export]
             [bucket.log :as log]
             [bucket.meta :as meta]
             [bucket.core.step :as step]
@@ -48,10 +49,19 @@
    - :id-out        the id (default :none)
    - :name-out      the name (default :none)
    - :bucket-out    the whole bucket (default :none)
-   :out never turns on meta, id, name or the whole bucket: set their own
-   options for those.
+   - :trace-out     the calls wrap and fill recorded, as OpenTelemetry spans:
+                    one OTLP traces document, a JSON line (default :none; see
+                    bucket.export/traces)
+   :out never turns on meta, id, name, the whole bucket or the traces: set
+   their own options for those.
 
    Other options:
+   - :format        how logs and errors are written: :text (default, as
+                    bucket.log/print and bucket.error/handle print them) |
+                    :json-lines | :ecs | :otel (structured, see
+                    bucket.export); files get the .jsonl extension. The other
+                    parts are unchanged: with :out :stdout, add :value-out
+                    :none for output that is only JSON lines
    - :exit          when the bucket has errors: :continue (default) | :success
                     | :fail. The last two end the process with System/exit
                     (status 0 or 1); only use them in scripts
@@ -65,36 +75,43 @@
    (spill b :out :stdout)                     ; value, logs and errors to stdout
    (spill b :out :file :error-out :both)      ; all to file, errors also to stdout
    (spill b :id-out :stdout :meta-out :both)  ; also the id, and the meta
+   (spill b :out :file :format :ecs)          ; logs and errors as ECS JSON lines
+   (spill b :trace-out :file)                 ; also the calls, as OpenTelemetry spans
 
    Parts are printed in the order id, name, logs, meta, errors, value, whole
-   bucket. :dir, :name and :timestamp? mean what they mean for bucket/print,
+   bucket, traces. :dir, :name and :timestamp? mean what they mean for bucket/print,
    bucket.log/print, bucket.meta/print and bucket.error/handle, which spill
    calls. Unknown options and an invalid :out throw."
   [bucket & args]
-  (let [{:keys [out value-out log-out error-out meta-out id-out name-out bucket-out exit require-value]
+  (let [{:keys [out value-out log-out error-out meta-out id-out name-out bucket-out trace-out
+                exit require-value format]
          :or {out :both
               meta-out :none
               id-out :none
               name-out :none
               bucket-out :none
+              trace-out :none
               exit :continue
-              require-value false}
+              require-value false
+              format :text}
          :as options} (opts/keyword-args "spill" args)]
     (opts/check! "spill" #{:out :value-out :log-out :error-out :meta-out :id-out :name-out
-                           :bucket-out :exit :dir :name :timestamp? :require-value}
+                           :bucket-out :trace-out :exit :dir :name :timestamp? :require-value :format}
                  options)
     (opts/check-choice! "spill" :out output/modes out)
+    (export/check-format! "spill" format :text)
     (let [files (file-options bucket options)
           formatter (fn [mode print-fn & extra]
                       (extract/output-formatter mode print-fn (apply assoc files :out mode extra)))]
       (extract/spill-formatted bucket
                                :id-formatter (formatter id-out (partial part/print :id))
                                :name-formatter (formatter name-out (partial part/print :name))
-                               :log-formatter (formatter (part-out out log-out) log/print)
+                               :log-formatter (formatter (part-out out log-out) log/print :format format)
                                :meta-formatter (formatter meta-out meta/print)
-                               :error-formatter (formatter (part-out out error-out) error/handle :exit exit)
+                               :error-formatter (formatter (part-out out error-out) error/handle :exit exit :format format)
                                :value-formatter (formatter (part-out out value-out) (partial part/print :value))
                                :bucket-formatter (formatter bucket-out bucket/print)
+                               :trace-formatter (formatter trace-out export/print-traces)
                                :require-value require-value))))
 
 (defn pour-in

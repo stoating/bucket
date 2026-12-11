@@ -17,7 +17,8 @@
    secret, under ::scrub; `exception-message`, `exception-data` and
    `stacktrace` apply them."
   (:require [bucket.log.secret :as secret]
-            [clojure.stacktrace :as st]))
+            [clojure.stacktrace :as st]
+            [clojure.string :as str]))
 
 (defn- scrubbed
   "Hide the currently revealed secrets in a new entry."
@@ -116,3 +117,12 @@
                   .getSimpleName)
               ": "))
        (or message (when (some? data) (pr-str data)) "(no details)")))
+
+(defn describe-all
+  "One line describing `errors` (entries or anything `make` takes), joined
+   with \"; \"."
+  [errors]
+  (->> errors
+       (map make)
+       (map describe)
+       (str/join "; ")))

@@ -42,12 +42,12 @@ attach it to a ticket, or send it to another service.
 (-> (wrap legacy/parse-line "pear:2")         ;; call parse-line: a new bucket with the result and trace
     (reserve/serialize-bucket :out :stdout))  ;; as EDN text, printed and returned
 ;; prints:
-;;   {:id "...", :meta {}, :value {:sku "pear", :qty 2}, :logs [{:indent 0, :time ..., :level :info, :value "--> legacy.shop/parse-line", :indent-next 4} {:indent 4, :time ..., :level :info, :value "args: [\"pear:2\"]", :indent-next 4} {:indent 4, :time ..., :level :info, :value "returning: {:sku \"pear\", :qty 2}", :indent-next 4} {:indent 0, :time ..., :level :info, :value "<-- legacy.shop/parse-line", :indent-next 0}], :errors []}
+;;   {:id "...", :meta {}, :value {:sku "pear", :qty 2}, :logs [{:indent 0, :time ..., :level :info, :value "--> legacy.shop/parse-line", :indent-next 4, :call {:event :enter, :fn "legacy.shop/parse-line"}} {:indent 4, :time ..., :level :info, :value "args: [\"pear:2\"]", :indent-next 4} {:indent 4, :time ..., :level :info, :value "returning: {:sku \"pear\", :qty 2}", :indent-next 4} {:indent 0, :time ..., :level :info, :value "<-- legacy.shop/parse-line", :indent-next 0, :call {:event :exit, :fn "legacy.shop/parse-line"}}], :errors []}
 
 (-> (wrap legacy/parse-line "pear:2")                       ;; the same bucket
     (reserve/serialize-bucket :format :json :out :stdout))  ;; as JSON text
 ;; prints:
-;;   {"id":"...","meta":{},"value":{"sku":"pear","qty":2},"logs":[{"indent":0,"time":...,"level":"info","value":"--> legacy.shop/parse-line","indent-next":4},{"indent":4,"time":...,"level":"info","value":"args: [\"pear:2\"]","indent-next":4},{"indent":4,"time":...,"level":"info","value":"returning: {:sku \"pear\", :qty 2}","indent-next":4},{"indent":0,"time":...,"level":"info","value":"<-- legacy.shop/parse-line","indent-next":0}],"errors":[]}
+;;   {"id":"...","meta":{},"value":{"sku":"pear","qty":2},"logs":[{"indent":0,"time":...,"level":"info","value":"--> legacy.shop/parse-line","indent-next":4,"call":{"event":"enter","fn":"legacy.shop/parse-line"}},{"indent":4,"time":...,"level":"info","value":"args: [\"pear:2\"]","indent-next":4},{"indent":4,"time":...,"level":"info","value":"returning: {:sku \"pear\", :qty 2}","indent-next":4},{"indent":0,"time":...,"level":"info","value":"<-- legacy.shop/parse-line","indent-next":0,"call":{"event":"exit","fn":"legacy.shop/parse-line"}}],"errors":[]}
 ```
 
 A failed bucket keeps its errors, and secrets never reach the text:

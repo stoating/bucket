@@ -3,6 +3,7 @@
             [bucket :as bucket]
             [bucket.log :as log]
             [bucket.log.entry :as log-entry]
+            [bucket.log.print :as log-print]
             [bucket.log.secret :as secret]
             [bucket.meta :as meta]
             [clojure.java.io :as io]
@@ -539,3 +540,25 @@
                           (log/info [] "m" :levl :debug))))
   (testing ":check-secrets? redacts password-like messages"
     (is (= "* log redacted *" (:value (first (log/log [] "hunter2Secret!" :check-secrets? true)))))))
+
+(deftest print-lines
+  (let [logs [{:indent 0 :time 0 :level :info :value "hello"}]]
+    (is (= [(format/log-text (first logs))] (log-print/lines logs :text)))
+    (is (= 1 (count (log-print/lines logs :ecs))))
+    (is (str/includes? (first (log-print/lines logs :json-lines)) "\"message\":\"hello\""))))
+
+(deftest print-extension
+  (is (= "log" (@#'log-print/extension :text)))
+  (is (= "jsonl" (@#'log-print/extension :otel))))
+
+(deftest print-format
+  (testing ":format writes structured lines, files as .jsonl ending in a newline"
+    (let [test-dir (str th/test-temp-root "/logs-json")
+          job (bucket/grab 1 :name "job" :logs [{:indent 0 :time 0 :level :info :value "hello"}])
+          stdout (with-out-str
+                   (log/print job :out :both :dir test-dir :timestamp? false :name "job" :format :ecs))]
+      (is (str/starts-with? stdout "{\"@timestamp\":"))
+      (is (= stdout (slurp (io/file test-dir "job-logs.jsonl"))))))
+  (testing "an unknown format throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: invalid :format :xml"
+                          (log/print [] :format :xml)))))

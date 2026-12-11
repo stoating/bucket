@@ -205,3 +205,23 @@
   (let [restorable-vars @#'trace/restorable-vars]
     (is (= [#'bucket.wrap.trace-test/total] (restorable-vars #'bucket.wrap.trace-test/total)))
     (is (contains? (set (restorable-vars 'bucket.wrap.trace-test)) #'bucket.wrap.trace-test/report))))
+
+(deftest calls-are-marked
+  (bucket/funnel! #'risky #'safe)
+  (testing "the --> and <-- entries of funneled calls carry a :call marker; a throw says what"
+    (let [b (bucket/fill (fn [] (safe -1)))]
+      (is (= [{:event :enter :fn "bucket.wrap.trace-test/safe"}
+              {:event :enter :fn "bucket.wrap.trace-test/risky"}
+              {:event :exit :fn "bucket.wrap.trace-test/risky" :error "ExceptionInfo: negative"}
+              {:event :exit :fn "bucket.wrap.trace-test/safe"}]
+             (keep :call (:logs b)))))))
+
+(deftest throw-text
+  (is (= "ExceptionInfo: negative" (@#'trace/throw-text (ex-info "negative" {}))))
+  (is (= "IllegalStateException" (@#'trace/throw-text (IllegalStateException.)))))
+
+(deftest record-call!
+  (let [trace {:logs (atom [])}]
+    (@#'trace/record-call! trace 4 "--> f" {:event :enter :fn "f"})
+    (is (= [[4 :info "--> f" {:event :enter :fn "f"}]]
+           (map (juxt :indent :level :value :call) @(:logs trace))))))

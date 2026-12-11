@@ -13,7 +13,8 @@
   "Schema for a single log entry
 
   :bucket is the id of the bucket the entry came from; it is set when entries
-  move into a different bucket (e.g. by gather).
+  move into a different bucket (e.g. by gather). :call marks the --> and <--
+  entries of a traced call (see bucket.log.entry/call-marker).
 
   ```clojure
   [:map
@@ -22,7 +23,11 @@
    [:level LogLevel]
    [:value :string]
    [:indent-next {:optional true} [:int {:min 0}]]
-   [:bucket {:optional true} :string]]
+   [:bucket {:optional true} :string]
+   [:call {:optional true} [:map
+                            [:event [:enum :enter :exit]]
+                            [:fn :string]
+                            [:error {:optional true} :string]]]]
   ```"
   [:map
    [:indent [:int {:min 0}]]
@@ -30,7 +35,11 @@
    [:level LogLevel]
    [:value :string]
    [:indent-next {:optional true} [:int {:min 0}]]
-   [:bucket {:optional true} :string]])
+   [:bucket {:optional true} :string]
+   [:call {:optional true} [:map
+                            [:event [:enum :enter :exit]]
+                            [:fn :string]
+                            [:error {:optional true} :string]]]])
 
 (def Logs
   "Schema for a vector of log entries
