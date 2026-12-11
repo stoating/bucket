@@ -7,14 +7,23 @@
    - converts thrown exceptions into the bucket's :errors
    - logs the arguments (with optional secret redaction)
    - emits --> / <-- trace lines, nested for wrapped calls made inside `f`
-   - captures anything `f` prints into the logs"
-  (:require [bucket.core.step :as step]
+   - captures anything `f` prints into the logs
+
+   The call itself is monad.instrument/traced on the Bucket monad: traced reports the
+   events of the call, and bucket.wrap.recorder turns them into log entries.
+   `wrap-ns` wraps every function of a namespace."
+  (:require [bucket.core.monad :as bucket-monad]
+            [bucket.core.step :as step]
             [bucket.core.type :as type]
             [bucket.log.limit :as limit]
             [bucket.core.strategy :as strategy]
-            [bucket.wrap.compose :as compose]
-            [bucket.wrap.wrapper.log-function :as log-function]
-            [clojure.string :as str]))
+            [bucket.wrap.recorder :as recorder]
+            [clojure.string :as str]
+            [monad]
+            [monad.instrument :as instrument]
+            [util.format :as format]
+            [util.opts :as opts]
+            [util.vars :as vars]))
 
 (def ^:private wrap-keys
   #{:catch-error? :log-args? :log-return? :check-secrets? :secret-keys :log-function?
@@ -29,18 +38,11 @@
                     {:option :fn-name :value v})))
   v)
 
-(defn- ->action
-  "Adapt plain `f` to the wrapper pipeline: call-bucket in, Bucket out.
-   Exceptions are left to the catch-error wrapper (so :catch-error? false
-   lets them propagate)."
-  [f fname meta-strategy]
-  (with-meta
-    (fn [call] (step/invoke f call {:meta meta-strategy :catch? false}))
-    {:name fname}))
-
-(defn- check-wrap-opts! [{:keys [meta fn-name] :or {meta :merge} :as options}]
+(defn- check-wrap-opts! [{:keys [meta fn-name unmark-args] :or {meta :merge} :as options}]
   (step/check-step-opts! "wrap" wrap-keys options)
   (when (contains? options :fn-name) (check-fn-name! "wrap" fn-name))
+  (when (contains? options :unmark-args)
+    (opts/check-choice! "wrap" :unmark-args [:auto :never] unmark-args))
   (doseq [k [:log-limits :args-limits :return-limits]
           :when (contains? options k)]
     (limit/check! "wrap" k (get options k)))
@@ -51,19 +53,52 @@
   [log-skip?]
   (if (some? log-skip?) log-skip? step/*log-skips?*))
 
+(def ^:private chain-monad
+  "The Bucket monad a traced call runs in: silent skips, meta merged, and
+   exceptions left to traced's :attempt (so :catch-error? false lets them
+   propagate)."
+  (bucket-monad/monad-with {:op "wrap" :log-skip? false :catch? false}))
+
+(defn- run-plainly
+  "Call `thunk` and return [value nil]: with :catch-error? false, exceptions
+   propagate."
+  [thunk]
+  [(thunk) nil])
+
+(defn- traced-options
+  "The options for monad.instrument/traced, for a call of the function named `fname` on
+   call bucket `call`, given wrap's recording options."
+  [fname call {:keys [catch-error? redirect-stdout?] :as options}]
+  (let [place (recorder/layout (:logs call) options)]
+    {:name fname
+     :entry (recorder/entry place options)
+     :around (recorder/around place fname options)
+     :result (partial recorder/result (partial monad/pure chain-monad))
+     :capture-output? redirect-stdout?
+     :attempt (if catch-error? type/attempt run-plainly)}))
+
+(defn- call-traced
+  "Call `f` traced on the values of call bucket `call`, continuing `call`
+   with the result: its value, errors and logs, meta combined per :meta."
+  [f fname call {:keys [meta] :or {meta :merge} :as options}]
+  (let [recording (-> recorder/defaults
+                      (merge options)
+                      (update :secret-keys set))
+        traced-f (->> (traced-options fname call recording)
+                      (instrument/traced chain-monad f))]
+    (step/absorb call (apply traced-f (:value call)) meta)))
+
 (defn- wrapped-fn
   [f {:keys [meta log-skip? grab-args fn-name] :or {meta :merge grab-args :auto} :as options}]
   (check-wrap-opts! options)
-  (let [fname (or fn-name (log-function/fn-name f))
-        pipeline (->> (dissoc options :meta :log-skip? :grab-args :fn-name)
-                      (compose/wrappers (->action f fname meta)))]
+  (let [fname (or fn-name (format/fn-name f))]
     (with-meta
       (fn [& args]
         (let [buckets (step/grab-args "wrap" grab-args args)
               call (step/combine-args "wrap" buckets {:meta meta})]
           (if (type/failed? call)
             (step/skip call "wrap" fname (skip-logged? log-skip?))
-            (pipeline call))))
+            (call-traced f fname call options))))
       {:name fname})))
 
 (defn- options-map?
@@ -177,3 +212,44 @@
       (if (empty? more)
         g
         (apply g more)))))
+(defn- var-fn-name
+  "The name wrap shows for the function of var `v`: \"my.ns/f\"."
+  [v]
+  (let [{:keys [ns name]} (meta v)]
+    (str (ns-name ns) "/" name)))
+
+(defn- check-ns-target! [ns-sym]
+  (when-not (symbol? ns-sym)
+    (throw (ex-info (str "wrap-ns: expected a namespace name (a symbol), got " (type/type-name ns-sym))
+                    {:ns ns-sym}))))
+
+(defn wrap-ns
+  "Every function of a namespace, wrapped: a map from each public function's
+   name (a keyword) to (wrap opts f): (:parse-line steps).
+
+   Forms:
+   - (wrap-ns 'my.ns)
+   - (wrap-ns opts 'my.ns)    options as for `wrap`, used for every function
+
+   The namespace itself doesn't change: its functions keep calling each other
+   with plain values, so code that uses them works as before. The map holds
+   steps for new code: each takes plain values or buckets and returns a
+   traced bucket. They call through the var, so a function redefined or
+   funneled later (see bucket.wrap.trace/funnel!) is the one called. Macros,
+   multimethods and plain values are left out; the namespace must be loaded.
+
+   ```clojure
+   (def legacy (wrap-ns 'legacy.shop))
+   (-> (grab \"pear:2\")
+       (bucket/pass (:parse-line legacy))
+       (bucket/pass (:line-total legacy)))
+   ```"
+  ([ns-sym]
+   (wrap-ns {} ns-sym))
+  ([opts ns-sym]
+   (check-ns-target! ns-sym)
+   (check-wrap-opts! opts)
+   (->> ns-sym
+        vars/function-vars
+        (map (fn [v] [(vars/name-key v) (wrap (assoc opts :fn-name (var-fn-name v)) v)]))
+        (into (sorted-map)))))

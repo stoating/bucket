@@ -837,6 +837,28 @@ name yourself, pass `:fn-name` to `wrap` or `bucketize`:
 ;; --> absolute value
 ```
 
+#### A whole namespace
+
+`wrap-ns` wraps every public function of a namespace and returns them in a
+map keyed by name, as keywords: `(:parse legacy)`. The namespace itself
+doesn't change, so the code already using it keeps working; new code takes
+its steps from the map:
+
+```clojure
+(def legacy (wrap-ns 'my.legacy))   ; {:parse (wrap #'my.legacy/parse), ...}
+
+(-> (bucket/grab "pear:2")
+    (bucket/pass (:parse legacy))
+    (bucket/pass (:price legacy)))
+```
+
+`wrap` and `wrap-ns` are built on two functions in `src/monad/instrument.clj`
+that work for any monad: `traced` (call a function, turn exceptions into
+failures, `tell` one log entry per event of the call) and `instrument-ns`
+(do it for a whole namespace). They need the monad to implement
+`monad.error/MonadError` and `monad.writer/MonadWriter`, which the Bucket
+monad does.
+
 #### Tracing existing code
 
 `wrap` changes a function's contract (it returns a bucket), so it can't be
@@ -1047,8 +1069,9 @@ Options (all default to on, except as noted):
 bucket/
 ├── src/
 │   ├── monad.clj                     # A plain monad: Monad protocol (pure, bind) + derived ops
+│   ├── monad/                        # error (MonadError), writer (MonadWriter), instrument (instrument, traced, instrument-ns)
 │   ├── bucket.clj                    # Main API - grab, pass, stir-in, gather, ...
-│   ├── util/                         # opts (option validation), format, output (:out modes), time, defaults
+│   ├── util/                         # opts (option validation), format, output (:out modes), time, defaults, vars
 │   ├── schemas/                      # Malli schemas
 │   └── bucket/                       # every top-level file is the front door to the same-named dir
 │       ├── core/
@@ -1060,7 +1083,7 @@ bucket/
 │       ├── log.clj, log/             # Log entries, filters, limits, printing, secrets
 │       ├── meta.clj, meta/           # Meta printing
 │       ├── spouts.clj, spouts/       # spill, pour-in, drain-*; reserve, pour, part, print
-│       └── wrap.clj, wrap/           # wrap, trace (funnel!), wrapper/ steps
+│       └── wrap.clj, wrap/           # wrap, wrap-ns (on instrument/traced), recorder (wrap's log entries), trace (funnel!)
 ├── test/                             # clojure -M:test (mirrors src; test/bucket/api tests bucket.clj)
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
 ├── examples/wrapping.clj             # clojure -M examples/wrapping.clj -> examples/wrapping.md

@@ -25,8 +25,9 @@ non-empty.
 ```
 src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
+  monad/                error.clj (MonadError), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, recover, print, tracing)
-  util/                 option validation (opts), formatting (format), stdout/file output modes (output), time, defaults
+  util/                 option validation (opts), formatting (format), stdout/file output modes (output), time, defaults, a namespace's functions (vars)
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
@@ -38,7 +39,7 @@ src/
     log.clj    log/     log entries, filters, size limits, printing, secrets
     meta.clj   meta/    meta printing
     spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, part (value/id/name printing), print
-    wrap.clj   wrap/    wrap, trace (funnel!/fill), wrapper/ (the composable wrapper steps)
+    wrap.clj   wrap/    wrap, wrap-ns (on instrument/traced), recorder (event -> log entry), trace (funnel!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 examples/               runnable reports; each .clj regenerates the .md next to it
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
@@ -59,11 +60,29 @@ Rules for the layout:
   `>=>`, `sequence-m`, `map-m`, `lift` derived only from `pure`/`bind`. Every
   op takes the instance first, `(monad/bind m mv f)`, because buckets are plain
   maps and can't be dispatched on. Don't add bucket concerns here.
+  Keep it short and approachable: anything beyond Monad and its derived ops
+  goes under `src/monad/`.
+- `src/monad/` holds the optional protocols, each in its own file:
+  `monad.error/MonadError` (`throw-error`, `catch-error`) and
+  `monad.writer/MonadWriter` (`tell`); and `monad.instrument`, the functions
+  built on them: `instrument` (a plain function returning monadic values;
+  exceptions become failures when the instance can fail), `traced`
+  (instrument plus one `tell` per event of the call: `[:enter name]`,
+  `[:args args]`, `[:output line]`, `[:return value]`, `[:exit name]`) and
+  `instrument-ns`. Their tests (`test/monad/`) use the small Either, Writer
+  and Logged monads in `test/monad/instances.clj`.
+- `bucket.wrap/wrap` is `instrument/traced` on a Bucket monad: the bucket-specific
+  parts (indentation, secrets, limits, unmarking arguments, binding
+  `*indent*`/`*caller*`) are traced's `:entry` and `:around` options, made in
+  `bucket.wrap.recorder`. Change what wrap logs there, not in `traced`.
 - `bucket.core.monad/instance` is the bare Bucket monad (no skip logs, meta
   `:merge`); it satisfies the monad laws exactly (`test/monad_test.clj`
   checks them, comparing buckets without `:id`).
 - `bucket.core.monad/monad-with` builds an instance configured from options
-  (`:meta-strategy`, `:on-failure`, `:op`, `:log-skip?`). The extended
+  (`:meta-strategy`, `:on-failure`, `:op`, `:log-skip?`, `:catch?`,
+  `:log-recovery?`). The instance also implements `monad.error/MonadError`
+  (catch-error is `recover`) and `monad.writer/MonadWriter` (tell makes a
+  bucket with one entry). The extended
   `bind`, `fmap`, `join` and `>>` validate options and then call the generic
   op with such an instance.
 - `sequence-m`, `map-m`, `lift` and `recover` are deliberately bucket-specific:
@@ -192,7 +211,8 @@ construct, even if it is a few lines longer.
     tied to its case.
 - Namespace aliases: `type` for `bucket.core.type`, `step` for
   `bucket.core.step`, `m` for `monad` inside `bucket.core.monad`, `monad`
-  for `bucket.core.monad` in `bucket.clj` and its tests.
+  for `bucket.core.monad` in `bucket.clj` and its tests; `error`, `writer`
+  and `instrument` for `monad.error`, `monad.writer` and `monad.instrument`.
 
 ### Docs and tests
 

@@ -20,31 +20,107 @@
    - sequence-m, map-m  look at every input and collect all errors, tagging
                         entries with the bucket they came from
    - lift               the result continues the first argument bucket
-   - recover            MonadError's catchError
+
+   The instance also implements `monad.error/MonadError` (throw-error is a
+   failed bucket, catch-error is `recover`) and `monad.writer/MonadWriter`
+   (tell is a bucket holding one log entry), so monad.instrument's
+   `instrument` and `traced` work on buckets; bucket.wrap/wrap is built on
+   `traced`.
 
    The Bucket type lives in bucket.core.type, the step machinery (absorbing a
    step's result, skipping, collecting) in bucket.core.step."
   (:require [bucket.core.step :as step]
             [bucket.core.type :as type]
+            [bucket.log.entry :as log-entry]
             [monad :as m]
+            [monad.error :as error]
+            [monad.writer :as writer]
             [schemas.bucket :as bs]
             [util.opts :as opts]))
 
 ;;; the instance
 
-(defrecord BucketMonad [meta-strategy on-failure op log-skip?]
+(defn- handler-not-a-bucket [ret]
+  {:message (str "recover: the handler must return a bucket (use grab), but it returned "
+                 (type/type-name ret))})
+
+(defn- replace-failure
+  "`bucket` continued with the recovery handler's bucket `ret` in place of its
+   `errors`. When `log-recovery?` and `ret` succeeded, an :info log names what
+   was recovered from."
+  [bucket ret errors meta-strategy log-recovery?]
+  (-> bucket
+      (assoc :errors [])
+      (cond-> (and log-recovery? (not (type/failed? ret))) (step/log-recovered errors))
+      (step/absorb ret meta-strategy)))
+
+(defn- recover-with
+  "catch-error for Buckets: `bucket` unchanged when it didn't fail, else
+   continued with the bucket (handler errors) returns. A handler that throws
+   or returns a non-bucket adds that error to the original ones."
+  [bucket handler meta-strategy log-recovery?]
+  (if-not (type/failed? bucket)
+    bucket
+    (let [errors (:errors bucket)
+          [ret failure] (type/attempt (fn [] (handler errors)))]
+      (cond
+        failure (type/fail bucket failure)
+        (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
+        :else (replace-failure bucket ret errors meta-strategy log-recovery?)))))
+
+(defn- call-step
+  "Call bind's step `f` on `x`: protected (exceptions become errors) when
+   `catch?`, else exceptions propagate. A non-bucket return is an error
+   either way."
+  [op catch? f x]
+  (if catch?
+    (step/call-step op f x)
+    (step/require-bucket op (f x))))
+
+(defn- log-entry-options
+  "What tell was given, as options for bucket.log.entry/append: a message,
+   or a map with :value (the message), :level, :indent, :indent-next and
+   :check-secrets?."
+  [entry]
+  (if (map? entry) entry {:value entry}))
+
+(defrecord BucketMonad [meta-strategy on-failure op log-skip? catch? log-recovery?]
   m/Monad
   (pure [_ v]
     (type/make op {:value v}))
   (bind [_ bucket f]
     (if (step/proceed? bucket on-failure)
-      (let [result (step/call-step op f (:value bucket))]
+      (let [result (call-step op catch? f (:value bucket))]
         (step/absorb bucket result meta-strategy))
-      (step/skip bucket op f (if (some? log-skip?) log-skip? step/*log-skips?*)))))
+      (step/skip bucket op f (if (some? log-skip?) log-skip? step/*log-skips?*))))
+
+  error/MonadError
+  (throw-error [_ error]
+    (if (sequential? error)
+      (apply type/failure error)
+      (type/failure error)))
+  (catch-error [_ bucket handler]
+    (recover-with bucket handler meta-strategy log-recovery?))
+
+  writer/MonadWriter
+  (tell [_ entry]
+    (->> entry
+         log-entry-options
+         (log-entry/append (type/make op {})))))
+
+(def ^:private bare-options
+  "The configuration of the bare Bucket monad."
+  {:meta-strategy :merge :on-failure :skip :op "bind" :log-skip? false :catch? true :log-recovery? false})
 
 (def instance
-  "The bare Bucket monad: skips failed buckets silently, merges meta."
-  (map->BucketMonad {:meta-strategy :merge :on-failure :skip :op "bind" :log-skip? false}))
+  "The bare Bucket monad: skips failed buckets silently, merges meta, and
+   recovers without logging it.
+   - throw-error: a new failed bucket; the error is an exception, a message,
+     an error entry, or a vector of them
+   - catch-error: the handler gets the errors vector (see `recover`)
+   - tell: a new bucket holding nil and one log entry; the entry is a message
+     or a map of bucket.log.entry/append options"
+  (map->BucketMonad bare-options))
 
 (defn monad-with
   "A Bucket monad configured with:
@@ -53,10 +129,12 @@
                      bucket.core.step/proceed?
    - :op             the operation named in skip logs and error messages
    - :log-skip?      log skipped steps; nil (default) reads
-                     bucket.core.step/*log-skips?* at bind time"
+                     bucket.core.step/*log-skips?* at bind time
+   - :catch?         bind catches exceptions thrown by a step (default true);
+                     false lets them propagate
+   - :log-recovery?  catch-error logs what it recovered from (default false)"
   [options]
-  (map->BucketMonad (merge {:meta-strategy :merge :on-failure :skip :op "bind" :log-skip? nil}
-                           options)))
+  (map->BucketMonad (merge bare-options {:log-skip? nil} options)))
 
 ;;; extended operations
 
@@ -224,19 +302,6 @@
            call (step/combine-args "bucketize" buckets {:meta meta})]
        (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))
 
-(defn- handler-not-a-bucket [ret]
-  {:message (str "recover: the handler must return a bucket (use grab), but it returned "
-                 (type/type-name ret))})
-
-(defn- replace-failure
-  "`bucket` continued with the recovery handler's bucket `ret` in place of its
-   `errors`. A successful `ret` gets an :info log naming what was recovered."
-  [bucket ret errors meta-strategy]
-  (-> bucket
-      (assoc :errors [])
-      (cond-> (not (type/failed? ret)) (step/log-recovered errors))
-      (step/absorb ret meta-strategy)))
-
 (defn recover
   "Handle a failed Bucket (MonadError's catchError).
 
@@ -262,14 +327,8 @@
    (recover bucket f {}))
   ([bucket f {:keys [meta] :or {meta :merge} :as options}]
    (step/check-meta-opts! "recover" options)
-   (if-not (type/failed? bucket)
-     bucket
-     (let [errors (:errors bucket)
-           [ret failure] (type/attempt (fn [] (f errors)))]
-       (cond
-         failure (type/fail bucket failure)
-         (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
-         :else (replace-failure bucket ret errors meta))))))
+   (error/catch-error (monad-with {:meta-strategy meta :op "recover" :log-recovery? true})
+                  bucket f)))
 
 (defn >>
   "Left-to-right Kleisli composition of one or more steps:

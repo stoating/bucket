@@ -8,9 +8,9 @@ library:
    each.
 2. **How it works**: what the function does inside, step by step, and what
    to expect in the output.
-3. **The monad underneath** (only for functions that are a monad operation:
+3. **The monad underneath** (only for functions built on a monad operation:
    `grab`, `pass`, `stir-in`, `consolidate`, `brigade`, `gather`,
-   `gather-with`, `bucketize`): the plain operation from
+   `gather-with`, `bucketize`, `wrap`, `wrap-ns`): the plain operation from
    [src/monad.clj](../src/monad.clj) next to the bucket version, on the same
    input, and what the bucket version adds that isn't part of the monad.
 4. **Before**: the legacy code called as it is, with everything it prints,
@@ -62,8 +62,8 @@ timestamp and level), then its errors, then its value, and returns the
 value. So the output under each example is everything the bucket holds.
 
 Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `secret`,
-`str`, `wrap` referred from `bucket.wrap`, and, for the monad sections,
-`monad` (the plain monad) and `bucket-monad` (`bucket.core.monad`, whose
+`str`, `wrap` and `wrap-ns` referred from `bucket.wrap`, and, for the monad sections,
+`monad` (the plain monad), `instrument` (`monad.instrument`) and `bucket-monad` (`bucket.core.monad`, whose
 `instance` is the bare Bucket monad).
 
 ## Pages
@@ -99,6 +99,9 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `sec
 
 **Calling and tracing existing code**
 - [`wrap`](wrap.md): call a function, get a traced bucket
+- [`wrap-ns`](wrap-ns.md): every function of a namespace, wrapped
+- [Instrumenting a file](instrumenting-a-file.md): some functions as
+  bucket steps, others as another monad (a walkthrough)
 - [`fill`](fill.md): trace a call without changing the code
 - [`funnel!` / `unfunnel!`](funnel.md): choose what `fill` traces
 - [`with-funnels`](with-funnels.md): funnel for the length of one call

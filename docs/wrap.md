@@ -48,6 +48,69 @@ Common options: `:log-args?`, `:log-return?`, `:log-function?`,
 [`bucketize`](bucketize.md) is `wrap` without steps 2 to 4: it is the
 monad operation lift, and `wrap` adds the tracing on top.
 
+## The monad underneath
+
+Calling a plain function and recording the call isn't specific to
+buckets. [src/monad/instrument.clj](../src/monad/instrument.clj) has it
+for any monad that can fail and carry a log (one implementing
+`monad.error/MonadError` and `monad.writer/MonadWriter`, as the Bucket
+monad does): `instrument/traced` runs the function, turns an
+exception into a failure, and `tell`s one log entry for each event of the
+call: `-->`, `args:`, each printed line, `returning:` and `<--`.
+`wrap` is `instrument/traced` on the Bucket monad:
+
+```clojure
+(def traced-order-total (instrument/traced bucket-monad/instance legacy/order-total))  ;; traced: order-total, returning buckets
+
+(-> (traced-order-total ["apple:4" "kiwi:2"])  ;; call order-total: a new bucket, one log entry per event
+    (spouts/spill :out :stdout))               ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :args: [["apple:4" "kiwi:2"]]
+;;   ... INFO    :pricing 4 x apple
+;;   ... INFO    :pricing 2 x kiwi
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   === Bucket Value ===
+;;   nil
+
+(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])  ;; the same call through wrap
+    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
+;;   ... INFO    :    pricing 4 x apple
+;;   ... INFO    :    pricing 2 x kiwi
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   error 1/1: ExceptionInfo: no price for kiwi
+;;     ex-data: {:sku "kiwi"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   ...
+;;   === Bucket Value ===
+;;   nil
+```
+
+The same events, the same error. Bucket ideas that are not part of
+`traced`:
+
+- **Layout**: the body of a call is indented under its `-->` line, and
+  wrapped calls made inside it nest further in.
+- **Secrets and size**: arguments and return values are rendered with
+  marked values and `:secret-keys` redacted and within `:log-limits`;
+  marked arguments reach the function unwrapped.
+- **Arguments may be buckets**: plain values are grabbed, the result
+  continues the first argument's bucket, and if an argument already failed
+  the call is skipped with a warning.
+- **A function that returns a bucket** has its logs and errors kept, so
+  wrapping a step only adds the trace.
+
 ## Before: the legacy code
 
 ```clojure
@@ -181,5 +244,6 @@ the logs of the steps around it:
 
 ## See also
 
+[`wrap-ns`](wrap-ns.md) (every function of a namespace) ·
 [`bucketize`](bucketize.md) (the same without tracing) · [`fill`](fill.md)
 (trace without changing the code) · [index](README.md)

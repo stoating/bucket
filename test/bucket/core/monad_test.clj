@@ -2,7 +2,11 @@
   (:require [bucket :as bucket]
             [bucket.core.step :as step]
             [clojure.test :refer [deftest is testing use-fixtures]]
-            [bucket.core.monad :as monad])
+            [bucket.core.monad :as monad]
+            [bucket.core.type :as type]
+            [monad :as m]
+            [monad.error :as error]
+            [monad.writer :as writer])
   (:import [java.time Instant]))
 
 ;; The monad laws hold up to skip logs; these tests check the bare operations.
@@ -206,3 +210,80 @@
                 "Write (grab x :meta {...}); to grab nil with options, write (grab nil :meta {...})")
            (lone-map-message :meta)))
     (is (re-find #"got one map after the value\." (lone-map-message "secret")) "values aren't printed")))
+
+;;; MonadError and MonadWriter on the instance
+
+(deftest throw-error
+  (testing "a new failed bucket; a vector gives several errors"
+    (let [one (error/throw-error monad/instance "bad")
+          two (error/throw-error monad/instance ["bad" (ex-info "worse" {})])]
+      (is (type/failed? one))
+      (is (= ["bad"] (map :message (:errors one))))
+      (is (= ["bad" "worse"] (map :message (:errors two)))))))
+
+(deftest catch-error
+  (testing "a success is returned as it is"
+    (let [ok (monad/pure 1)]
+      (is (= ok (error/catch-error monad/instance ok (fn [_] (monad/pure 2)))))))
+
+  (testing "a failure is replaced by the handler's bucket, which gets the errors; nothing logged"
+    (let [failed (monad/pure 1 :name "job" :errors ["bad"])
+          recovered (error/catch-error monad/instance failed (fn [errors] (monad/pure (count errors))))]
+      (is (= 1 (:value recovered)))
+      (is (= [] (:errors recovered)))
+      (is (= [] (:logs recovered)))
+      (is (= [(:id failed) "job"] [(:id recovered) (:name recovered)]) "the failed bucket continues"))))
+
+(deftest tell
+  (testing "a new bucket holding nil and one log entry"
+    (let [told (writer/tell monad/instance "hello")]
+      (is (nil? (:value told)))
+      (is (= [[:info "hello"]] (map (juxt :level :value) (:logs told))))))
+  (testing "a map gives the entry's options"
+    (let [[entry] (:logs (writer/tell monad/instance {:value "careful" :level :warning :indent 4}))]
+      (is (= [:warning "careful" 4] ((juxt :level :value :indent) entry))))))
+
+(deftest monad-with-catch
+  (testing "bind catches a step's exception by default"
+    (is (type/failed? (m/bind (monad/monad-with {}) (monad/pure 1) (fn [_] (throw (ex-info "boom" {})))))))
+  (testing ":catch? false lets it propagate"
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (m/bind (monad/monad-with {:catch? false}) (monad/pure 1) (fn [_] (throw (ex-info "boom" {})))))))
+  (testing "a step returning a non-bucket is an error either way"
+    (is (type/failed? (m/bind (monad/monad-with {:catch? false}) (monad/pure 1) (fn [_] 2))))))
+
+(deftest handler-not-a-bucket
+  (is (= {:message "recover: the handler must return a bucket (use grab), but it returned java.lang.Long"}
+         (@#'monad/handler-not-a-bucket 3))))
+
+(deftest replace-failure
+  (let [failed (monad/pure nil :errors ["bad"])
+        errors (:errors failed)]
+    (testing "the handler's bucket replaces the failure; a log names what was recovered"
+      (let [recovered (@#'monad/replace-failure failed (monad/pure 0) errors :merge true)]
+        (is (= 0 (:value recovered)))
+        (is (= [] (:errors recovered)))
+        (is (= ["recovered from 1 error: bad"] (map :value (:logs recovered))))))
+    (testing "without log-recovery? nothing is logged"
+      (is (= [] (:logs (@#'monad/replace-failure failed (monad/pure 0) errors :merge false)))))
+    (testing "a failed handler bucket logs nothing either"
+      (is (= [] (:logs (@#'monad/replace-failure failed (monad/pure nil :errors ["worse"]) errors :merge true)))))))
+
+(deftest recover-with
+  (let [failed (monad/pure nil :errors ["bad"])]
+    (is (= ["bad" "boom"]
+           (->> (@#'monad/recover-with failed (fn [_] (throw (ex-info "boom" {}))) :merge false)
+                :errors
+                (map :message)))
+        "a handler that throws adds its error")
+    (is (= 2 (count (:errors (@#'monad/recover-with failed (fn [_] 0) :merge false))))
+        "a handler returning a non-bucket adds an error")))
+
+(deftest call-step
+  (is (= 2 (:value (@#'monad/call-step "pass" true (fn [x] (monad/pure (inc x))) 1))))
+  (is (type/failed? (@#'monad/call-step "pass" true (fn [_] (throw (ex-info "boom" {}))) 1)))
+  (is (thrown? clojure.lang.ExceptionInfo (@#'monad/call-step "pass" false (fn [_] (throw (ex-info "boom" {}))) 1))))
+
+(deftest log-entry-options
+  (is (= {:value "hi"} (@#'monad/log-entry-options "hi")))
+  (is (= {:value "hi" :level :warning} (@#'monad/log-entry-options {:value "hi" :level :warning}))))

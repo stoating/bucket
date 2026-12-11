@@ -33,7 +33,7 @@
       (update :logs into (:logs inner))
       type/untag-own))
 
-(defn- require-bucket
+(defn require-bucket
   "`ret` when it is a Bucket, else a failure saying the step of `op` must
    return one."
   [op ret]

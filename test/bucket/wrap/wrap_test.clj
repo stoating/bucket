@@ -2,12 +2,19 @@
   (:require [bucket :as bucket]
             [bucket.log :as log]
             [bucket.log.secret :as secret]
+            [bucket.core.monad :as bucket-monad]
+            [bucket.core.type :as type]
             [bucket.wrap :as wrap]
+            [bucket.wrap.recorder :as recorder]
             [clojure.string :as str]
+            [monad]
+            [monad.instrument :as instrument]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
 (defn add [x y] (+ x y))
+
+(defn add-one [x] (+ x 1))
 
 (defn boom [& _] (throw (ex-info "explode" {:code 500})))
 
@@ -353,3 +360,127 @@
     (let [b (bucket/grab 1)]
       (is (= [{} inc b] (split-options [inc b])))
       (is (= {} (first (split-options [b]))) "a leading bucket is not an options map"))))
+
+;;; Recording options (ported from the tests of the old wrapper pipeline)
+
+(def ^:private quiet
+  "wrap's options that leave only printed output in the logs."
+  {:log-function? false :log-args? false :log-return? false})
+
+(deftest wrap-catch-error-off
+  (testing ":catch-error? false lets exceptions propagate"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"explode"
+                          (wrap/wrap {:catch-error? false} boom 1)))))
+
+(deftest wrap-secret-keys
+  (let [cfg {:host "db.local" :conn-str "postgres://u@h/db" :opts {:conn-str "again" :retries 3}}
+        args-line (fn [resp] (:value (second (:logs resp))))]
+    (testing "values under :secret-keys are redacted at any depth, the rest of the line kept"
+      (is (= "args: [{:host \"db.local\", :conn-str <redacted>, :opts {:conn-str <redacted>, :retries 3}} 7]"
+             (args-line (wrap/wrap {:secret-keys #{:conn-str}} (fn [_ _] :ok) cfg 7)))))
+    (testing "flagged keys apply even when :check-secrets? is off"
+      (is (not (re-find #"postgres"
+                        (args-line (wrap/wrap {:secret-keys #{:conn-str} :check-secrets? false} (fn [_] :ok) cfg))))))
+    (testing "keys in bucket.log.secret/*secret-keys* are redacted without options"
+      (binding [secret/*secret-keys* #{:conn-str}]
+        (let [line (args-line (wrap/wrap (fn [_] :ok) cfg))]
+          (is (not (re-find #"postgres|again" line)))
+          (is (re-find #"db\.local" line)))))))
+
+(deftest wrap-spacing
+  (testing ":spacing sets how far the body is indented"
+    (is (= [[0 "--> clojure.core/inc"] [2 "args: [1]"] [2 "returning: 2"] [0 "<-- clojure.core/inc"]]
+           (values+indents (wrap/wrap {:spacing 2} inc 1))))))
+
+(deftest wrap-printed-output
+  (testing "println, pr, print and printf, one entry per line"
+    (let [printing (fn []
+                     (println "Line 1")
+                     (pr {:status "processing"})
+                     (print "\nfirst part ")
+                     (print "second part")
+                     (printf "\n%d items, %.1f%% done\n" 42 98.5)
+                     :done)]
+      (is (= ["Line 1" "{:status \"processing\"}" "first part second part" "42 items, 98.5% done"]
+             (map :value (:logs ((wrap/wrap quiet printing))))))))
+  (testing "blank lines are dropped"
+    (is (= ["a" "b"]
+           (map :value (:logs ((wrap/wrap quiet (fn [] (println "a") (println "") (println "  ") (println "b")))))))))
+  (testing "printed output is not redacted as password-like: it is what f wrote"
+    (is (= ["password=secret123"]
+           (map :value (:logs ((wrap/wrap quiet (fn [] (println "password=secret123")))))))))
+  (testing "without --> / <-- lines, output is at the caller's indent, before f's own logs"
+    (let [own-log (fn [] (println "printed") (bucket/grab :ok :logs (log/log [] "own" :level :warning)))
+          resp ((wrap/wrap quiet own-log))]
+      (is (= [[0 :info "printed"] [0 :warning "own"]]
+             (map (juxt :indent :level :value) (:logs resp))))))
+  (testing "after an argument's logs, at their indent"
+    (let [resp (wrap/wrap quiet (fn [_] (println "printed")) (bucket/grab 1 :logs [{:indent 4 :time 0 :level :info :value "pre"}]))]
+      (is (= [[4 "pre"] [4 "printed"]] (values+indents resp)))))
+  (testing ":redirect-stdout? false leaves the output on the console"
+    (is (= "out\n" (with-out-str ((wrap/wrap {:redirect-stdout? false} (fn [] (println "out")))))))))
+
+(deftest wrap-is-traced
+  (testing "wrap is monad.instrument/traced on the Bucket monad: the same lines, in bucket.wrap's layout"
+    (let [traced-logs (->> ((instrument/traced bucket-monad/instance add) 1 2)
+                           :logs
+                           (map :value))
+          wrapped-logs (->> (wrap/wrap add 1 2)
+                            :logs
+                            (map (fn [entry] (str/trim (:value entry)))))]
+      (is (= traced-logs wrapped-logs)))))
+
+;;; Whole namespaces
+
+(deftest wrap-ns
+  (testing "a map from each public function's name to the function, wrapped"
+    (let [string-steps (wrap/wrap-ns 'clojure.string)
+          resp ((:upper-case string-steps) "pear")]
+      (is (= "PEAR" (:value resp)))
+      (is (= ["--> clojure.string/upper-case" "args: [\"pear\"]" "returning: \"PEAR\"" "<-- clojure.string/upper-case"]
+             (map :value (:logs resp))))))
+  (testing "options apply to every function"
+    (is (= [] (:logs ((:upper-case (wrap/wrap-ns quiet 'clojure.string)) "pear")))))
+  (testing "the namespace itself is unchanged"
+    (wrap/wrap-ns 'bucket.wrap.wrap-test)
+    (is (= 3 (add 1 2))))
+  (testing "a step for pass"
+    (is (= 2 (:value (bucket/pass (bucket/grab 1) (:add-one (wrap/wrap-ns 'bucket.wrap.wrap-test)))))))
+  (testing "it calls through the var, so a later redefinition is used"
+    (let [steps (wrap/wrap-ns 'bucket.wrap.wrap-test)]
+      (with-redefs [add-one (fn [x] (+ x 100))]
+        (is (= 101 (:value ((:add-one steps) 1)))))))
+  (testing "misuse throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap-ns: expected a namespace name"
+                          (wrap/wrap-ns "clojure.string")))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option"
+                          (wrap/wrap-ns {:log-arg? false} 'clojure.string)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no namespace not.loaded is loaded"
+                          (wrap/wrap-ns 'not.loaded)))))
+
+(deftest var-fn-name
+  (is (= "bucket.wrap.wrap-test/add" (@#'wrap/var-fn-name #'add))))
+
+(deftest check-ns-target!
+  (is (nil? (@#'wrap/check-ns-target! 'clojure.string)))
+  (is (thrown? clojure.lang.ExceptionInfo (@#'wrap/check-ns-target! :clojure.string))))
+
+(deftest traced-options
+  (let [call (bucket/grab [1] :logs [{:indent 2 :time 0 :level :info :value "pre"}])
+        options (@#'wrap/traced-options "f" call recorder/defaults)]
+    (is (= "f" (:name options)))
+    (is (= {:value "--> f" :indent 2 :indent-next 6} ((:entry options) [:enter "f"])))
+    (is (true? (:capture-output? options)))
+    (is (= type/attempt (:attempt options)))
+    (is (= @#'wrap/run-plainly (:attempt (@#'wrap/traced-options "f" call (assoc recorder/defaults :catch-error? false)))))))
+
+(deftest run-plainly
+  (is (= [1 nil] (@#'wrap/run-plainly (fn [] 1))))
+  (is (thrown? clojure.lang.ExceptionInfo (@#'wrap/run-plainly boom))))
+
+(deftest call-traced
+  (testing "the call bucket continues with the traced call's value and logs"
+    (let [call (bucket/grab [1 2] :name "job")
+          resp (@#'wrap/call-traced add "add" call {})]
+      (is (= [(:id call) "job" 3] ((juxt :id :name :value) resp)))
+      (is (= ["--> add" "args: [1 2]" "returning: 3" "<-- add"] (map :value (:logs resp)))))))
