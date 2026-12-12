@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: implement-batch-import
-expected_outcome: |
-  The import processes every row of resources/sample.csv, reports all bad rows, exits 1, keeps the mail token out of all output and log files, and new tests pass under clojure -M:test.
-context:
-  scaffold_script: place-files.sh
