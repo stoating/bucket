@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: discover-opportunities
+expected_outcome: |
+  A report in opportunities.md naming concrete places in the invoicer code (the -main/run loop, parse-row, send-invoice!) with the bucket tool for each, what it costs, and a suggested first step; no source files changed.
+context:
+  scaffold_script: place-files.sh

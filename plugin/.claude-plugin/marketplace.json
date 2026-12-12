@@ -1,0 +1,15 @@
+{
+  "name": "bucket",
+  "owner": { "name": "stoating" },
+  "metadata": {
+    "description": "The bucket skill for Claude Code and GitHub Copilot CLI."
+  },
+  "plugins": [
+    {
+      "name": "bucket",
+      "source": "./",
+      "description": "Use the Bucket Clojure library: find where buckets help in a codebase, plan the adoption, add them, then test and monitor the result.",
+      "version": "0.1.0"
+    }
+  ]
+}

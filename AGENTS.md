@@ -44,6 +44,7 @@ src/
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 examples/               runnable reports; each .clj regenerates the .md next to it
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
+plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
 ```
 
 Rules for the layout:
@@ -230,6 +231,10 @@ construct, even if it is a few lines longer.
   helper.
 - Keep docs in step with code: README (including its repository tree),
   namespace docstrings, AGENTS.md, the examples and the pages in `docs/`.
+- The skill in `plugin/skills/bucket/` documents the public API for users'
+  agents (`references/api.md` above all, plus the gotchas in `SKILL.md`).
+  When a public name, option or default changes, update it too and bump
+  the commit it says it was written against.
 - A `docs/` page is a walkthrough for a newcomer, with the sections: What
   this page calls (every function the examples use, one line each), How it
   works (the internals step by step, and what the output will show), The

@@ -1110,6 +1110,7 @@ bucket/
 ├── examples/usecases.clj             # clojure -M examples/usecases.clj -> examples/usecases.md
 ├── examples/wrapping.clj             # clojure -M examples/wrapping.clj -> examples/wrapping.md
 ├── docs/                             # a page per function; clojure -M docs/check.clj runs them
+├── plugin/                           # the `bucket` agent skill (Claude Code, Copilot, Gemini)
 ├── deps.edn
 └── README.md
 ```

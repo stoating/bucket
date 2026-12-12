@@ -1,0 +1,5 @@
+{
+  "name": "bucket",
+  "version": "0.1.0",
+  "description": "Use the Bucket Clojure library: find where buckets help in a codebase, plan the adoption, add them, then test and monitor the result."
+}

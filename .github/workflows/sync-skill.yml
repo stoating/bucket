@@ -1,0 +1,69 @@
+# Publish the bucket agent skill (plugin/) to its own repository,
+# stoating/clojure-bucket-skill, where Claude Code, Copilot CLI and Gemini CLI
+# install it from.
+#
+# The target repository is a mirror: every run replaces its contents with
+# plugin/ (minus the skill's evals) and this repository's LICENSE, and commits
+# only when something changed. Edit the skill here, never there.
+#
+# Auth: a write deploy key on the target repository; its private half is the
+# SKILL_DEPLOY_KEY secret of this repository.
+
+name: Sync skill
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugin/**"
+      - "LICENSE"
+      - ".github/workflows/sync-skill.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-skill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TARGET_REPO: stoating/clojure-bucket-skill
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out bucket
+        uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Check out the skill repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TARGET_REPO }}
+          ssh-key: ${{ secrets.SKILL_DEPLOY_KEY }}
+          path: target
+
+      - name: Copy plugin/ over the skill repository
+        run: |
+          rsync -a --delete \
+            --exclude '.git/' \
+            --exclude 'skills/bucket/evals/' \
+            source/plugin/ target/
+          cp source/LICENSE target/LICENSE
+
+      - name: Commit and push when something changed
+        working-directory: target
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The skill repository is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync from stoating/bucket@${GITHUB_SHA::7}" \
+                     -m "https://github.com/stoating/bucket/commit/${GITHUB_SHA}"
+          git push

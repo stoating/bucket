@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: observe-fr-vat-bug
+expected_outcome: |
+  Using funnel!/fill (or wrap) without modifying src/, a trace in trace.txt shows the vat-rate call receiving " FR" (leading space) and returning 0, and the answer names that as the cause.
+context:
+  scaffold_script: place-files.sh
