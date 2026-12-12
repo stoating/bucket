@@ -7,8 +7,8 @@
 
 (deftest summarize-successful-bucket-test
   (testing "summarizes successful bucket"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test1"}
-                {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Test2"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test1"}
+                {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Test2"}]
           bucket (bucket/grab {:user "alice"} :logs logs)
           summary (spouts/summarize bucket)]
       (is (= {:id (:id bucket)

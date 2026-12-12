@@ -13,19 +13,16 @@
       (.withZone (ZoneId/systemDefault))))
 
 (defn log-text
-  "Format a log entry for output.
-
-   Args:
-   - log-entry: log entry map with :indent, :time, :level, :value keys
-
-   Returns: formatted string"
-  [{:keys [indent time level value]}]
+  "A log entry as one printed line: its time, its level, then its message
+   indented by `spacing` spaces per nesting level (:depth). Continuation
+   lines of a multi-line message line up under its start."
+  [{:keys [depth time level value]} spacing]
   (let [instant (if (instance? Long time)
                   (Instant/ofEpochMilli time)
                   time)
         timestamp (.format date-text instant)
         log-level (str/upper-case (name level))
-        spaces (str/join (repeat indent " "))
+        spaces (str/join (repeat (* (or depth 0) spacing) " "))
         prefix (format "%s - %-8s:%s" timestamp log-level spaces)
         ;; continuation lines of a multi-line message line up under its start
         continuation (->> " "

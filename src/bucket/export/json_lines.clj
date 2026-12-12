@@ -3,7 +3,7 @@
    per log entry or error, snake_case keys, the time as ISO-8601 in UTC.
 
    {\"time\":\"2026-12-12T10:30:00.123Z\",\"level\":\"info\",\"message\":\"parsed pear:2\",
-    \"indent\":0,\"bucket_id\":\"01…\",\"bucket_name\":\"order-7\",
+    \"depth\":0,\"bucket_id\":\"01…\",\"bucket_name\":\"order-7\",
     \"trace_id\":\"…\",\"span_id\":\"…\"}")
 
 (defn iso-time
@@ -34,11 +34,11 @@
 
 (defn ->object
   "One record as a JSON-ready map."
-  [{:keys [time level message indent bucket source trace-id span-id call error]}]
+  [{:keys [time level message depth bucket source trace-id span-id call error]}]
   (object "time" (iso-time time)
           "level" (name level)
           "message" message
-          "indent" indent
+          "depth" depth
           "bucket_id" (:id bucket)
           "bucket_name" (:name bucket)
           "from_bucket" source

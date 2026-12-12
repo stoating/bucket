@@ -6,8 +6,8 @@
    [:output line], [:return value], [:exit name]); `entry` turns each into a
    bucket log entry:
 
-   --> f                       at the caller's indent
-       args: [1]               the body, `spacing` further in
+   --> f                       at the caller's depth
+       args: [1]               the body, one level deeper
        printed output
        --> g                   wrapped calls made inside f nest here
        <-- g (f)
@@ -17,15 +17,17 @@
    Arguments and return values are rendered within size limits
    (bucket.log.limit) and with secrets redacted (bucket.log.secret). `around`
    runs the call itself: marked arguments reach f unwrapped, and while f
-   runs, nested wrapped calls start at the body's indent."
+   runs, nested wrapped calls start at the body's depth.
+
+   Entries hold nesting levels (:depth), not spaces: printing turns each
+   level into spaces (bucket.log/print's :spacing)."
   (:require [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
             [clojure.pprint :as pp]
-            [clojure.string :as str]
-            [util.defaults :as default]))
+            [clojure.string :as str]))
 
 ;;; rendering values
 
@@ -78,37 +80,34 @@
 
 (defn layout
   "Where the lines of a call go, for a call bucket whose logs are `logs`:
-   :call-indent for --> and <--, :body-indent for everything between, and
+   :call-depth for --> and <--, :body-depth for everything between, and
    :caller, the function the <-- line returns to (bucket.log.entry/*caller*).
-   Without --> / <-- lines the body stays at the call's indent."
-  [logs {:keys [log-function? spacing]}]
-  (let [call-indent (entry/next-indent logs)]
-    {:call-indent call-indent
-     :body-indent (if log-function? (+ call-indent spacing) call-indent)
+   Without --> / <-- lines the body stays at the call's depth."
+  [logs {:keys [log-function?]}]
+  (let [call-depth (entry/next-depth logs)]
+    {:call-depth call-depth
+     :body-depth (if log-function? (inc call-depth) call-depth)
      :caller entry/*caller*}))
 
 ;;; events to log entries
 
-(defn- enter-entry [{:keys [call-indent body-indent]} fname]
+(defn- enter-entry [{:keys [call-depth]} fname]
   {:value (str "--> " fname)
-   :indent call-indent
-   :indent-next body-indent
+   :depth call-depth
    :call (entry/call-marker :enter fname)})
 
-(defn- exit-entry [{:keys [call-indent caller]} fname failure]
+(defn- exit-entry [{:keys [call-depth caller]} fname failure]
   {:value (entry/exit-message fname caller false)
-   :indent call-indent
-   :indent-next call-indent
+   :depth call-depth
    :call (entry/call-marker :exit fname (some-> failure
                                                 error-entry/describe-all))})
 
 (defn- body-entry
   "An entry in the call's body; `check-secrets?` redacts the whole line when
    it looks password-like."
-  [{:keys [body-indent]} text check-secrets?]
+  [{:keys [body-depth]} text check-secrets?]
   {:value text
-   :indent body-indent
-   :indent-next body-indent
+   :depth body-depth
    :check-secrets? check-secrets?})
 
 (defn- args-entry [place args {:keys [log-limits args-limits secret-keys check-secrets?]}]
@@ -124,9 +123,9 @@
 (defn- output-entry
   "A line the function printed. Printed output is never redacted as
    password-like: it is what the function wrote."
-  [{:keys [body-indent]} line]
+  [{:keys [body-depth]} line]
   {:value line
-   :indent body-indent})
+   :depth body-depth})
 
 (defn entry
   "A function turning each event of the call into a log entry (options for
@@ -156,15 +155,15 @@
 (defn around
   "How the call runs (traced's :around): with marked arguments unwrapped
    unless :unmark-args is :never, and, when --> / <-- lines are logged, with
-   bucket.log.entry/*indent* and *caller* bound so wrapped calls made inside
+   bucket.log.entry/*depth* and *caller* bound so wrapped calls made inside
    f nest under this one."
-  [{:keys [body-indent]} fname {:keys [log-function? unmark-args]}]
+  [{:keys [body-depth]} fname {:keys [log-function? unmark-args]}]
   (let [call (if (= :never unmark-args)
                (fn [run args] (run args))
                reveal-marked)]
     (fn [run args]
       (if log-function?
-        (binding [entry/*indent* body-indent
+        (binding [entry/*depth* body-depth
                   entry/*caller* fname]
           (call run args))
         (call run args)))))
@@ -186,5 +185,4 @@
    :catch-error? true
    :check-secrets? true
    :secret-keys #{}
-   :spacing default/spacing
    :unmark-args :auto})

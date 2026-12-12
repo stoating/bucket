@@ -2,5 +2,5 @@
   "Default settings shared across namespaces.")
 
 (def spacing
-  "Indent added per nesting level in the log lines of wrap and fill."
+  "Spaces per nesting level (a log entry's :depth) in printed log lines."
   4)

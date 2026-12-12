@@ -18,12 +18,12 @@
     (is (false? (matches? #"ab" nil)) "no text never matches")))
 
 (deftest filters
-  (let [logs [{:level :info :indent 0 :value "start"}
-              {:level :error :indent 4 :value "boom"}
+  (let [logs [{:level :info :depth 0 :value "start"}
+              {:level :error :depth 4 :value "boom"}
               {:level :mystery :value "odd"}]]
     (is (= ["boom"] (map :value (filter/level logs :gte :warning))))
     (is (= ["start" "odd"] (map :value (filter/level logs :lte :info))) "unknown levels count as :debug")
-    (is (= ["start" "odd"] (map :value (filter/indent logs :eq 0))) "missing indent counts as 0")
+    (is (= ["start" "odd"] (map :value (filter/depth logs :eq 0))) "missing depth counts as 0")
     (is (= ["boom"] (map :value (filter/value logs :eq "oo"))))
     (is (= ["start" "odd"] (map :value (filter/value logs :neq #"oo"))))))
 
@@ -41,17 +41,17 @@
 (deftest check-criterion!
   (is (= [:gte :info] (filter/check-criterion! "f" :level [:gte :info])))
   (is (= [:neq "x"] (filter/check-criterion! "f" :value [:neq "x"])))
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: :indent takes \[comparison target\]"
-                        (filter/check-criterion! "f" :indent 4)))
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: invalid :indent :neq"
-                        (filter/check-criterion! "f" :indent [:neq 4])))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: :depth takes \[comparison target\]"
+                        (filter/check-criterion! "f" :depth 4)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: invalid :depth :neq"
+                        (filter/check-criterion! "f" :depth [:neq 4])))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: invalid :level :warn"
                         (filter/check-criterion! "f" :level [:gte :warn]))))
 
 (deftest keep-matching
-  (let [logs [{:level :info :indent 0 :value "start"}
-              {:level :error :indent 4 :value "boom"}
-              {:level :error :indent 0 :value "bang"}]]
+  (let [logs [{:level :info :depth 0 :value "start"}
+              {:level :error :depth 4 :value "boom"}
+              {:level :error :depth 0 :value "bang"}]]
     (is (= logs (filter/keep-matching logs {})) "no criteria keep everything")
     (is (= ["boom" "bang"] (map :value (filter/keep-matching logs {:level [:gte :error]}))))
-    (is (= ["bang"] (map :value (filter/keep-matching logs {:level [:gte :error] :indent [:eq 0]}))))))
+    (is (= ["bang"] (map :value (filter/keep-matching logs {:level [:gte :error] :depth [:eq 0]}))))))

@@ -7,9 +7,9 @@
 
 (def ^:private job
   (bucket/grab 1 :name "job"
-               :logs [{:indent 0 :time 100 :level :info :value "--> f" :call {:event :enter :fn "f"}}
-                      {:indent 4 :time 110 :level :info :value "args: [1]" :bucket "other"}
-                      {:indent 0 :time 120 :level :info :value "<-- f" :call {:event :exit :fn "f"}}]
+               :logs [{:depth 0 :time 100 :level :info :value "--> f" :call {:event :enter :fn "f"}}
+                      {:depth 4 :time 110 :level :info :value "args: [1]" :bucket "other"}
+                      {:depth 0 :time 120 :level :info :value "<-- f" :call {:event :exit :fn "f"}}]
                :errors [{:message "bad" :data {:card (secret/mark "4242")}}]))
 
 (deftest bucket-sink?
@@ -51,7 +51,7 @@
   (let [walked (record/walk-of job 0)
         [enter args] (record/log-records job 0)]
     (testing "one record per entry, in its span, with the bucket's identity"
-      (is (= {:time 100 :level :info :message "--> f" :indent 0
+      (is (= {:time 100 :level :info :message "--> f" :depth 0
               :call {:event :enter :fn "f"}
               :bucket {:id (:id job) :name "job"}
               :trace-id (:trace-id walked)
@@ -59,8 +59,8 @@
              enter))
       (is (= "other" (:source args)) "an entry from another bucket says so")))
   (testing "a bare vector: no bucket, no trace"
-    (is (= [{:time 5 :level :info :message "x" :indent 0}]
-           (record/log-records [{:indent 0 :time 5 :level :info :value "x"}] 0)))))
+    (is (= [{:time 5 :level :info :message "x" :depth 0}]
+           (record/log-records [{:depth 0 :time 5 :level :info :value "x"}] 0)))))
 
 (deftest error-records
   (let [[failure] (record/error-records job 999)]

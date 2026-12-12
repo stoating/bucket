@@ -539,6 +539,9 @@ and any errors, to stdout and to files, and returns the value.
 ;; Require a non-nil result
 (spouts/spill my-bucket :require-value true)  ; Fails if result is nil
 
+;; Spaces per nesting level in the log lines (default 4)
+(spouts/spill my-bucket :spacing 2)
+
 ;; Custom output directory and file names (same options as the print functions)
 (spouts/spill my-bucket :dir "my-logs")
 (spouts/spill my-bucket :dir "my-logs" :name "nightly" :timestamp? false)
@@ -699,16 +702,19 @@ The primary way to add logs to a bucket is with the `log` function, which append
               (log/log "Something failed" :level :error)
               (log/log "System down!" :level :critical)))
 
-;; Add indented logs
+;; Nested logs: :depth is the nesting level, printed as 4 spaces per level
 (def logs (-> logs
               (log/log "Main step")
-              (log/log "Sub-step 1" :indent 2)
-              (log/log "Sub-step 2" :indent 2)))
+              (log/log "Sub-step 1" :depth 1)
+              (log/log "Sub-step 2" :depth 1)))
 
-;; Indent automatically inherits from previous entry
+;; The depth carries over from the previous entry
 (def logs (-> logs
-              (log/log "Parent operation" :indent 1)
-              (log/log "Child operation")))  ; Automatically indented at level 1
+              (log/log "Parent operation" :depth 1)
+              (log/log "Child operation")))  ; also at depth 1
+
+;; Spaces per level are chosen when printing
+(log/print logs :out :stdout :spacing 2)
 
 ;; Redact sensitive information (warning: not foolproof)
 (def logs (log/log logs
@@ -729,7 +735,7 @@ Logs are typically added when creating buckets:
   (b/grab {:status "ok"}
     :logs (-> []
               (log/log "Started processing")
-              (log/log "Validated input" :indent 2)
+              (log/log "Validated input" :depth 1)
               (log/log "Processing complete"))))
 
 ;; Add logs when passing buckets
@@ -741,7 +747,7 @@ Logs are typically added when creating buckets:
 ;; log and the level helpers also append straight to a bucket
 (-> (b/grab 42)
     (log/info "Loaded the answer")
-    (log/warning "It is a little large" :indent 2))
+    (log/warning "It is a little large" :depth 1))
 ```
 
 The message always comes second, and options follow it in pairs. Unknown
@@ -755,14 +761,14 @@ options throw.
 ```clojure
 (log/filter my-bucket :level [:gte :warning])                       ; warnings and worse
 (log/filter logs :level [:gte :info] :value [:neq #"heartbeat"])    ; both must hold
-(log/filter logs :indent [:lte 2])                                  ; top-level steps only
+(log/filter logs :depth [:lte 1])                                   ; two levels deep at most
 (log/filter logs :time [:gte cutoff])                               ; an Instant or epoch millis
 ```
 
 | Criterion | Comparisons | Target |
 |---|---|---|
 | `:level` | `:lte`, `:gte`, `:eq` | `:debug` < `:info` < `:warning` < `:error` < `:critical` |
-| `:indent` | `:lte`, `:gte`, `:eq` | a number |
+| `:depth` | `:lte`, `:gte`, `:eq` | a nesting level |
 | `:time` | `:lte`, `:gte`, `:eq` | an `Instant` or epoch millis |
 | `:value` | `:eq` (matches), `:neq` (doesn't) | a regex, or a string turned into one |
 
@@ -924,7 +930,7 @@ without changing it, funnel its functions and call them through `fill`:
   ```
 - An options map may come first, `(bucket/fill {:name "job"} report xs)`:
   `:log-limits`, `:args-limits`, `:return-limits`, `:secret-keys`,
-  `:check-secrets?`, `:log-return?`, `:spacing`, `:capture-stdout?`, `:name`,
+  `:check-secrets?`, `:log-return?`, `:capture-stdout?`, `:name`,
   `:meta`.
 
 It works by replacing the var's function, so only calls through the var are
@@ -1076,7 +1082,6 @@ Options (all default to on, except as noted):
 | `:unmark-args` | `:auto` | pass marked arguments unwrapped and hide them during the call; `:never` passes them marked |
 | `:secret-keys` | `#{}` | map keys whose values are always logged as `<redacted>` |
 | `:log-function?` | `true` | `-->` / `<--` trace lines |
-| `:spacing` | `4` | indent per nesting level |
 | `:redirect-stdout?` | `true` | capture printed output into logs |
 
 ## Repository Structure

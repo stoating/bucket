@@ -105,27 +105,23 @@ function returns in as the value:
 ;;    :meta {},
 ;;    :value {:sku "pear", :qty 2},
 ;;    :logs
-;;    [{:indent 0,
+;;    [{:depth 0,
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "--> legacy.shop/parse-line",
-;;      :indent-next 4,
 ;;      :call {:event :enter, :fn "legacy.shop/parse-line"}}
-;;     {:indent 4,
+;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "args: [\"pear:2\"]",
-;;      :indent-next 4}
-;;     {:indent 4,
+;;      :value "args: [\"pear:2\"]"}
+;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "returning: {:sku \"pear\", :qty 2}",
-;;      :indent-next 4}
-;;     {:indent 0,
+;;      :value "returning: {:sku \"pear\", :qty 2}"}
+;;     {:depth 0,
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "<-- legacy.shop/parse-line",
-;;      :indent-next 0,
 ;;      :call {:event :exit, :fn "legacy.shop/parse-line"}}],
 ;;    :errors []}
 ```

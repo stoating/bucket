@@ -42,7 +42,7 @@
       (is (= 1 (count (set (map (fn [object] (get object "trace_id")) objects)))))))
   (testing "a bare vector of entries"
     (is (= ["x"] (map (fn [object] (get object "message"))
-                      (export/logs [{:indent 0 :time 1 :level :info :value "x"}] :ecs)))))
+                      (export/logs [{:depth 0 :time 1 :level :info :value "x"}] :ecs)))))
   (testing "the format is checked"
     (is (thrown? clojure.lang.ExceptionInfo (export/logs priced :xml)))))
 

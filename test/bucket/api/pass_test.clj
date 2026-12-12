@@ -41,8 +41,8 @@
            result))))
 
 (deftest pass-logs
-  (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
-        l2 {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Step2"}
+  (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
+        l2 {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Step2"}
         bucket-one (bucket/grab 1 :logs [l1])
         inc-with-log (fn [n] (bucket/grab (inc n) :logs [l2]))
         result (-> bucket-one

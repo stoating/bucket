@@ -14,8 +14,8 @@
   (is (= [{:key "a" :value {:stringValue "1"}}] (@#'otel/attributes [["a" "1"] ["b" nil]]))))
 
 (deftest record-attributes
-  (is (= ["bucket.id" "bucket.indent" "code.function" "bucket.call.event"]
-         (map :key (@#'otel/record-attributes {:indent 0 :bucket {:id "b"} :call {:event :enter :fn "f"}}))))
+  (is (= ["bucket.id" "bucket.depth" "code.function" "bucket.call.event"]
+         (map :key (@#'otel/record-attributes {:depth 0 :bucket {:id "b"} :call {:event :enter :fn "f"}}))))
   (is (= ["exception.type" "exception.message"]
          (map :key (@#'otel/record-attributes {:error {:type "T" :message "m"}})))))
 

@@ -40,8 +40,8 @@ Here is everything a bucket holds, part by part:
 
 (clojure.pprint/pprint (spouts/drain-logs priced))  ;; its log entries
 ;; prints:
-;;   [{:indent 0, :time ..., :level :info, :value "parsed pear:2"}
-;;    {:indent 0,
+;;   [{:depth 0, :time ..., :level :info, :value "parsed pear:2"}
+;;    {:depth 0,
 ;;     :time ...,
 ;;     :level :info,
 ;;     :value "priced 2 x pear"}]
@@ -63,7 +63,8 @@ The id is a 26-character [ULID](https://github.com/ulid/spec), different
 every time, and `drain-timestamp` reads the creation time out of it.
 
 A log entry holds the text (`:value`), its `:level`, its `:time` in epoch
-milliseconds, and its `:indent` for nesting. An error entry holds a
+milliseconds, and its `:depth`, the nesting level (printing indents each level by 4
+spaces, or `:spacing`). An error entry holds a
 `:message`, and an `:exception` or `:data` when there is one.
 
 ## Before: the legacy code

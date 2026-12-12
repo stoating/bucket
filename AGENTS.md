@@ -74,8 +74,8 @@ Rules for the layout:
   `instrument-ns`. Their tests (`test/monad/`) use the small Either, Writer
   and Logged monads in `test/monad/instances.clj`.
 - `bucket.wrap/wrap` is `instrument/traced` on a Bucket monad: the bucket-specific
-  parts (indentation, secrets, limits, unmarking arguments, binding
-  `*indent*`/`*caller*`) are traced's `:entry` and `:around` options, made in
+  parts (nesting depth, secrets, limits, unmarking arguments, binding
+  `*depth*`/`*caller*`) are traced's `:entry` and `:around` options, made in
   `bucket.wrap.recorder`. Change what wrap logs there, not in `traced`.
 - `bucket.core.monad/instance` is the bare Bucket monad (no skip logs, meta
   `:merge`); it satisfies the monad laws exactly (`test/monad_test.clj`

@@ -23,7 +23,7 @@
            result))))
 
 (deftest bucketize-preserves-logs
-  (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}]
+  (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}]
         bucketized-upper-case (bucket/bucketize s/upper-case)
         bucket-one (bucket/grab "hello" :logs logs)
         result (bucketized-upper-case bucket-one)]
@@ -63,7 +63,7 @@
           "bucketize preserves input bucket metadata")))
 
   (testing "metadata preserved with logs and complex data"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}]
           bucketized-upper-case (bucket/bucketize s/upper-case)
           bucket-one (bucket/grab "data" :logs logs  :meta {:user "charlie" :timestamp 1234567890})
           result (bucketized-upper-case bucket-one)]

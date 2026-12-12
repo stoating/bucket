@@ -20,25 +20,25 @@
       (let [entry (log-entry/make "test message")]
         (is (= "test message" (:value entry)))
         (is (= :info (:level entry)))
-        (is (= 0 (:indent entry)))
+        (is (= 0 (:depth entry)))
         (is (instance? Long (:time entry))
-            "make-entry creates entry with message, default :info level, 0 indent, and timestamp")))
+            "make-entry creates entry with message, default :info level, 0 depth, and timestamp")))
 
     (testing "message and level"
       (let [entry (log-entry/make "test message" :level :error)]
         (is (= "test message" (:value entry)))
         (is (= :error (:level entry)))
-        (is (= 0 (:indent entry)))
+        (is (= 0 (:depth entry)))
         (is (instance? Long (:time entry))
-            "make-entry creates entry with message, specified level, 0 indent, and timestamp")))
+            "make-entry creates entry with message, specified level, 0 depth, and timestamp")))
 
-    (testing "message, level, and indent"
-      (let [entry (log-entry/make "test message" :level :warning :indent 3)]
+    (testing "message, level, and depth"
+      (let [entry (log-entry/make "test message" :level :warning :depth 3)]
         (is (= "test message" (:value entry)))
         (is (= :warning (:level entry)))
-        (is (= 3 (:indent entry)))
+        (is (= 3 (:depth entry)))
         (is (instance? Long (:time entry))
-            "make-entry creates entry with message, level, indent, and timestamp")))))
+            "make-entry creates entry with message, level, depth, and timestamp")))))
 
 (deftest likely-secret?-test
   (testing "exact matches"
@@ -202,8 +202,8 @@
           (let [entry (first logs)]
             (is (= "test message" (:value entry)))
             (is (= :info (:level entry)))
-            (is (= 0 (:indent entry))
-                "log adds entry with message, default :info level, and 0 indent"))))
+            (is (= 0 (:depth entry))
+                "log adds entry with message, default :info level, and 0 depth"))))
 
       (testing "logging with level"
         (let [logs (log/log initial-logs "error message" :level :error)]
@@ -211,26 +211,26 @@
           (let [entry (first logs)]
             (is (= "error message" (:value entry)))
             (is (= :error (:level entry)))
-            (is (= 0 (:indent entry))
-                "log adds entry with message, specified level, and 0 indent"))))
+            (is (= 0 (:depth entry))
+                "log adds entry with message, specified level, and 0 depth"))))
 
-      (testing "logging with level and indent"
-        (let [logs (log/log initial-logs "indented message" :level :warning :indent 2)]
+      (testing "logging with level and depth"
+        (let [logs (log/log initial-logs "indented message" :level :warning :depth 2)]
           (is (= 1 (count logs)))
           (let [entry (first logs)]
             (is (= "indented message" (:value entry)))
             (is (= :warning (:level entry)))
-            (is (= 2 (:indent entry))
-                "log adds entry with message, level, and indent"))))
+            (is (= 2 (:depth entry))
+                "log adds entry with message, level, and depth"))))
 
-      (testing "indent inheritance"
+      (testing "depth inheritance"
         (let [logs (-> initial-logs
-                       (log/log "first message" :level :info :indent 3)
+                       (log/log "first message" :level :info :depth 3)
                        (log/log "second message"))]
           (is (= 2 (count logs)))
-          (is (= 3 (:indent (first logs))))
-          (is (= 3 (:indent (second logs)))
-              "log inherits indent from previous entry")))
+          (is (= 3 (:depth (first logs))))
+          (is (= 3 (:depth (second logs)))
+              "log inherits depth from previous entry")))
 
       (testing "password redaction"
         (let [logs (log/log initial-logs "password=secret123" :check-secrets? true)]
@@ -253,18 +253,20 @@
 (deftest format-log-message-test
   (testing "log message formatting"
     (let [test-time (Instant/parse "2023-12-01T10:30:45Z")
-          entry {:indent 2 :time test-time :level :info :value "test message"}
-          formatted (format/log-text entry)]
+          entry {:depth 2 :time test-time :level :info :value "test message"}
+          formatted (format/log-text entry 4)]
       (is (str/includes? formatted "INFO"))
-      (is (str/includes? formatted "test message"))
-      (is (str/includes? formatted "  "))
-      (is (str/includes? formatted "-")
-          "formatted message includes level, message text, indent spaces, and separators"))))
+      (is (str/ends-with? formatted (str ":" (apply str (repeat 8 " ")) "test message"))
+          "depth 2 at 4 spaces per level: 8 spaces")
+      (is (str/ends-with? (format/log-text entry 2) ":    test message")
+          "depth 2 at 2 spaces per level: 4 spaces")
+      (is (str/ends-with? (format/log-text (dissoc entry :depth) 4) ":test message")
+          "no depth counts as 0"))))
 
 (deftest print-test
   (testing "printing logs to output stream"
     (let [logs [(log-entry/make "first message")
-                (log-entry/make "second message" :level :error :indent 1)]
+                (log-entry/make "second message" :level :error :depth 1)]
           result (with-out-str
                    (log/print logs :out :stdout))]
       (is (str/includes? result "first message"))
@@ -287,15 +289,15 @@
 
 (deftest filter-test
   (let [base-time (Instant/parse "2024-01-01T00:00:00Z")
-        logs [(-> (log-entry/make "debug msg" :level :debug :indent 1)
+        logs [(-> (log-entry/make "debug msg" :level :debug :depth 1)
                   (assoc :time (inst-ms base-time)))
-              (-> (log-entry/make "info msg" :level :info :indent 3)
+              (-> (log-entry/make "info msg" :level :info :depth 3)
                   (assoc :time (inst-ms (.plusSeconds base-time 60))))
-              (-> (log-entry/make "warning msg" :level :warning :indent 5)
+              (-> (log-entry/make "warning msg" :level :warning :depth 5)
                   (assoc :time (inst-ms (.plusSeconds base-time 120))))
-              (-> (log-entry/make "error msg" :level :error :indent 2)
+              (-> (log-entry/make "error msg" :level :error :depth 2)
                   (assoc :time (inst-ms (.plusSeconds base-time 180))))
-              (-> (log-entry/make "critical error" :level :critical :indent 6)
+              (-> (log-entry/make "critical error" :level :critical :depth 6)
                   (assoc :time (inst-ms (.plusSeconds base-time 240))))]
         bucket (assoc (bucket/grab {:status :ok}) :logs logs)]
     (testing "no criteria keep every entry"
@@ -316,11 +318,11 @@
         (is (= 1 (count filtered)))
         (is (= :info (:level (first filtered))))))
 
-    (testing "indent filtering"
-      (let [filtered (log/filter logs :indent [:gte 4])]
+    (testing "depth filtering"
+      (let [filtered (log/filter logs :depth [:gte 4])]
         (is (= 2 (count filtered)))
         (is (= [:warning :critical] (map :level filtered))))
-      (let [filtered (log/filter logs :indent [:lte 2])]
+      (let [filtered (log/filter logs :depth [:lte 2])]
         (is (= 2 (count filtered)))
         (is (= [:debug :error] (map :level filtered)))))
 
@@ -354,7 +356,7 @@
 
     (testing "several criteria must all hold"
       (is (= ["error msg"]
-             (map :value (log/filter logs :level [:gte :warning] :indent [:lte 2])))))
+             (map :value (log/filter logs :level [:gte :warning] :depth [:lte 2])))))
 
     (testing "misuse throws"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: unknown option :levle"
@@ -373,9 +375,9 @@
       (is (= :debug (:level (first logs))))
       (is (= "debug message" (:value (first logs)))))
 
-    (let [logs (log/debug [] "debug message" :indent 2)]
-      (is (= 2 (:indent (first logs)))
-          "debug creates log entry with :debug level and accepts indent parameter")))
+    (let [logs (log/debug [] "debug message" :depth 2)]
+      (is (= 2 (:depth (first logs)))
+          "debug creates log entry with :debug level and accepts depth parameter")))
 
   (testing "info function"
     (let [logs (log/info [] "info message")]
@@ -410,17 +412,17 @@
     (testing "log accumulation across multiple operations"
       (let [logs (-> []
                      (log/info "Starting operation")
-                     (log/debug "Processing step 1" :indent 2)
-                     (log/debug "Processing step 2" :indent 2)
-                     (log/warning "Minor issue detected" :indent 2)
+                     (log/debug "Processing step 1" :depth 2)
+                     (log/debug "Processing step 2" :depth 2)
+                     (log/warning "Minor issue detected" :depth 2)
                      (log/info "Operation completed"))]
         (is (= 5 (count logs)))
         (is (= :info (:level (first logs))))
         (is (= :info (:level (last logs))))
-        (is (= 2 (:indent (nth logs 1))))
-        (is (= 2 (:indent (nth logs 2))))
-        (is (= 2 (:indent (nth logs 3)))
-            "logs accumulate across operations with correct levels and indents")))
+        (is (= 2 (:depth (nth logs 1))))
+        (is (= 2 (:depth (nth logs 2))))
+        (is (= 2 (:depth (nth logs 3)))
+            "logs accumulate across operations with correct levels and depths")))
 
     (testing "log filtering for different verbosity levels"
       (let [logs [(log-entry/make "debug info" :level :debug)
@@ -455,7 +457,7 @@
 (deftest log-file-output-test
   (testing "print writes to file with :out :file"
     (let [logs [(log-entry/make "First log message")
-                (log-entry/make "Second log message" :level :error :indent 1)]
+                (log-entry/make "Second log message" :level :error :depth 1)]
           test-dir (str th/test-temp-root "/logs")]
       (log/print logs :out :file :dir test-dir :timestamp? false :name "test")
       (let [file (io/file (str test-dir "/test.log"))
@@ -515,7 +517,7 @@
 
 (deftest log-text-multiline
   (testing "continuation lines of a multi-line message line up under its start"
-    (let [text (format/log-text {:indent 2 :time (java.time.Instant/now) :level :info :value "a\nb"})
+    (let [text (format/log-text {:depth 1 :time (java.time.Instant/now) :level :info :value "a\nb"} 2)
           [l1 l2] (clojure.string/split-lines text)]
       (is (clojure.string/ends-with? l1 ":  a"))
       (is (= (dec (count l1)) (clojure.string/index-of l2 "b"))))))
@@ -523,11 +525,11 @@
 (deftest log-at-test
   (let [log-at @#'bucket.log/log-at]
     (testing "appends the message at the given level, with the other options"
-      (let [[entry] (log-at :warning "log/warning" [] "careful" [:indent 2])]
-        (is (= ["careful" :warning 2] ((juxt :value :level :indent) entry)))))
+      (let [[entry] (log-at :warning "log/warning" [] "careful" [:depth 2])]
+        (is (= ["careful" :warning 2] ((juxt :value :level :depth) entry)))))
     (testing "the arguments must pair up"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: options must come in key/value pairs"
-                            (log-at :warning "log/warning" [] "m" [:indent]))))
+                            (log-at :warning "log/warning" [] "m" [:depth]))))
     (testing ":level is not an option of the level helpers"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: unknown option :level"
                             (log-at :warning "log/warning" [] "m" [:level :info]))))))
@@ -542,10 +544,27 @@
     (is (= "* log redacted *" (:value (first (log/log [] "hunter2Secret!" :check-secrets? true)))))))
 
 (deftest print-lines
-  (let [logs [{:indent 0 :time 0 :level :info :value "hello"}]]
-    (is (= [(format/log-text (first logs))] (log-print/lines logs :text)))
-    (is (= 1 (count (log-print/lines logs :ecs))))
-    (is (str/includes? (first (log-print/lines logs :json-lines)) "\"message\":\"hello\""))))
+  (let [logs [{:depth 0 :time 0 :level :info :value "hello"}]]
+    (is (= [(format/log-text (first logs) 4)] (log-print/lines logs :text 4)))
+    (is (= 1 (count (log-print/lines logs :ecs 4))))
+    (is (str/includes? (first (log-print/lines logs :json-lines 4)) "\"message\":\"hello\""))))
+
+(deftest check-spacing!
+  (is (= 2 (log/check-spacing! "log/print" 2)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: :spacing must be a non-negative integer"
+                        (log/check-spacing! "log/print" -1)))
+  (is (thrown? clojure.lang.ExceptionInfo (log/check-spacing! "log/print" "4"))))
+
+(deftest print-spacing
+  (let [logs [{:depth 0 :time 0 :level :info :value "--> f"}
+              {:depth 1 :time 0 :level :info :value "args: [1]"}]
+        message-of (fn [line] (str/replace line #"^.* - INFO +:" ""))]
+    (testing "4 spaces per level by default"
+      (is (= ["--> f" "    args: [1]"]
+             (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout)))))))
+    (testing ":spacing overrides it"
+      (is (= ["--> f" "  args: [1]"]
+             (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout :spacing 2)))))))))
 
 (deftest print-extension
   (is (= "log" (@#'log-print/extension :text)))
@@ -554,7 +573,7 @@
 (deftest print-format
   (testing ":format writes structured lines, files as .jsonl ending in a newline"
     (let [test-dir (str th/test-temp-root "/logs-json")
-          job (bucket/grab 1 :name "job" :logs [{:indent 0 :time 0 :level :info :value "hello"}])
+          job (bucket/grab 1 :name "job" :logs [{:depth 0 :time 0 :level :info :value "hello"}])
           stdout (with-out-str
                    (log/print job :out :both :dir test-dir :timestamp? false :name "job" :format :ecs))]
       (is (str/starts-with? stdout "{\"@timestamp\":"))

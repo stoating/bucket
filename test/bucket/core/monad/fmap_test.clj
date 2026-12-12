@@ -27,7 +27,7 @@
           "fmap applies function to wrapped value")))
 
   (testing "logs preserved during transform"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"}
+    (let [l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"}
           monad-one (monad/pure "abc" :logs [l])
           result (monad/fmap monad-one count)]
       (is (= {:id (:id monad-one)

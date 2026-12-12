@@ -376,7 +376,7 @@
                 _ (Thread/sleep 2)
                 c (b/grab 2 :logs (log/log [] "c: second"))
                 _ (Thread/sleep 2)
-                a2 (b/pass a (fn [x] (b/grab x :logs (log/log [] "a: third" :indent 4))))]
+                a2 (b/pass a (fn [x] (b/grab x :logs (log/log [] "a: third" :depth 1))))]
             (spouts/pour-in c a2 :type :gather :logs :chronological)))
 
 (uc "pour-in :snapshot meta"

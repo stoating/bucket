@@ -23,7 +23,7 @@ each tagged with the bucket it came from: one timeline for a batch.
 2. Tag each entry with `:bucket`, the id of the bucket it came from
    (unless it already has one).
 3. Return them all in one vector. Entries keep every key (`:time`,
-   `:level`, `:indent`, ...), so the result is a log vector like any
+   `:level`, `:depth`, ...), so the result is a log vector like any
    other: print it, filter it, sort it by `:time`.
 
 ## Before: the legacy code
@@ -49,7 +49,7 @@ call?
 ;; => 10
 
 (first (reserve/collect-logs runs))  ;; one entry, tagged with its bucket's id
-;; => {:indent 0, :time ..., :level :info, :value "--> legacy.shop/order-total", :indent-next 4, :call {:event :enter, :fn "legacy.shop/order-total"}, :bucket "..."}
+;; => {:depth 0, :time ..., :level :info, :value "--> legacy.shop/order-total", :call {:event :enter, :fn "legacy.shop/order-total"}, :bucket "..."}
 ```
 
 Each entry is the log entry of its bucket with `:bucket` added, the id it
@@ -79,7 +79,7 @@ Pick out the warnings of a batch, with the bucket each came from:
 
 (-> (reserve/collect-logs checkouts)      ;; all their logs, in one vector
     (log/filter :level [:gte :warning]))  ;; keep warnings and worse
-;; => [{:indent 0, :time ..., :level :warning, :value "skipped pass shop/add-shipping: the bucket has 1 error", :bucket "..."}]
+;; => [{:depth 0, :time ..., :level :warning, :value "skipped pass shop/add-shipping: the bucket has 1 error", :bucket "..."}]
 ```
 
 ## See also

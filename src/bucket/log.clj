@@ -2,12 +2,13 @@
   "Logging helpers: append log entries to a log vector or a bucket, filter
    them, and print them.
 
-   Log entry format: {:indent int :time long :level keyword :value string}
-   - :indent       indentation level (a non-negative integer)
+   Log entry format: {:depth int :time long :level keyword :value string}
+   - :depth        nesting level (a non-negative integer): a traced call's
+                   body is one level deeper than its --> line. Printing
+                   indents each level by :spacing spaces (default 4)
    - :time         creation time, epoch milliseconds
    - :level        one of :debug :info :warning :error :critical
    - :value        the message
-   - :indent-next  (optional) indent for the entry appended after this one
    - :bucket       (optional) id of the bucket the entry came from, set when
                    entries move into a different bucket (see bucket.core.type/tag)"
   (:refer-clojure :exclude [filter print])
@@ -17,7 +18,17 @@
             [bucket.log.print :as print]
             [bucket.log.protocol :as protocol]
             [util.opts :as opts]
+            [util.defaults :as default]
             [util.output :as output]))
+
+(defn check-spacing!
+  "Throw unless `spacing` (spaces per nesting level) is a non-negative
+   integer."
+  [fn-name spacing]
+  (when-not (nat-int? spacing)
+    (throw (ex-info (str fn-name ": :spacing must be a non-negative integer (spaces per nesting level)")
+                    {:option :spacing})))
+  spacing)
 
 (defn print
   "Print log entries according to output mode.
@@ -31,6 +42,8 @@
    - format: :text (default) one formatted line per entry | :json-lines |
      :ecs | :otel, the structured formats of bucket.export (files get the
      .jsonl extension)
+   - spacing: spaces per nesting level (:depth) in :text lines (default 4,
+     util.defaults/spacing)
 
    Output modes:
    - :none   - Don't output logs anywhere
@@ -48,12 +61,14 @@
 
    Unknown options and an invalid :out throw."
   [sink & args]
-  (let [{:keys [out format] :or {out :both format :text} :as options} (opts/keyword-args "log/print" args)]
-    (output/check-options! "log/print" #{:format} options)
+  (let [{:keys [out format spacing] :or {out :both format :text spacing default/spacing} :as options}
+        (opts/keyword-args "log/print" args)]
+    (output/check-options! "log/print" #{:format :spacing} options)
     (export/check-format! "log/print" format :text)
+    (check-spacing! "log/print" spacing)
     (output/emit! out
-                  (fn [] (print/->stdout sink format))
-                  (fn [] (apply print/->file sink :format format (output/file-args options))))))
+                  (fn [] (print/->stdout sink format spacing))
+                  (fn [] (apply print/->file sink :format format :spacing spacing (output/file-args options))))))
 
 (defn filter
   "Keep the log entries that meet every criterion given; the rest are
@@ -61,7 +76,7 @@
 
    - :level   [:lte | :gte | :eq  level]   in the order :debug < :info <
                                            :warning < :error < :critical
-   - :indent  [:lte | :gte | :eq  n]       entries without :indent count as 0
+   - :depth  [:lte | :gte | :eq  n]       entries without :depth count as 0
    - :time    [:lte | :gte | :eq  t]       t an Instant or epoch millis;
                                            entries without a time are dropped
    - :value   [:eq | :neq  regex]          the message matches (:eq) or
@@ -92,10 +107,10 @@
 
    Options:
    - :level        log level keyword (default :info)
-   - :indent       indentation level (default: the last entry's :indent-next,
-                   else its :indent, else bucket.log.entry/*indent*, which is 0
+   - :depth        nesting level (default: the last entry's :depth, one
+                   deeper when it is the --> line of a traced call; for no
+                   entries bucket.log.entry/*depth*, which is 0
                    outside wrap)
-   - :indent-next  indent for the entry appended after this one
    - :check-secrets?  replace the whole message with \"* log redacted *\" when
                    it looks password-like (see bucket.log.secret/likely-secret?)
                    (default false)
@@ -104,7 +119,7 @@
 
    Examples:
      (log logs \"Hello\")
-     (log logs \"Hello\" :level :warning :indent 2)
+     (log logs \"Hello\" :level :warning :depth 2)
      (log logs \"password123\" :check-secrets? true)
 
    Unknown options throw.

@@ -29,7 +29,7 @@
           "associativity law: order of bind operations doesn't affect value")))
 
   (testing "associativity with logs and errors"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "step"}
+    (let [l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "step"}
           monad-one (monad/pure "ok")
           f (fn [s] (monad/pure (str s "1") :logs [l]))
           g (fn [_] (bucket/grab nil :errors [{:message "boom"}]))

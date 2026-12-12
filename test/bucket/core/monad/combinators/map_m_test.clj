@@ -6,7 +6,7 @@
 
 (defn- untag [entries] (mapv (fn [x] (dissoc x :bucket)) entries))
 
-(def l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"})
+(def l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "x"})
 
 (deftest map-m-success
   (testing "function applied to each element, logs gathered"

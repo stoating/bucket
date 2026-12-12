@@ -10,7 +10,7 @@
 
 (deftest right-identity
   (testing "m >>= pure equals m (success case)"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
+    (let [l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
           monad-one (monad/pure {:a 1} :logs [l])
           r (monad/bind monad-one monad/pure)]
       (is (= (select-keys monad-one [:value :errors :logs :meta])

@@ -9,7 +9,7 @@
 
 (deftest spill-formatted-with-custom-formatters-test
   (testing "formats logs and errors with custom formatters"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}]
           ex (ex-info "Test error" {})
           bucket (bucket/grab "value" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "context"}])
           output (StringWriter.)
@@ -27,7 +27,7 @@
 
 (deftest spill-formatted-no-error-test
   (testing "handles bucket with no error"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test"}]
           bucket (bucket/grab "data" :logs logs)
           output (StringWriter.)
           log-formatter (fn [bucket] (str/join "\n" (map (fn [x] (str "CUSTOM: " (:value x))) (:logs bucket))))
@@ -46,7 +46,7 @@
 
 (deftest spill-formatted-json-style-test
   (testing "formats logs in JSON style"
-    (let [logs [{:indent 1 :time 1000 :level :debug :value "Processing"}]
+    (let [logs [{:depth 1 :time 1000 :level :debug :value "Processing"}]
           bucket (bucket/grab {:status "ok"} :logs logs)
           output (StringWriter.)
           json-log-formatter (fn [bucket]
@@ -66,7 +66,7 @@
 
 (deftest spill-formatted-with-side-effecting-formatter-test
   (testing "works with side-effecting formatters (no :out needed)"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}]
           bucket (bucket/grab "result-value" :logs logs)
           output (atom [])
           log-formatter (fn [bucket]

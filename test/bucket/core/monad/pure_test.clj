@@ -22,7 +22,7 @@
           "pure wraps values in monad structure")))
 
   (testing "value with logs"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
+    (let [l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
           monad-one (monad/pure {:a 1} :logs [l])]
       (is (= {:id (:id monad-one)
               :meta {}
@@ -34,7 +34,7 @@
 
   (testing "explicit error bucket"
     (let [ex (ex-info "boom" {:k :v})
-          l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :error :value "failed"}
+          l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :error :value "failed"}
           monad-one (monad/pure nil :logs [l] :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])]
       (is (= {:id (:id monad-one)
               :meta {}

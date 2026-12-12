@@ -17,7 +17,7 @@
 
 (use-fixtures :each (fn [t] (try (t) (finally (trace/unfunnel!)))))
 
-(defn- lines [b] (mapv (juxt :indent :value) (:logs b)))
+(defn- lines [b] (mapv (juxt :depth :value) (:logs b)))
 
 (deftest funneled-functions-keep-their-contract
   (bucket/funnel! #'total #'report)
@@ -29,12 +29,12 @@
       (is (bucket/bucket? b))
       (is (= "total=6" (:value b)))
       (is (= [[0 "--> bucket.wrap.trace-test/report"]
-              [4 "args: [[1 2 3]]"]
-              [4 "--> bucket.wrap.trace-test/total"]
-              [8 "args: [[1 2 3]]"]
-              [8 "returning: 6"]
-              [4 "<-- bucket.wrap.trace-test/total (bucket.wrap.trace-test/report)"]
-              [4 "returning: \"total=6\""]
+              [1 "args: [[1 2 3]]"]
+              [1 "--> bucket.wrap.trace-test/total"]
+              [2 "args: [[1 2 3]]"]
+              [2 "returning: 6"]
+              [1 "<-- bucket.wrap.trace-test/total (bucket.wrap.trace-test/report)"]
+              [1 "returning: \"total=6\""]
               [0 "<-- bucket.wrap.trace-test/report"]]
              (lines b))))))
 
@@ -42,7 +42,7 @@
   (bucket/funnel! #'fact)
   (let [b (bucket/fill (fn [] (fact 3)))]
     (is (= 6 (:value b)))
-    (is (= [0 4 8] (distinct (map first (filter (fn [x] (str/starts-with? (second x) "-->")) (lines b))))))))
+    (is (= [0 1 2] (distinct (map first (filter (fn [x] (str/starts-with? (second x) "-->")) (lines b))))))))
 
 (deftest exceptions
   (bucket/funnel! #'risky #'safe)
@@ -50,10 +50,10 @@
     (let [b (bucket/fill (fn [] (safe -1)))]
       (is (= 0 (:value b)))
       (is (not (bucket/failed? b)))
-      (is (some #{[8 "threw ExceptionInfo: negative"]} (lines b)))
-      (is (some #{[4 "<-- bucket.wrap.trace-test/risky (bucket.wrap.trace-test/safe, threw)"]} (lines b))
-          "the <-- line is at the call's indent; what was thrown is in its body")
-      (is (some #{[4 "returning: 0"]} (lines b)))))
+      (is (some #{[2 "threw ExceptionInfo: negative"]} (lines b)))
+      (is (some #{[1 "<-- bucket.wrap.trace-test/risky (bucket.wrap.trace-test/safe, threw)"]} (lines b))
+          "the <-- line is at the call's depth; what was thrown is in its body")
+      (is (some #{[1 "returning: 0"]} (lines b)))))
   (testing "an exception that escapes the body becomes the bucket's error, recorded once"
     (let [b (bucket/fill (fn [] (risky -1)))]
       (is (bucket/failed? b))
@@ -64,9 +64,9 @@
 
 (deftest output-and-threads
   (bucket/funnel! #'chatty #'total #'parallel)
-  (testing "printed output is captured at the caller's indent"
+  (testing "printed output is captured at the caller's depth"
     (let [b (bucket/fill (fn [] (chatty 1) (println "done")))]
-      (is (some #{[4 "working on 1"]} (lines b)))
+      (is (some #{[1 "working on 1"]} (lines b)))
       (is (some #{[0 "done"]} (lines b)))))
   (testing "calls made through pmap and future are recorded"
     (let [b (bucket/fill (fn [] (parallel [[1 2] [3]]) @(future (total [4]))))]
@@ -83,10 +83,10 @@
     (let [b (bucket/fill {:args-limits {:max-items 2} :log-return? false :name "job"}
                            (fn [] (total (vec (range 10)))))]
       (is (= "job" (:name b)))
-      (is (some #{[4 "args: [[0 1 ...+8]]"]} (lines b)))
+      (is (some #{[1 "args: [[0 1 ...+8]]"]} (lines b)))
       (is (not-any? (fn [x] (str/starts-with? (second x) "returning")) (lines b))))
     (let [b (bucket/fill {:secret-keys #{:pw} :check-secrets? false} (fn [] (login {:user "ann" :pw "x"})))]
-      (is (some #{[4 "args: [{:user \"ann\", :pw <redacted>}]"]} (lines b)))))
+      (is (some #{[1 "args: [{:user \"ann\", :pw <redacted>}]"]} (lines b)))))
   (testing "unknown options throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :log-limits"
                           (bucket/fill {:log-limit {}} (fn [] 1)))))
@@ -224,4 +224,4 @@
   (let [trace {:logs (atom [])}]
     (@#'trace/record-call! trace 4 "--> f" {:event :enter :fn "f"})
     (is (= [[4 :info "--> f" {:event :enter :fn "f"}]]
-           (map (juxt :indent :level :value :call) @(:logs trace))))))
+           (map (juxt :depth :level :value :call) @(:logs trace))))))

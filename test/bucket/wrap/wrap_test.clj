@@ -1,6 +1,7 @@
 (ns bucket.wrap.wrap-test
   (:require [bucket :as bucket]
             [bucket.log :as log]
+            [bucket.log.entry :as entry]
             [bucket.log.secret :as secret]
             [bucket.core.monad :as bucket-monad]
             [bucket.core.type :as type]
@@ -18,8 +19,8 @@
 
 (defn boom [& _] (throw (ex-info "explode" {:code 500})))
 
-(defn values+indents [resp]
-  (mapv (juxt :indent :value) (:logs resp)))
+(defn values+depths [resp]
+  (mapv (juxt :depth :value) (:logs resp)))
 
 ;;; Helper functions for stdout capture
 
@@ -49,11 +50,11 @@
       (is (= 3 (:value resp)))
       (is (= [] (:errors resp)))
       (is (= [[0 "--> bucket.wrap.wrap-test/add"]
-              [4 "args: [1 2]"]
-              [4 "returning: 3"]
+              [1 "args: [1 2]"]
+              [1 "returning: 3"]
               [0 "<-- bucket.wrap.wrap-test/add"]]
-             (values+indents resp)))
-      (is (= 0 (:indent-next (last (:logs resp))))))))
+             (values+depths resp)))
+      (is (= 0 (entry/next-depth (:logs resp))) "after the call, back at its depth"))))
 
 (deftest wrap-returns-fn-without-buckets
   (testing "(wrap f) and (wrap f opts) return a reusable variadic fn"
@@ -131,16 +132,16 @@
       (is (= {:a 1 :b 2 :shared :b2} (:meta resp))))))
 
 (deftest wrap-accumulates-input-logs
-  (testing "input logs come first, and nested indent continues from them"
-    (let [l0 {:indent 2 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
+  (testing "input logs come first, and nested depth continues from them"
+    (let [l0 {:depth 2 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
           resp (wrap/wrap add (bucket/grab 1 :logs [l0]) (bucket/grab 2))]
       (is (= l0 (first (:logs resp))))
       (is (= [[2 "--> bucket.wrap.wrap-test/add"]
-              [6 "args: [1 2]"]
-              [6 "returning: 3"]
+              [3 "args: [1 2]"]
+              [3 "returning: 3"]
               [2 "<-- bucket.wrap.wrap-test/add"]]
-             (rest (values+indents resp))))
-      (is (= 2 (:indent-next (last (:logs resp))))))))
+             (rest (values+depths resp))))
+      (is (= 2 (entry/next-depth (:logs resp))) "after the call, back at its depth"))))
 
 (deftest wrap-dedupes-shared-log-prefix
   (testing "buckets derived from one another don't duplicate shared logs"
@@ -150,7 +151,7 @@
       (is (= 14 (:value resp)))
       (is (= ["args: [1 1]" "args: [2 10]" "args: [2 12]"]
              (filter (fn [x] (str/starts-with? x "args")) (map :value (:logs resp)))))
-      (is (= [0 4 4 0 0 4 4 0 0 4 4 0] (map :indent (:logs resp)))
+      (is (= [0 1 1 0 0 1 1 0 0 1 1 0] (map :depth (:logs resp)))
           "sequential calls stay at the same level"))))
 
 (deftest wrap-merges-returned-bucket
@@ -159,8 +160,8 @@
           resp (wrap/wrap f (bucket/grab 3 :meta {:src :in}) (bucket/grab 4))]
       (is (= 12 (:value resp)))
       (is (= {:src :in :op :mul} (:meta resp)))
-      (is (= [4 "multiplying"] (nth (values+indents resp) 2))
-          "logs written inside f start at the trace indent"))))
+      (is (= [1 "multiplying"] (nth (values+depths resp) 2))
+          "logs written inside f start at the trace depth"))))
 
 ;;; Errors
 
@@ -245,27 +246,27 @@
   (bucket/pass (wrap/wrap middle (bucket/grab (* 2 x)))
                (fn [v] (bucket/grab {:outer v}))))
 
-(deftest wrap-nested-calls-indent
+(deftest wrap-nested-calls-depth
   (testing "wrapped calls made inside a wrapped fn nest beneath it"
     (let [resp (-> (wrap/wrap outer (bucket/grab 5))
                    (update :logs log/log "after"))]
       (is (= {:outer {:middle 33}} (:value resp)))
       (is (= [[0 "--> bucket.wrap.wrap-test/outer"]
-              [4 "args: [5]"]
-              [4 "--> bucket.wrap.wrap-test/middle"]
-              [8 "args: [10]"]
-              [8 "--> bucket.wrap.wrap-test/inner"]
-              [12 "args: [11]"]
-              [12 "inner printing 11"]
-              [12 "inner log"]
-              [12 "returning: 33"]
-              [8 "<-- bucket.wrap.wrap-test/inner (bucket.wrap.wrap-test/middle)"]
-              [8 "returning: {:middle 33}"]
-              [4 "<-- bucket.wrap.wrap-test/middle (bucket.wrap.wrap-test/outer)"]
-              [4 "returning: {:outer {:middle 33}}"]
+              [1 "args: [5]"]
+              [1 "--> bucket.wrap.wrap-test/middle"]
+              [2 "args: [10]"]
+              [2 "--> bucket.wrap.wrap-test/inner"]
+              [3 "args: [11]"]
+              [3 "inner printing 11"]
+              [3 "inner log"]
+              [3 "returning: 33"]
+              [2 "<-- bucket.wrap.wrap-test/inner (bucket.wrap.wrap-test/middle)"]
+              [2 "returning: {:middle 33}"]
+              [1 "<-- bucket.wrap.wrap-test/middle (bucket.wrap.wrap-test/outer)"]
+              [1 "returning: {:outer {:middle 33}}"]
               [0 "<-- bucket.wrap.wrap-test/outer"]
               [0 "after"]]
-             (values+indents resp))))))
+             (values+depths resp))))))
 
 (deftest wrap-nested-error-short-circuits-outer
   (testing "an inner failure surfaces as the outer result's error"
@@ -278,31 +279,31 @@
 ;;; Stdout capture
 
 (deftest wrap-captures-stdout
-  (testing "printed output is captured into logs at the trace indent"
+  (testing "printed output is captured into logs at the trace depth"
     (let [resp (wrap/wrap plain-nested (bucket/grab 5))]
       (is (= 50 (:value resp)))
       (is (= [[0 "--> bucket.wrap.wrap-test/plain-nested"]
-              [4 "args: [5]"]
-              [4 "Level 1: Begin nested processing"]
-              [4 "Level 2: Starting with 5"]
-              [4 "Level 3: Processing 5"]
-              [4 "Level 2: Got value 15"]
-              [4 "Level 1: Intermediate value is 25"]
-              [4 "Level 1: Final value is 50"]
-              [4 "returning: 50"]
+              [1 "args: [5]"]
+              [1 "Level 1: Begin nested processing"]
+              [1 "Level 2: Starting with 5"]
+              [1 "Level 3: Processing 5"]
+              [1 "Level 2: Got value 15"]
+              [1 "Level 1: Intermediate value is 25"]
+              [1 "Level 1: Final value is 50"]
+              [1 "returning: 50"]
               [0 "<-- bucket.wrap.wrap-test/plain-nested"]]
-             (values+indents resp))))))
+             (values+depths resp))))))
 
 (deftest wrap-log-return
   (testing ":log-return? false turns it off"
     (is (not-any? (fn [x] (re-find #"^returning" (:value x)))
                   (:logs (wrap/wrap {:log-return? false} + (bucket/grab 1) (bucket/grab 2))))))
-  (testing "by default the value is logged between args and <--, at the args indent"
+  (testing "by default the value is logged between args and <--, at the args depth"
     (let [resp (wrap/wrap + (bucket/grab 1) (bucket/grab 2))
           logs (:logs resp)]
       (is (= ["--> clojure.core/+" "args: [1 2]" "returning: 3" "<-- clojure.core/+"]
              (map :value logs)))
-      (is (= (:indent (nth logs 1)) (:indent (nth logs 2))))))
+      (is (= (:depth (nth logs 1)) (:depth (nth logs 2))))))
   (testing "large values are pretty-printed with continuation lines aligned"
     (let [v (into (sorted-map) (map (fn [i] [(keyword (str "item-" i)) (apply str (repeat 10 i))]) (range 8)))
           line (:value (nth (:logs (wrap/wrap {:log-return? true} identity (bucket/grab v))) 2))]
@@ -387,10 +388,13 @@
           (is (not (re-find #"postgres|again" line)))
           (is (re-find #"db\.local" line)))))))
 
-(deftest wrap-spacing
-  (testing ":spacing sets how far the body is indented"
-    (is (= [[0 "--> clojure.core/inc"] [2 "args: [1]"] [2 "returning: 2"] [0 "<-- clojure.core/inc"]]
-           (values+indents (wrap/wrap {:spacing 2} inc 1))))))
+(deftest wrap-records-depths
+  (testing "the body is one level deeper than the --> / <-- lines"
+    (is (= [[0 "--> clojure.core/inc"] [1 "args: [1]"] [1 "returning: 2"] [0 "<-- clojure.core/inc"]]
+           (values+depths (wrap/wrap inc 1)))))
+  (testing ":spacing is a print option now, not a wrap option"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spacing"
+                          (wrap/wrap {:spacing 2} inc 1)))))
 
 (deftest wrap-printed-output
   (testing "println, pr, print and printf, one entry per line"
@@ -409,14 +413,14 @@
   (testing "printed output is not redacted as password-like: it is what f wrote"
     (is (= ["password=secret123"]
            (map :value (:logs ((wrap/wrap quiet (fn [] (println "password=secret123")))))))))
-  (testing "without --> / <-- lines, output is at the caller's indent, before f's own logs"
+  (testing "without --> / <-- lines, output is at the caller's depth, before f's own logs"
     (let [own-log (fn [] (println "printed") (bucket/grab :ok :logs (log/log [] "own" :level :warning)))
           resp ((wrap/wrap quiet own-log))]
       (is (= [[0 :info "printed"] [0 :warning "own"]]
-             (map (juxt :indent :level :value) (:logs resp))))))
-  (testing "after an argument's logs, at their indent"
-    (let [resp (wrap/wrap quiet (fn [_] (println "printed")) (bucket/grab 1 :logs [{:indent 4 :time 0 :level :info :value "pre"}]))]
-      (is (= [[4 "pre"] [4 "printed"]] (values+indents resp)))))
+             (map (juxt :depth :level :value) (:logs resp))))))
+  (testing "after an argument's logs, at their depth"
+    (let [resp (wrap/wrap quiet (fn [_] (println "printed")) (bucket/grab 1 :logs [{:depth 4 :time 0 :level :info :value "pre"}]))]
+      (is (= [[4 "pre"] [4 "printed"]] (values+depths resp)))))
   (testing ":redirect-stdout? false leaves the output on the console"
     (is (= "out\n" (with-out-str ((wrap/wrap {:redirect-stdout? false} (fn [] (println "out")))))))))
 
@@ -476,10 +480,10 @@
   (is (thrown? clojure.lang.ExceptionInfo (@#'wrap/check-ns-target! :clojure.string))))
 
 (deftest traced-options
-  (let [call (bucket/grab [1] :logs [{:indent 2 :time 0 :level :info :value "pre"}])
+  (let [call (bucket/grab [1] :logs [{:depth 2 :time 0 :level :info :value "pre"}])
         options (@#'wrap/traced-options "f" call recorder/defaults)]
     (is (= "f" (:name options)))
-    (is (= {:value "--> f" :indent 2 :indent-next 6 :call {:event :enter :fn "f"}} ((:entry options) [:enter "f"])))
+    (is (= {:value "--> f" :depth 2 :call {:event :enter :fn "f"}} ((:entry options) [:enter "f"])))
     (is (true? (:capture-output? options)))
     (is (= type/attempt (:attempt options)))
     (is (= @#'wrap/run-plainly (:attempt (@#'wrap/traced-options "f" call (assoc recorder/defaults :catch-error? false)))))))

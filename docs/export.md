@@ -27,7 +27,7 @@ traced as OpenTelemetry spans. `bucket.export` gives the same data as maps.
 ```
 
 1. **Records.** Every log entry becomes a record: its time, level, message
-   and indent, the bucket's id and name, and for the `-->` and `<--` lines
+   and nesting depth, the bucket's id and name, and for the `-->` and `<--` lines
    of a traced call, which call. Every error becomes one too: its message,
    and for an exception the class, stack trace and `ex-data`. Errors aren't
    timestamped, so they get the time of the export. Secrets stay hidden:
@@ -81,9 +81,9 @@ Plain JSON lines, one per log entry and error:
                   :format :json-lines))
 ;; => nil
 ;; prints:
-;;   {"time":"...","level":"info","message":"--> legacy.shop/parse-line","indent":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"enter","function":"legacy.shop/parse-line"}}
-;;   {"time":"...","level":"info","message":"args: [\"pear:two\"]","indent":4,"bucket_id":"...","trace_id":"...","span_id":"..."}
-;;   {"time":"...","level":"info","message":"<-- legacy.shop/parse-line","indent":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"exit","function":"legacy.shop/parse-line","error":"ExceptionInfo: bad quantity in \"pear:two\""}}
+;;   {"time":"...","level":"info","message":"--> legacy.shop/parse-line","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"enter","function":"legacy.shop/parse-line"}}
+;;   {"time":"...","level":"info","message":"args: [\"pear:two\"]","depth":1,"bucket_id":"...","trace_id":"...","span_id":"..."}
+;;   {"time":"...","level":"info","message":"<-- legacy.shop/parse-line","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"exit","function":"legacy.shop/parse-line","error":"ExceptionInfo: bad quantity in \"pear:two\""}}
 ;;   {"time":"...","level":"error","message":"ExceptionInfo: bad quantity in \"pear:two\"","bucket_id":"...","trace_id":"...","span_id":"...","error":{"type":"clojure.lang.ExceptionInfo","message":"bad quantity in \"pear:two\"","stack_trace":"clojure.lang.ExceptionInfo: bad quantity in \"pear:two\"\n{:line \"pear:two\"}...","ex_data":"{:line \"pear:two\"}"}}
 ```
 
@@ -96,9 +96,9 @@ The same as ECS documents, for Elasticsearch and Kibana:
                   :format :ecs))
 ;; => nil
 ;; prints:
-;;   {"@timestamp":"...","log.level":"info","message":"--> legacy.shop/parse-line","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.indent":0,"bucket.call.event":"enter","bucket.call.function":"legacy.shop/parse-line"}
-;;   {"@timestamp":"...","log.level":"info","message":"args: [\"pear:two\"]","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.indent":4}
-;;   {"@timestamp":"...","log.level":"info","message":"<-- legacy.shop/parse-line","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.indent":0,"bucket.call.event":"exit","bucket.call.function":"legacy.shop/parse-line","bucket.call.error":"ExceptionInfo: bad quantity in \"pear:two\""}
+;;   {"@timestamp":"...","log.level":"info","message":"--> legacy.shop/parse-line","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":0,"bucket.call.event":"enter","bucket.call.function":"legacy.shop/parse-line"}
+;;   {"@timestamp":"...","log.level":"info","message":"args: [\"pear:two\"]","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":1}
+;;   {"@timestamp":"...","log.level":"info","message":"<-- legacy.shop/parse-line","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":0,"bucket.call.event":"exit","bucket.call.function":"legacy.shop/parse-line","bucket.call.error":"ExceptionInfo: bad quantity in \"pear:two\""}
 ;;   {"@timestamp":"...","log.level":"error","message":"ExceptionInfo: bad quantity in \"pear:two\"","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","error.type":"clojure.lang.ExceptionInfo","error.message":"bad quantity in \"pear:two\"","error.stack_trace":"clojure.lang.ExceptionInfo: bad quantity in \"pear:two\"\n{:line \"pear:two\"}...","bucket.id":"...","bucket.error.ex_data":"{:line \"pear:two\"}"}
 ```
 

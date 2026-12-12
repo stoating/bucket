@@ -6,8 +6,8 @@
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private place
-  "A call at indent 2 with its body at 6, returning to \"outer\"."
-  {:call-indent 2 :body-indent 6 :caller "outer"})
+  "A call at depth 2 with its body at 3, returning to \"outer\"."
+  {:call-depth 2 :body-depth 3 :caller "outer"})
 
 (def ^:private cfg
   {:host "db.local"
@@ -47,41 +47,41 @@
       (is (re-find #"\n {11}" text)))))
 
 (deftest layout
-  (testing "the body is `spacing` in from the call's indent"
+  (testing "the body is one level deeper than the call"
     (binding [entry/*caller* "outer"]
-      (is (= {:call-indent 6 :body-indent 10 :caller "outer"}
-             (recorder/layout [{:indent 6 :value "pre"}] {:log-function? true :spacing 4})))))
-  (testing "with no logs, the call starts at bucket.log.entry/*indent*"
-    (is (= 0 (:call-indent (recorder/layout [] {:log-function? true :spacing 4}))))
-    (binding [entry/*indent* 8]
-      (is (= 8 (:call-indent (recorder/layout [] {:log-function? true :spacing 4}))))))
-  (testing "without --> / <-- lines the body stays at the call's indent"
-    (is (= 0 (:body-indent (recorder/layout [] {:log-function? false :spacing 4}))))))
+      (is (= {:call-depth 2 :body-depth 3 :caller "outer"}
+             (recorder/layout [{:depth 2 :value "pre"}] {:log-function? true})))))
+  (testing "with no logs, the call starts at bucket.log.entry/*depth*"
+    (is (= 0 (:call-depth (recorder/layout [] {:log-function? true}))))
+    (binding [entry/*depth* 2]
+      (is (= 2 (:call-depth (recorder/layout [] {:log-function? true}))))))
+  (testing "without --> / <-- lines the body stays at the call's depth"
+    (is (= 0 (:body-depth (recorder/layout [] {:log-function? false}))))))
 
 (deftest enter-entry
-  (is (= {:value "--> f" :indent 2 :indent-next 6 :call {:event :enter :fn "f"}}
+  (is (= {:value "--> f" :depth 2 :call {:event :enter :fn "f"}}
          (@#'recorder/enter-entry place "f"))))
 
 (deftest exit-entry
-  (is (= {:value "<-- f (outer)" :indent 2 :indent-next 2 :call {:event :exit :fn "f"}}
+  (is (= {:value "<-- f (outer)" :depth 2 :call {:event :exit :fn "f"}}
          (@#'recorder/exit-entry place "f" nil)))
   (is (= {:event :exit :fn "f" :error "bad"}
          (:call (@#'recorder/exit-entry place "f" [{:message "bad"}])))
       "a failed call says why"))
 
 (deftest body-entry
-  (is (= {:value "x" :indent 6 :indent-next 6 :check-secrets? true} (@#'recorder/body-entry place "x" true))))
+  (is (= {:value "x" :depth 3 :check-secrets? true} (@#'recorder/body-entry place "x" true))))
 
 (deftest args-entry
-  (is (= {:value "args: [1]" :indent 6 :indent-next 6 :check-secrets? false}
+  (is (= {:value "args: [1]" :depth 3 :check-secrets? false}
          (@#'recorder/args-entry place [1] {:secret-keys #{} :check-secrets? false}))))
 
 (deftest return-entry
-  (is (= {:value "returning: 2" :indent 6 :indent-next 6 :check-secrets? true}
+  (is (= {:value "returning: 2" :depth 3 :check-secrets? true}
          (@#'recorder/return-entry place 2 {:secret-keys #{} :check-secrets? true}))))
 
 (deftest output-entry
-  (is (= {:value "password=x" :indent 6} (@#'recorder/output-entry place "password=x"))
+  (is (= {:value "password=x" :depth 3} (@#'recorder/output-entry place "password=x"))
       "printed output is not checked for secrets"))
 
 (deftest entry
@@ -106,9 +106,9 @@
     (is (= [1 2] (@#'recorder/reveal-marked identity [1 2])))))
 
 (deftest around
-  (let [seen (fn [run-around] (run-around (fn [args] [args entry/*indent* entry/*caller*]) [(secret/mark "pw")]))]
-    (testing "with --> / <-- lines, nested calls start at the body indent"
-      (is (= [["pw"] 6 "f"] (seen (recorder/around place "f" {:log-function? true :unmark-args :auto})))))
+  (let [seen (fn [run-around] (run-around (fn [args] [args entry/*depth* entry/*caller*]) [(secret/mark "pw")]))]
+    (testing "with --> / <-- lines, nested calls start at the body depth"
+      (is (= [["pw"] 3 "f"] (seen (recorder/around place "f" {:log-function? true :unmark-args :auto})))))
     (testing "without them, nothing is bound"
       (is (= [["pw"] 0 nil] (seen (recorder/around place "f" {:log-function? false :unmark-args :auto})))))
     (testing ":unmark-args :never passes marked values as they are"
@@ -116,6 +116,6 @@
 
 (deftest result
   (let [grab (fn [value] (bucket/grab value))
-        returned (bucket/grab 1 :logs [{:indent 0 :value "own"}])]
+        returned (bucket/grab 1 :logs [{:depth 0 :value "own"}])]
     (is (= returned (recorder/result grab returned)) "a bucket is kept, with its logs")
     (is (= 2 (:value (recorder/result grab 2))))))

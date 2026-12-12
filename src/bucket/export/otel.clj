@@ -58,11 +58,11 @@
 
 (defn- record-attributes
   "bucket's fields, and an error's exception.* fields, as attributes."
-  [{:keys [indent bucket source call error]}]
+  [{:keys [depth bucket source call error]}]
   (attributes [["bucket.id" (:id bucket)]
                ["bucket.name" (:name bucket)]
                ["bucket.source" source]
-               ["bucket.indent" indent]
+               ["bucket.depth" depth]
                ["code.function" (:fn call)]
                ["bucket.call.event" (some-> call
                                             :event

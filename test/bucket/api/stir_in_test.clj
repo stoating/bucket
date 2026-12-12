@@ -40,7 +40,7 @@
              stirred-bucket))))
 
   (testing "logs preserved"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Data loaded"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Data loaded"}]
           bucket-one (bucket/grab "hi" :logs logs)
           stirred-bucket (bucket/stir-in bucket-one count)]
       (is (= {:id (:id bucket-one)
@@ -77,7 +77,7 @@
           "stir-in preserves input bucket metadata")))
 
   (testing "metadata preserved when input has metadata but pure function doesn't affect it"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Data loaded"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Data loaded"}]
           bucket-one (bucket/grab "hello" :logs logs  :meta {:user "alice" :session-id "xyz"})
           stirred-bucket (bucket/stir-in bucket-one count)]
       (is (= {:user "alice" :session-id "xyz"}

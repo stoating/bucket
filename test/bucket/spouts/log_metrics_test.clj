@@ -6,9 +6,9 @@
 
 (deftest log-metrics-with-logs-test
   (testing "extracts metrics from bucket with logs"
-    (let [logs [{:indent 0 :time 1000 :level :info :value "Start"}
-                {:indent 1 :time 1500 :level :debug :value "Processing"}
-                {:indent 0 :time 2000 :level :error :value "Failed"}]
+    (let [logs [{:depth 0 :time 1000 :level :info :value "Start"}
+                {:depth 1 :time 1500 :level :debug :value "Processing"}
+                {:depth 0 :time 2000 :level :error :value "Failed"}]
           bucket {:value "data" :errors [] :logs logs}
           metrics (spouts/log-metrics bucket)]
       (is (= {:total-logs 3
@@ -33,7 +33,7 @@
 
 (deftest log-metrics-single-log-test
   (testing "handles single log entry"
-    (let [logs [{:indent 0 :time 1000 :level :info :value "Only log"}]
+    (let [logs [{:depth 0 :time 1000 :level :info :value "Only log"}]
           bucket {:value "data" :errors [] :logs logs}
           metrics (spouts/log-metrics bucket)]
       (is (= {:total-logs 1
@@ -46,11 +46,11 @@
 
 (deftest log-metrics-mixed-levels-test
   (testing "correctly counts different log levels"
-    (let [logs [{:indent 0 :time 1000 :level :info :value "Info 1"}
-                {:indent 0 :time 1100 :level :info :value "Info 2"}
-                {:indent 0 :time 1200 :level :warn :value "Warning"}
-                {:indent 0 :time 1300 :level :error :value "Error"}
-                {:indent 0 :time 1400 :level :debug :value "Debug"}]
+    (let [logs [{:depth 0 :time 1000 :level :info :value "Info 1"}
+                {:depth 0 :time 1100 :level :info :value "Info 2"}
+                {:depth 0 :time 1200 :level :warn :value "Warning"}
+                {:depth 0 :time 1300 :level :error :value "Error"}
+                {:depth 0 :time 1400 :level :debug :value "Debug"}]
           bucket (bucket/grab "result" :logs logs)
           metrics (spouts/log-metrics bucket)]
       (is (= 5 (:total-logs metrics)))

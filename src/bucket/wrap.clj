@@ -27,7 +27,7 @@
 
 (def ^:private wrap-keys
   #{:catch-error? :log-args? :log-return? :check-secrets? :secret-keys :log-function?
-    :spacing :redirect-stdout? :meta :log-skip? :grab-args
+    :redirect-stdout? :meta :log-skip? :grab-args
     :log-limits :args-limits :return-limits :unmark-args :fn-name})
 
 (defn check-fn-name!
@@ -190,7 +190,6 @@
                                           as <redacted>, at any depth (see also
                                           `bucket.log.secret/flag-keys!`)
    - :log-function?      (default true)   --> / <-- trace lines
-   - :spacing            (default 4)      indent of a call's body past its --> / <-- lines
    - :redirect-stdout?   (default true)   capture printed output into logs
    - :unmark-args        (default :auto)  :auto pass marked arguments unwrapped
                                           (see above) | :never pass them marked,

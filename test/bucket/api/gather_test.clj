@@ -7,8 +7,8 @@
 
 (defn- at [s] (Instant/parse s))
 
-(def l1 {:indent 0 :time (at "2024-01-15T10:30:00Z") :level :info :value "A"})
-(def l2 {:indent 0 :time (at "2024-01-15T10:30:01Z") :level :info :value "B"})
+(def l1 {:depth 0 :time (at "2024-01-15T10:30:00Z") :level :info :value "A"})
+(def l2 {:depth 0 :time (at "2024-01-15T10:30:01Z") :level :info :value "B"})
 
 (deftest gather-success-cases
   (testing "values are collected into a new bucket"

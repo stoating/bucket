@@ -10,8 +10,8 @@
 
 (defn- sample-logs []
   (let [ts (Instant/now)]
-    [{:indent 0 :time ts :level :info :value "first"}
-     {:indent 2 :time ts :level :warning :value "second"}]))
+    [{:depth 0 :time ts :level :info :value "first"}
+     {:depth 2 :time ts :level :warning :value "second"}]))
 
 (deftest spill-prints-and-returns
   (testing "spill prints logs to stdout and returns value"
@@ -36,21 +36,21 @@
 (deftest pour-in-combines-logs-purely
   (testing "pour-in combines values and logs from two buckets"
     (let [ts (Instant/now)
-          old-bucket (monad/pure :res :logs [{:indent 0 :time ts :level :info :value "child"}])
+          old-bucket (monad/pure :res :logs [{:depth 0 :time ts :level :info :value "child"}])
           new-bucket (monad/pure :new-value)
           combined (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= [:res :new-value] (:value combined)))
       (is (= (:id new-bucket) (:id combined)))
-      (is (= [{:indent 0 :time ts :level :info :value "child" :bucket (:id old-bucket)}]
+      (is (= [{:depth 0 :time ts :level :info :value "child" :bucket (:id old-bucket)}]
              (:logs combined))
           "pour-in gathers values, uses new bucket id, and tags poured-in logs with their origin"))))
 
-(deftest pour-in-respects-base-indent
-  (testing "pour-in preserves log order by timestamp with base indent"
+(deftest pour-in-respects-base-depth
+  (testing "pour-in preserves log order by timestamp with base depth"
     (let [ts1 (Instant/now)
           ts2 (.plusSeconds ts1 1)
-          old-bucket (monad/pure :ok :logs [{:indent 0 :time ts2 :level :info :value "child"}])
-          new-bucket (monad/pure :new-value :logs [{:indent 2 :time ts1 :level :info :value "base"}])
+          old-bucket (monad/pure :ok :logs [{:depth 0 :time ts2 :level :info :value "child"}])
+          new-bucket (monad/pure :new-value :logs [{:depth 2 :time ts1 :level :info :value "base"}])
           combined (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
       (is (= [:ok :new-value] (:value combined)))
       (is (= 2 (count (:logs combined))))
@@ -61,7 +61,7 @@
 (deftest pour-in-metadata-behavior
   (testing "metadata from new bucket with merge (default)"
     (let [ts (Instant/now)
-          old-bucket (monad/pure :res :logs [{:indent 0 :time ts :level :info :value "child"}] :meta {:old :data})
+          old-bucket (monad/pure :res :logs [{:depth 0 :time ts :level :info :value "child"}] :meta {:old :data})
           new-bucket (monad/pure :new-value :meta {:new :data})
           combined (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= {:old :data :new :data}
@@ -71,8 +71,8 @@
   (testing "metadata snapshot mode creates :previous-buckets vector"
     (let [ts1 (Instant/now)
           ts2 (.plusSeconds ts1 1)
-          old-bucket (monad/pure :ok :logs [{:indent 0 :time ts2 :level :info :value "child"}] :meta {:source :db :version 1})
-          new-bucket (monad/pure :new-value :logs [{:indent 2 :time ts1 :level :info :value "base"}] :meta {:destination :api})
+          old-bucket (monad/pure :ok :logs [{:depth 0 :time ts2 :level :info :value "child"}] :meta {:source :db :version 1})
+          new-bucket (monad/pure :new-value :logs [{:depth 2 :time ts1 :level :info :value "base"}] :meta {:destination :api})
           old-id (:id old-bucket)
           combined (spouts/pour-in new-bucket old-bucket :meta :snapshot)]
       (is (= {:destination :api

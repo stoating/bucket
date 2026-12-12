@@ -1,5 +1,5 @@
 (ns bucket.log.filter
-  "Filtering log entries by level, indent, time or message. bucket.log/filter
+  "Filtering log entries by level, depth, time or message. bucket.log/filter
    is the public front door: it takes criteria like {:level [:gte :warning]}
    (see `criteria`), checks them with `check-criterion!` and applies them with
    `keep-matching`. Each filter function here takes the log vector, a
@@ -45,12 +45,12 @@
     (filterv (fn [entry] (compares? type (level-rank (:level entry)) target))
              logs)))
 
-(defn indent
-  "Entries whose :indent (missing counts as 0) compares to `value` per `type`
+(defn depth
+  "Entries whose :depth (missing counts as 0) compares to `value` per `type`
    (:lte, :gte, :eq). A non-numeric `value` counts as 0."
   [logs type value]
   (let [target (if (number? value) value 0)]
-    (filterv (fn [entry] (compares? type (or (:indent entry) 0) target))
+    (filterv (fn [entry] (compares? type (or (:depth entry) 0) target))
              logs)))
 
 (defn time
@@ -80,7 +80,7 @@
   "The criteria bucket.log/filter takes: for each, the function that keeps
    matching entries, the comparisons it accepts and an example."
   {:level {:keep level :comparisons [:lte :gte :eq] :example [:gte :warning]}
-   :indent {:keep indent :comparisons [:lte :gte :eq] :example [:lte 4]}
+   :depth {:keep depth :comparisons [:lte :gte :eq] :example [:lte 1]}
    :time {:keep time :comparisons [:lte :gte :eq] :example [:gte 1700000000000]}
    :value {:keep value :comparisons [:eq :neq] :example [:neq #"heartbeat"]}})
 

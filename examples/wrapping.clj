@@ -236,7 +236,7 @@
 (reset! section "3. Seeing what functions do")
 
 (uc "a function that prints"
-    :expect "the printed lines go into the logs at the call's indent, not to the console."
+    :expect "the printed lines go into the logs at the call's depth, not to the console."
     :code (wrap chatty-total [10 20 12]))
 
 (uc "a function that writes to stderr"

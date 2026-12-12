@@ -79,7 +79,7 @@
 
 (defn- log-entry-options
   "What tell was given, as options for bucket.log.entry/append: a message,
-   or a map with :value (the message), :level, :indent, :indent-next and
+   or a map with :value (the message), :level, :depth and
    :check-secrets?."
   [entry]
   (if (map? entry) entry {:value entry}))

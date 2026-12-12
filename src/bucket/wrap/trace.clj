@@ -40,8 +40,7 @@
      local functions
    - macros, multimethods and protocol methods are skipped
    - funneling is global (every thread sees the funneled function)"
-  (:require [util.defaults :as default]
-            [bucket.core.type :as type]
+  (:require [bucket.core.type :as type]
             [bucket.log :as log]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
@@ -60,10 +59,10 @@
 (defn- record!
   "Append a log entry to the trace. With `check?`, the line is hidden when it
    looks like it holds a password (only used for logged values, like wrap)."
-  ([trace indent level message] (record! trace indent level message false))
-  ([{:keys [logs opts]} indent level message check?]
+  ([trace depth level message] (record! trace depth level message false))
+  ([{:keys [logs opts]} depth level message check?]
    (swap! logs log/log message
-          :indent indent
+          :depth depth
           :level level
           :check-secrets? (and check? (:check-secrets? opts true)))))
 
@@ -103,15 +102,15 @@
 
 (defn- record-args!
   "Record the args: line from `rendered`, an `attempt` result."
-  [trace indent [text failure]]
+  [trace depth [text failure]]
   (if failure
-    (record! trace indent :warning (unloggable "args: " failure))
-    (record! trace indent :info (str "args: " text) true)))
+    (record! trace depth :warning (unloggable "args: " failure))
+    (record! trace depth :info (str "args: " text) true)))
 
-(defn- record-return! [trace indent ret]
+(defn- record-return! [trace depth ret]
   (when (:log-return? (:opts trace) true)
     (let [[text failure] (type/attempt (fn [] (render-return ret (:opts trace))))]
-      (record! trace indent :info
+      (record! trace depth :info
                (if failure (unloggable return-label failure) text)
                true))))
 
@@ -136,43 +135,43 @@
 (defn- record-call!
   "Append the --> or <-- entry of a call to the trace, marked with `call`
    (see bucket.log.entry/call-marker)."
-  [{:keys [logs]} indent message call]
+  [{:keys [logs]} depth message call]
   (swap! logs log/log message
-         :indent indent
+         :depth depth
          :level :info
          :call call))
 
 (defn- record-throw!
   "Record what `t` is (in the body, where it was thrown) and the <-- line
-   (at the call's own indent)."
-  [trace call-indent body-indent fname caller t]
+   (at the call's own depth)."
+  [trace call-depth body-depth fname caller t]
   (when (first-sighting! trace t)
-    (record! trace body-indent :error (describe-throw t)))
-  (record-call! trace call-indent
+    (record! trace body-depth :error (describe-throw t)))
+  (record-call! trace call-depth
                 (entry/exit-message fname caller true)
                 (entry/call-marker :exit fname (throw-text t))))
 
 (defn- traced-call
   "Run (apply f args) recording the call in `trace`: the --> line at the
-   caller's indent; the args, anything printed, nested calls and the return
-   value (or what was thrown) one step in; then the <-- line back at the
-   caller's indent, naming the function returned to. Exceptions are rethrown unchanged."
+   caller's depth; the args, anything printed, nested calls and the return
+   value (or what was thrown) one level deeper; then the <-- line back at the
+   caller's depth, naming the function returned to. Exceptions are rethrown unchanged."
   [trace fname f args]
-  (let [call-indent entry/*indent*
+  (let [call-depth entry/*depth*
         caller entry/*caller*
-        body-indent (+ call-indent (:spacing (:opts trace) default/spacing))
+        body-depth (inc call-depth)
         rendered-args (type/attempt (fn [] (render-args args (:opts trace))))]
-    (record-call! trace call-indent (str "--> " fname) (entry/call-marker :enter fname))
-    (record-args! trace body-indent rendered-args)
+    (record-call! trace call-depth (str "--> " fname) (entry/call-marker :enter fname))
+    (record-args! trace body-depth rendered-args)
     (let [ret (try
-                (binding [entry/*indent* body-indent
+                (binding [entry/*depth* body-depth
                           entry/*caller* fname]
                   (apply f args))
                 (catch Throwable t
-                  (record-throw! trace call-indent body-indent fname caller t)
+                  (record-throw! trace call-depth body-depth fname caller t)
                   (throw t)))]
-      (record-return! trace body-indent ret)
-      (record-call! trace call-indent
+      (record-return! trace body-depth ret)
+      (record-call! trace call-depth
                     (entry/exit-message fname caller false)
                     (entry/call-marker :exit fname))
       ret)))
@@ -331,7 +330,7 @@
 
 (def ^:private traced-keys
   #{:log-limits :args-limits :return-limits :secret-keys :check-secrets?
-    :log-return? :spacing :capture-stdout? :name :meta})
+    :log-return? :capture-stdout? :name :meta})
 
 (defn- written-text
   "The text of a Writer.write call: a char code, a string or a char array,
@@ -347,13 +346,13 @@
      (String. ^chars x (int off) (int len)))))
 
 (defn- capture-writer
-  "A Writer that records each printed line into `trace` at the current indent."
+  "A Writer that records each printed line into `trace` at the current depth."
   [trace]
   (let [buf (StringBuilder.)
         flush-line! (fn []
                       (let [line (str buf)]
                         (.setLength buf 0)
-                        (record! trace entry/*indent* :info line)))
+                        (record! trace entry/*depth* :info line)))
         capture! (fn [text]
                    (locking buf
                      (doseq [c text]
@@ -456,7 +455,6 @@
    - :secret-keys    map keys always logged as <redacted>
    - :check-secrets?  redact log lines that look like passwords (default true)
    - :log-return?    log return values (default true)
-   - :spacing        indent per nesting level (default 4)
    - :capture-stdout? record printed output in the trace (default true)
    - :name, :meta    for the resulting bucket"
   [& arguments]
@@ -467,7 +465,7 @@
         trace {:logs (atom []) :opts opts :seen (atom #{})}
         out (when (:capture-stdout? opts true) (capture-writer trace))
         [value failure] (binding [*trace* trace
-                                  entry/*indent* 0]
+                                  entry/*depth* 0]
                           (type/attempt (fn [] (call-capturing call out))))]
     (when out (.close ^java.io.Writer out))
     (type/make "fill"

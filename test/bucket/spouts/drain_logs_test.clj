@@ -7,8 +7,8 @@
 
 (deftest drain-logs-extracts-logs-test
   (testing "extracts logs from bucket"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}
-                {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Debug info"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}
+                {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Debug info"}]
           bucket {:value "data" :errors [] :logs logs}]
       (is (= logs (spouts/drain-logs bucket))
           "drain-logs extracts logs from bucket"))))
@@ -27,10 +27,10 @@
 
 (deftest drain-logs-complex-logs-test
   (testing "extracts complex log structures"
-    (let [logs [{:indent 0 :time 1000 :level :info :value "Start"}
-                {:indent 1 :time 1500 :level :debug :value "Processing user 123"}
-                {:indent 2 :time 1600 :level :warn :value "Cache miss"}
-                {:indent 1 :time 1700 :level :info :value "Completed"}]
+    (let [logs [{:depth 0 :time 1000 :level :info :value "Start"}
+                {:depth 1 :time 1500 :level :debug :value "Processing user 123"}
+                {:depth 2 :time 1600 :level :warn :value "Cache miss"}
+                {:depth 1 :time 1700 :level :info :value "Completed"}]
           bucket (bucket/grab {:status "success"} :logs logs)]
       (is (= 4 (count (spouts/drain-logs bucket))))
       (is (= :warn (:level (nth (spouts/drain-logs bucket) 2))))

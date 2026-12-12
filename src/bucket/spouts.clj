@@ -11,6 +11,7 @@
             [bucket :as bucket]
             [bucket.error :as error]
             [bucket.export :as export]
+            [util.defaults :as default]
             [bucket.log :as log]
             [bucket.meta :as meta]
             [bucket.core.step :as step]
@@ -62,6 +63,8 @@
                     bucket.export); files get the .jsonl extension. The other
                     parts are unchanged: with :out :stdout, add :value-out
                     :none for output that is only JSON lines
+   - :spacing       spaces per nesting level in the text log lines (default 4):
+                    a traced call's body is one level deeper than its --> line
    - :exit          when the bucket has errors: :continue (default) | :success
                     | :fail. The last two end the process with System/exit
                     (status 0 or 1); only use them in scripts
@@ -84,7 +87,7 @@
    calls. Unknown options and an invalid :out throw."
   [bucket & args]
   (let [{:keys [out value-out log-out error-out meta-out id-out name-out bucket-out trace-out
-                exit require-value format]
+                exit require-value format spacing]
          :or {out :both
               meta-out :none
               id-out :none
@@ -93,20 +96,22 @@
               trace-out :none
               exit :continue
               require-value false
-              format :text}
+              format :text
+              spacing default/spacing}
          :as options} (opts/keyword-args "spill" args)]
     (opts/check! "spill" #{:out :value-out :log-out :error-out :meta-out :id-out :name-out
-                           :bucket-out :trace-out :exit :dir :name :timestamp? :require-value :format}
+                           :bucket-out :trace-out :exit :dir :name :timestamp? :require-value :format :spacing}
                  options)
     (opts/check-choice! "spill" :out output/modes out)
     (export/check-format! "spill" format :text)
+    (log/check-spacing! "spill" spacing)
     (let [files (file-options bucket options)
           formatter (fn [mode print-fn & extra]
                       (extract/output-formatter mode print-fn (apply assoc files :out mode extra)))]
       (extract/spill-formatted bucket
                                :id-formatter (formatter id-out (partial part/print :id))
                                :name-formatter (formatter name-out (partial part/print :name))
-                               :log-formatter (formatter (part-out out log-out) log/print :format format)
+                               :log-formatter (formatter (part-out out log-out) log/print :format format :spacing spacing)
                                :meta-formatter (formatter meta-out meta/print)
                                :error-formatter (formatter (part-out out error-out) error/handle :exit exit :format format)
                                :value-formatter (formatter (part-out out value-out) (partial part/print :value))

@@ -12,8 +12,8 @@
       (is (= {:id (:id r) :meta {} :value [1 2 3] :errors [] :logs []} r))))
 
   (testing "logs accumulated from each item and tagged with its id"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "a"}
-          l2 {:indent 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "b"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "a"}
+          l2 {:depth 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "b"}
           m1 (monad/pure :x :logs [l1])
           m2 (monad/pure :y :logs [l2])
           r (monad/sequence-m [m1 m2])]

@@ -23,7 +23,7 @@ report.
 1. **Hide secrets**: marked values and flagged keys become `<redacted>`.
 2. **Print the map** under `=== Bucket ===`, pretty-printed: `:id`,
    `:meta`, `:value`, `:logs` (each entry with its `:time`, `:level`,
-   `:indent` and text) and `:errors`, then `:name` if there is one.
+   `:depth` and text) and `:errors`, then `:name` if there is one.
 3. **Or write it** to `<name>-bucket.edn` (`:out :file`), in `out/<name>/`
    for a named bucket unless `:dir` says otherwise, and print the path.
 
@@ -48,33 +48,33 @@ returns `nil`.
 ;;    :meta {},
 ;;    :value {:sku "pear", :qty 2},
 ;;    :logs
-;;    [{:indent 0,
+;;    [{:depth 0,
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "--> legacy.shop/parse-line",
-;;      :indent-next 4,
 ;;      :call {:event :enter, :fn "legacy.shop/parse-line"}}
-;;     {:indent 4,
+;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "args: [\"pear:2\"]",
-;;      :indent-next 4}
-;;     {:indent 4,
+;;      :value "args: [\"pear:2\"]"}
+;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "returning: {:sku \"pear\", :qty 2}",
-;;      :indent-next 4}
-;;     {:indent 0,
+;;      :value "returning: {:sku \"pear\", :qty 2}"}
+;;     {:depth 0,
 ;;      :time ...,
 ;;      :level :info,
 ;;      :value "<-- legacy.shop/parse-line",
-;;      :indent-next 0,
 ;;      :call {:event :exit, :fn "legacy.shop/parse-line"}}],
 ;;    :errors []}
 ```
 
-Each log entry carries `:indent-next`, the indent of what comes after it,
-which is how nested traces line up.
+Each log entry holds its nesting level, `:depth`: a traced call's body is
+one level deeper than its `-->` line, so an entry appended after a `-->`
+line (marked `:call {:event :enter ...}`) goes one level in, and any other
+entry stays at the level of the one before it. Spaces only appear when
+the logs are printed: 4 per level, or `:spacing` of
+[`spill`](spill.md) and `log/print`.
 
 Secrets stay hidden in the printout:
 

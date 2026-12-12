@@ -9,13 +9,13 @@
   (testing "collects every log entry in bucket order, tagged with its bucket"
     (let [b1 (bucket/grab 1 :logs (-> []
                                       (log/log "one")
-                                      (log/log "two" :indent 2)))
+                                      (log/log "two" :depth 2)))
           b2 (bucket/grab 2)
           b3 (bucket/grab 3 :logs (log/log [] "three" :level :warning))
           logs (spouts/collect-logs [b1 b2 b3])]
       (is (= [["one" (:id b1)] ["two" (:id b1)] ["three" (:id b3)]]
              (map (juxt :value :bucket) logs)))
-      (is (= [0 2 0] (map :indent logs)) "entries keep their other keys")
+      (is (= [0 2 0] (map :depth logs)) "entries keep their other keys")
       (is (= :warning (:level (last logs)))))))
 
 (deftest collect-logs-keeps-existing-origin-test

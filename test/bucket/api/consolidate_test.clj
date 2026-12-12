@@ -31,8 +31,8 @@
 
 (deftest consolidate-merges-logs
   (testing "consolidate merges outer and inner logs"
-    (let [outer {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Outer"}
-          inner {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Inner"}
+    (let [outer {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Outer"}
+          inner {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Inner"}
           bucket-one (bucket/grab :ok :logs [inner])
           bucket-two (bucket/grab bucket-one :logs [outer])
           consolidated (bucket/consolidate bucket-two)]

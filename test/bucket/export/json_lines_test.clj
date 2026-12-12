@@ -18,10 +18,10 @@
          (@#'json-lines/error-object {:type "T" :message "m" :stack-trace "s"}))))
 
 (deftest ->object
-  (is (= {"time" "1970-01-01T00:00:00.100Z" "level" "info" "message" "--> f" "indent" 0
+  (is (= {"time" "1970-01-01T00:00:00.100Z" "level" "info" "message" "--> f" "depth" 0
           "bucket_id" "b" "bucket_name" "job" "trace_id" "t" "span_id" "s"
           "call" {"event" "enter" "function" "f"}}
-         (json-lines/->object {:time 100 :level :info :message "--> f" :indent 0
+         (json-lines/->object {:time 100 :level :info :message "--> f" :depth 0
                                :bucket {:id "b" :name "job"} :trace-id "t" :span-id "s"
                                :call {:event :enter :fn "f"}})))
   (is (= ["time" "level" "message"] (take 3 (keys (json-lines/->object {:time 1 :level :info :message "x"}))))))

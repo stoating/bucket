@@ -14,7 +14,7 @@
 
 (deftest serialize-bucket-edn-format-test
   (testing "serializes to EDN format and prints to stdout"
-    (let [logs [(log-entry/make "Test log" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Test log" :level :info :depth 0)]
           bucket (bucket/grab "test-result" :logs logs :meta {:key "value"})
           out-str (with-out-str
                     (let [serialized (spouts/serialize-bucket bucket :format :edn :out :stdout)]
@@ -84,7 +84,7 @@
 
 (deftest serialize-bucket-json-format-test
   (testing "serializes to valid JSON format"
-    (let [logs [(log-entry/make "JSON test" :level :info :indent 0)]
+    (let [logs [(log-entry/make "JSON test" :level :info :depth 0)]
           bucket (bucket/grab {:user "alice"} :logs logs :meta {:version 1})
           out-str (with-out-str
                     (let [serialized (spouts/serialize-bucket bucket :format :json :out :stdout)]
@@ -105,7 +105,7 @@
 (deftest serialize-bucket-json-with-error-test
   (testing "serializes bucket with error to JSON"
     (let [ex (ex-info "Test error" {:code 500})
-          logs [(log-entry/make "Error occurred" :level :error :indent 0)]
+          logs [(log-entry/make "Error occurred" :level :error :depth 0)]
           bucket (bucket/grab "partial-result" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "Error context"}])
           serialized (spouts/serialize-bucket bucket :format :json :out :none)
           parsed (json/read-value serialized)]
@@ -120,7 +120,7 @@
 (deftest serialize-bucket-json-with-instant-test
   (testing "serializes bucket with Instant timestamps to JSON"
     (let [instant (Instant/parse "2024-01-15T10:30:00Z")
-          logs [{:indent 0 :time instant :level :info :value "With instant"}]
+          logs [{:depth 0 :time instant :level :info :value "With instant"}]
           bucket (bucket/grab "data" :logs logs)
           serialized (spouts/serialize-bucket bucket :format :json :out :none)
           parsed (json/read-value serialized)]
@@ -263,8 +263,8 @@
 
 (deftest serialize-bucket-roundtrip-edn-test
   (testing "EDN serialization roundtrip preserves bucket data"
-    (let [logs [(log-entry/make "Log 1" :level :info :indent 0)
-                (log-entry/make "Log 2" :level :warning :indent 4)]
+    (let [logs [(log-entry/make "Log 1" :level :info :depth 0)
+                (log-entry/make "Log 2" :level :warning :depth 4)]
           original (bucket/grab {:data "test"}
                                 :logs logs
                                 :meta {:version 1 :author "test"})

@@ -7,8 +7,8 @@
             [util.opts :as opts])
   (:import [java.time Instant]))
 
-(def ^:dynamic *indent*
-  "Indent used when a log vector is empty. `log-function` binds this while a
+(def ^:dynamic *depth*
+  "Nesting level used when a log vector is empty. wrap and fill bind this while a
    wrapped action runs, so nested wrapped calls and logs written from inside an
    action start at the caller's depth instead of at 0."
   0)
@@ -32,15 +32,21 @@
     (cond-> (str "<-- " fname)
       (seq notes) (str " (" (str/join ", " notes) ")"))))
 
-(defn next-indent
-  "Indent for the next entry appended to `logs`: the last entry's :indent-next
-   when present, else its :indent, else `*indent*` for an empty vector."
+(defn- opens-call?
+  "Is `entry` the --> line of a traced call (its :call marker is :enter)?"
+  [entry]
+  (= :enter (get-in entry [:call :event])))
+
+(defn next-depth
+  "Nesting level for the next entry appended to `logs`: the last entry's
+   :depth, one deeper when that entry opened a traced call (what follows a
+   --> line is the call's body); `*depth*` for an empty vector."
   [logs]
   (let [last-entry (peek logs)]
     (cond
-      (nil? last-entry) *indent*
-      (contains? last-entry :indent-next) (:indent-next last-entry)
-      :else (:indent last-entry))))
+      (nil? last-entry) *depth*
+      (opens-call? last-entry) (inc (:depth last-entry 0))
+      :else (:depth last-entry 0))))
 
 (defn call-marker
   "The :call value of the entry that starts or ends a traced call of the
@@ -58,7 +64,7 @@
 
 (def option-keys
   "The options bucket.log/log takes after the message."
-  #{:level :indent :indent-next :check-secrets? :call})
+  #{:level :depth :check-secrets? :call})
 
 (defn- hide-revealed
   "`value` with the currently revealed secrets hidden, when it is a string
@@ -73,20 +79,21 @@
 
    Options:
    - :level  - one of :debug :info :warning :error :critical (default :info)
-   - :indent - indentation level (default 0)
+   - :depth - nesting level (default 0); printing indents it by
+     util.defaults/spacing spaces per level
 
    Examples:
      (make \"Hello\")
-     (make \"Hello\" :level :warning :indent 2)
+     (make \"Hello\" :level :warning :depth 2)
 
    A string value has any revealed secrets hidden (see
    bucket.log.secret/*revealed*). Unknown options throw.
 
-   Returns: {:indent int :time Long :level keyword :value string}"
+   Returns: {:depth int :time Long :level keyword :value string}"
   [value & args]
-  (let [{:keys [level indent] :as options} (opts/keyword-args "log-entry/make" args)]
-    (opts/check! "log-entry/make" #{:level :indent} (or options {}))
-    {:indent (or indent 0)
+  (let [{:keys [level depth] :as options} (opts/keyword-args "log-entry/make" args)]
+    (opts/check! "log-entry/make" #{:level :depth} (or options {}))
+    {:depth (or depth 0)
      :time (inst-ms (Instant/now))
      :level (or level :info)
      :value (hide-revealed value)}))
@@ -94,21 +101,20 @@
 (defn append
   "Append a log entry built from `opts` to `sink` and return the sink.
 
-   Options: :value, :level (default :info), :indent (default `next-indent`),
-   :indent-next, :check-secrets? (replace the message with
+   Options: :value, :level (default :info), :depth (default `next-depth`),
+   :check-secrets? (replace the message with
    \"* log redacted *\" when it looks password-like), and :call (marks the
    entry as the start or end of a traced call, see `call-marker`)."
-  [sink {:keys [value level indent check-secrets? indent-next call]}]
+  [sink {:keys [value level depth check-secrets? call]}]
   (let [logs (protocol/-current-logs sink)
-        actual-indent (or indent (next-indent logs))
+        actual-depth (or depth (next-depth logs))
         actual-message (if (and check-secrets? (secret/likely-secret? value))
                          "* log redacted *"
                          value)
         base-entry (make actual-message
                          :level (or level :info)
-                         :indent actual-indent)
+                         :depth actual-depth)
         entry (cond-> base-entry
-                (some? indent-next) (assoc :indent-next indent-next)
                 call (assoc :call (cond-> call
                                     (:error call) (update :error hide-revealed))))
         updated-logs (conj logs entry)]

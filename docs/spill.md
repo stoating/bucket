@@ -38,7 +38,9 @@ meta, errors, value, whole bucket. Each part goes to `:none`, `:stdout`,
 
 What each part looks like on stdout:
 - **logs**: one line per entry, `<time> - <LEVEL> :<text>`, indented to
-  show nesting (a traced call's body is indented under its `-->` line);
+  show nesting. An entry holds its nesting level (`:depth`; a traced
+  call's body is one level deeper than its `-->` line), and each level is
+  printed as 4 spaces, or `:spacing` spaces;
 - **errors**: only when there are any, as `error i/n: <message>`, then
   where it came from, its data, and for an exception its stack trace;
 - **value**: under `=== Bucket Value ===`, pretty-printed;
@@ -76,6 +78,23 @@ which is also returned:
 ;;   ... INFO    :    pricing 4 x apple
 ;;   ... INFO    :    pricing 2 x pear
 ;;   ... INFO    :    returning: 3.5
+;;   ... INFO    :<-- legacy.shop/order-total
+;;   === Bucket Value ===
+;;   3.5
+```
+
+`:spacing` sets the spaces per nesting level:
+
+```clojure
+(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
+    (spouts/spill :out :stdout :spacing 2))         ;; print with 2 spaces per level; return the value
+;; => 3.5
+;; prints:
+;;   ... INFO    :--> legacy.shop/order-total
+;;   ... INFO    :  args: [["apple:4" "pear:2"]]
+;;   ... INFO    :  pricing 4 x apple
+;;   ... INFO    :  pricing 2 x pear
+;;   ... INFO    :  returning: 3.5
 ;;   ... INFO    :<-- legacy.shop/order-total
 ;;   === Bucket Value ===
 ;;   3.5

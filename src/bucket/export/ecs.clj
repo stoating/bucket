@@ -7,7 +7,7 @@
    - trace.id and span.id, to link the entry to its span
    - error.type, error.message, error.stack_trace on errors
    - bucket's own fields under bucket.*: bucket.id, bucket.name,
-     bucket.source, bucket.indent, bucket.call.*, bucket.error.data, …"
+     bucket.source, bucket.depth, bucket.call.*, bucket.error.data, …"
   (:require [bucket.export.json-lines :as json-lines]))
 
 (def ecs-version
@@ -16,7 +16,7 @@
 
 (defn ->object
   "One record as a JSON-ready ECS map."
-  [{:keys [time level message indent bucket source trace-id span-id call error]}]
+  [{:keys [time level message depth bucket source trace-id span-id call error]}]
   (json-lines/object "@timestamp" (json-lines/iso-time time)
                      "log.level" (name level)
                      "message" message
@@ -30,7 +30,7 @@
                      "bucket.id" (:id bucket)
                      "bucket.name" (:name bucket)
                      "bucket.source" source
-                     "bucket.indent" indent
+                     "bucket.depth" depth
                      "bucket.call.event" (some-> call
                                                  :event
                                                  name)

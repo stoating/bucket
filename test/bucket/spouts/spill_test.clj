@@ -15,7 +15,7 @@
 (deftest spill-logs-to-stdout-only-test
   (testing "spill outputs logs to stdout only"
     (let [logs [(log-entry/make "First message")
-                (log-entry/make "Second message" :level :debug :indent 4)]
+                (log-entry/make "Second message" :level :debug :depth 4)]
           bucket (bucket/grab "value" :logs logs)
           out-before (with-out-str
                        (let [value (spouts/spill bucket :out :none :log-out :stdout :dir th/test-temp-root)]
@@ -29,7 +29,7 @@
 (deftest spill-logs-to-file-only-test
   (testing "spill outputs logs to file only"
     (let [logs [(log-entry/make "Log to file")
-                (log-entry/make "Another log entry" :level :warning :indent 4)]
+                (log-entry/make "Another log entry" :level :warning :depth 4)]
           bucket (bucket/grab "file-value" :logs logs)
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -49,7 +49,7 @@
 (deftest spill-logs-to-both-stdout-and-file-test
   (testing "spill outputs logs to both stdout and file"
     (let [logs [(log-entry/make "First log")
-                (log-entry/make "Second log" :level :debug :indent 4)]
+                (log-entry/make "Second log" :level :debug :depth 4)]
           bucket (bucket/grab "both-value" :logs logs)
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -110,7 +110,7 @@
 
 (deftest spill-meta-to-file-only-test
   (testing "spill writes meta to file only (not stdout)"
-    (let [logs [(log-entry/make "File meta test" :level :info :indent 0)]
+    (let [logs [(log-entry/make "File meta test" :level :info :depth 0)]
           bucket (bucket/grab "value" :logs logs :meta {:env "prod" :version "1.0"} :name "file-test-bucket")
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -125,7 +125,7 @@
 
 (deftest spill-meta-to-both-stdout-and-file-test
   (testing "spill outputs meta to both stdout and file"
-    (let [logs [(log-entry/make "Both outputs" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Both outputs" :level :info :depth 0)]
           bucket (bucket/grab "value" :logs logs :meta {:service "api" :request-id "123"} :name "both-output-bucket")
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -143,7 +143,7 @@
 
 (deftest spill-meta-none-test
   (testing "spill with meta-out :none produces no meta output"
-    (let [logs [(log-entry/make "Default behavior" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Default behavior" :level :info :depth 0)]
           bucket (bucket/grab "value" :logs logs :meta {:should-not-appear "in output"})
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -157,7 +157,7 @@
 
 (deftest spill-empty-meta-test
   (testing "spill handles empty meta gracefully"
-    (let [logs [(log-entry/make "Empty meta" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Empty meta" :level :info :depth 0)]
           bucket (bucket/grab "value" :logs logs :meta {})
           out-str (with-out-str
                     (let [value (spouts/spill bucket :out :none :meta-out :stdout :dir th/test-temp-root)]
@@ -167,7 +167,7 @@
 
 (deftest spill-complex-meta-test
   (testing "spill handles complex nested metadata"
-    (let [logs [(log-entry/make "Complex meta" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Complex meta" :level :info :depth 0)]
           bucket (bucket/grab "value" :logs logs :meta {:user {:name "bob" :id 42}
                                                         :context {:env "staging" :region "us-west"}
                                                         :tags ["critical" "monitored"]})
@@ -185,8 +185,8 @@
 
 (deftest spill-logs-and-meta-to-stdout-test
   (testing "spill outputs both logs and meta to stdout"
-    (let [logs [(log-entry/make "Log entry 1" :level :info :indent 0)
-                (log-entry/make "Log entry 2" :level :debug :indent 4)]
+    (let [logs [(log-entry/make "Log entry 1" :level :info :depth 0)
+                (log-entry/make "Log entry 2" :level :debug :depth 4)]
           bucket (bucket/grab "combined-value" :logs logs :meta {:combined "test" :count 2})
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -202,9 +202,9 @@
 
 (deftest spill-everything-test
   (testing "spill with logs, error, and meta all present"
-    (let [logs [(log-entry/make "Starting" :level :info :indent 0)
-                (log-entry/make "Processing" :level :info :indent 4)
-                (log-entry/make "Warning occurred" :level :warning :indent 4)]
+    (let [logs [(log-entry/make "Starting" :level :info :depth 0)
+                (log-entry/make "Processing" :level :info :depth 4)
+                (log-entry/make "Warning occurred" :level :warning :depth 4)]
           ex (ex-info "Partial failure" {:code 500})
           bucket (bucket/grab "partial-data"
                               :logs logs
@@ -231,7 +231,7 @@
 
 (deftest spill-require-value-default-test
   (testing "spill returns nil when value is nil by default"
-    (let [logs [(log-entry/make "Returning nil" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Returning nil" :level :info :depth 0)]
           bucket (bucket/grab nil :logs logs)
           out-str (with-out-str
                     (let [value (spouts/spill bucket :out :none :log-out :stdout :dir th/test-temp-root)]
@@ -247,7 +247,7 @@
 
 (deftest spill-require-value-false-test
   (testing "spill returns nil when value is nil and require-value is false"
-    (let [logs [(log-entry/make "Returning nil" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Returning nil" :level :info :depth 0)]
           bucket (bucket/grab nil :logs logs)
           out-str (with-out-str
                     (let [value (spouts/spill bucket {:out :none
@@ -260,7 +260,7 @@
 
 (deftest spill-default-outputs-both-test
   (testing "spill defaults to the value, logs and errors, on stdout and in files; meta is off"
-    (let [logs [(log-entry/make "Default test" :level :info :indent 0)]
+    (let [logs [(log-entry/make "Default test" :level :info :depth 0)]
           bucket (bucket/grab "value" :logs logs :meta {:test "default"})
           temp-dir th/test-temp-root
           out-str (with-out-str
@@ -413,3 +413,21 @@
       (is (contains? (json/read-value printed) "resourceSpans"))))
   (testing "off by default"
     (is (not (str/includes? (with-out-str (spouts/spill (bucket/grab 1) :out :stdout)) "resourceSpans")))))
+
+(deftest spill-spacing-test
+  (let [job (bucket/grab 1 :logs [{:depth 0 :time 0 :level :info :value "--> f"}
+                                  {:depth 1 :time 0 :level :info :value "args: [1]"}])
+        messages (fn [printed]
+                   (->> printed
+                        str/split-lines
+                        (filter (fn [line] (str/includes? line " - INFO")))
+                        (map (fn [line] (str/replace line #"^.* - INFO +:" "")))))]
+    (testing "4 spaces per level by default"
+      (is (= ["--> f" "    args: [1]"]
+             (messages (with-out-str (spouts/spill job :out :stdout :value-out :none))))))
+    (testing ":spacing overrides it"
+      (is (= ["--> f" "  args: [1]"]
+             (messages (with-out-str (spouts/spill job :out :stdout :value-out :none :spacing 2))))))
+    (testing "it must be a non-negative integer"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :spacing"
+                            (spouts/spill job :spacing -2))))))

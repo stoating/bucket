@@ -23,8 +23,8 @@
 
 (deftest brigade-log-accumulation
   (testing "brigade accumulates logs from all functions"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
-          l2 {:indent 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "Step2"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
+          l2 {:depth 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "Step2"}
           add-one-with-log (fn [x] (bucket/grab (+ x 1) :logs [l1]))
           triple-with-log (fn [x] (bucket/grab (* x 3) :logs [l2]))
           pipeline (bucket/brigade add-one-with-log triple-with-log)
@@ -70,8 +70,8 @@
           "brigade merges meta; the later step wins on conflicting keys")))
 
   (testing "brigade metadata behavior with multiple steps"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
-          l2 {:indent 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "Step2"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Step1"}
+          l2 {:depth 0 :time (Instant/parse "2024-01-15T10:30:01Z") :level :info :value "Step2"}
           step1 (fn [x] (bucket/grab (+ x 1) :logs [l1] :meta {:stage :first :input x}))
           step2 (fn [x] (bucket/grab (* x 3) :logs [l2] :meta {:stage :second :factor 3}))
           pipeline (bucket/brigade step1 step2)
@@ -87,7 +87,7 @@
 
 (deftest brigade-many-steps
   (testing "any number of steps run in order, passing the bucket along"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "fetched"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "fetched"}
           fetch (fn [id] (bucket/grab {:id id} :logs [l1]))
           price (fn [order] (bucket/grab (assoc order :subtotal 10)))
           tax (fn [order] (bucket/grab (assoc order :total 12) :meta {:tax-rate 0.2}))

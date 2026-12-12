@@ -6,7 +6,7 @@
 
 (defn- entry
   "A log entry at `time` (millis), optionally marking a call."
-  ([time value] {:indent 0 :time time :level :info :value value})
+  ([time value] {:depth 0 :time time :level :info :value value})
   ([time value call] (assoc (entry time value) :call call)))
 
 (def ^:private logs

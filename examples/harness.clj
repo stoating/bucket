@@ -51,9 +51,9 @@
 (defn render-logs [logs]
   (if (empty? logs)
     ["  (no logs)"]
-    (for [{:keys [indent level value bucket]} logs]
+    (for [{:keys [depth level value bucket]} logs]
       (str "  " (format "%-10s" (str "[" (when level (name level)) "]"))
-           (apply str (repeat (or indent 0) " ")) value
+           (apply str (repeat (* 4 (or depth 0)) " ")) value
            (when bucket (str "   [from " (short-id bucket) "]"))))))
 
 (defn render-bucket [bk]

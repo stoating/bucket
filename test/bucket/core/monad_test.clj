@@ -14,7 +14,7 @@
 
 (deftest pure-and-bind
   (testing "pure wraps values and optional logs"
-    (let [log {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "note"}
+    (let [log {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "note"}
           monad-one (monad/pure 42)
           monad-two (monad/pure "hi" :logs [log])]
       (is (= {:id (:id monad-one)
@@ -32,8 +32,8 @@
           "pure creates bucket with value and optional logs")))
 
   (testing "bind chains values and accumulates logs"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "first"}
-          l2 {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "second"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "first"}
+          l2 {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "second"}
           monad-one (monad/pure 5 :logs [l1])
           res (-> monad-one
                   (monad/bind (fn [x] (monad/pure (* x 2) :logs [l2]))))]
@@ -59,7 +59,7 @@
 
 (deftest fmap-and-lift
   (testing "fmap transforms values and preserves logs"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
+    (let [l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "ok"}
           res (monad/fmap (monad/pure 5 :logs [l]) inc)]
       (is (= {:id (:id res)
               :meta {}
@@ -96,8 +96,8 @@
 
 (deftest join-sequence-and-mapm
   (testing "join flattens and merges logs"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "outer"}
-          l2 {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "inner"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "outer"}
+          l2 {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "inner"}
           monad-one (monad/pure 7 :logs [l2])
           monad-two (monad/pure monad-one :logs [l1])
           res (monad/join monad-two)]
@@ -240,8 +240,8 @@
       (is (nil? (:value told)))
       (is (= [[:info "hello"]] (map (juxt :level :value) (:logs told))))))
   (testing "a map gives the entry's options"
-    (let [[entry] (:logs (writer/tell monad/instance {:value "careful" :level :warning :indent 4}))]
-      (is (= [:warning "careful" 4] ((juxt :level :value :indent) entry))))))
+    (let [[entry] (:logs (writer/tell monad/instance {:value "careful" :level :warning :depth 4}))]
+      (is (= [:warning "careful" 4] ((juxt :level :value :depth) entry))))))
 
 (deftest monad-with-catch
   (testing "bind catches a step's exception by default"

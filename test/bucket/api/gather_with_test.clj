@@ -10,7 +10,7 @@
       (is (= {:id (:id result) :meta {} :value [2 4 6 8 10] :errors [] :logs []} result))))
 
   (testing "logs from each call are gathered, tagged with the call's bucket"
-    (let [log-for (fn [s] {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value (str "Do " s)})
+    (let [log-for (fn [s] {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :debug :value (str "Do " s)})
           result (bucket/gather-with (fn [s] (bucket/grab (str s "!") :logs [(log-for s)])) ["a" "b"])]
       (is (= ["a!" "b!"] (:value result)))
       (is (= ["Do a" "Do b"] (map :value (:logs result))))

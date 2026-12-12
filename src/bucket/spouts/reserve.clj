@@ -83,7 +83,7 @@
 (defn collect-logs
   "All log entries of `buckets`, in bucket order, each tagged with :bucket
    (the id of the bucket it came from) unless it already records one. Entries
-   keep every key (:indent, :indent-next, ...). To combine the buckets
+   keep every key (:depth, :call, ...). To combine the buckets
    themselves, use bucket/gather."
   [buckets]
   (collect-entries :logs buckets))

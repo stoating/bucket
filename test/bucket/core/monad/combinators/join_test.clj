@@ -34,8 +34,8 @@
           "join extracts inner value from nested monad")))
 
   (testing "logs merged outer then inner"
-    (let [l1 {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "outer"}
-          l2 {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "inner"}
+    (let [l1 {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "outer"}
+          l2 {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "inner"}
           monad-one (monad/pure :ok :logs [l2])
           monad-two (monad/pure monad-one :logs [l1])
           res (monad/join monad-two)]
@@ -71,7 +71,7 @@
           "join returns outer error without unwrapping")))
 
   (testing "inner error surfaces with outer logs"
-    (let [l {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
+    (let [l {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "before"}
           inner (bucket/grab nil :errors [{:message "bad"}])
           res (monad/join (monad/pure inner :logs [l]))]
       (is (= {:id (:id res)

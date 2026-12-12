@@ -5,7 +5,7 @@
    {:time     1765535400123          ; epoch millis
     :level    :info
     :message  \"parsed pear:2\"
-    :indent   4
+    :depth    1
     :bucket   {:id \"01…\" :name \"order-7\"}  ; when exporting a bucket
     :source   \"01…\"                  ; the bucket the entry came from, when tagged
     :trace-id \"…\" :span-id \"…\"       ; the span the entry belongs to (bucket.export.span)
@@ -80,7 +80,7 @@
             (-> {:time (:time entry)
                  :level (:level entry)
                  :message (:value entry)
-                 :indent (:indent entry 0)}
+                 :depth (:depth entry 0)}
                 (cond->
                   (:bucket entry) (assoc :source (:bucket entry))
                   (:call entry) (assoc :call (:call entry)))

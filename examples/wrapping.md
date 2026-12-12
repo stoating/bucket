@@ -676,7 +676,7 @@ logs:
 
 ### 25. a function that prints
 
-**A person would expect:** the printed lines go into the logs at the call's indent, not to the console.
+**A person would expect:** the printed lines go into the logs at the call's depth, not to the console.
 
 ```clojure
 (wrap chatty-total [10 20 12])

@@ -49,7 +49,7 @@
 
 (deftest grab-with-logs-test
   (testing "single log entry"
-    (let [log {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "User authenticated"}
+    (let [log {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "User authenticated"}
           grabbed-bucket (bucket/grab "user-token-xyz" :logs [log])]
       (is (= {:id (:id grabbed-bucket)
               :meta {}
@@ -59,8 +59,8 @@
              grabbed-bucket))))
 
   (testing "multiple logs"
-    (let [logs [{:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Starting process"}
-                {:indent 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Validating input"}]
+    (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Starting process"}
+                {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Validating input"}]
           grabbed-bucket (bucket/grab {:status "ok"} :logs logs)]
       (is (= {:id (:id grabbed-bucket)
               :meta {}
@@ -89,7 +89,7 @@
              grabbed-bucket))))
 
   (testing "nil with logs"
-    (let [log {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "No data found"}
+    (let [log {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "No data found"}
           grabbed-bucket (bucket/grab nil :logs [log])]
       (is (= {:id (:id grabbed-bucket)
               :meta {}
@@ -111,7 +111,7 @@
 (deftest grab-with-explicit-error-test
   (testing "value + logs + error creates a fail bucket"
     (let [ts (Instant/parse "2024-01-15T10:30:00Z")
-          log [{:indent 0 :time ts :level :info :value "prep"}]
+          log [{:depth 0 :time ts :level :info :value "prep"}]
           ex (ex-info "boom" {:k :v})
           grabbed-bucket (bucket/grab nil :logs log :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])]
       (th/assert-error grabbed-bucket)
@@ -131,7 +131,7 @@
           "bucket should contain specified metadata")))
 
   (testing "metadata with logs"
-    (let [log {:indent 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}
+    (let [log {:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Processing"}
           grabbed-bucket (bucket/grab "data" :logs [log] :meta {:user "alice" :request-id "xyz-123"})]
       (th/assert-no-error grabbed-bucket)
       (is (= {:user "alice" :request-id "xyz-123"}

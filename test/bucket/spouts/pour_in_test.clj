@@ -10,8 +10,8 @@
 (deftest pour-in-result-gather-default
   (testing "result gathers both values by default"
     (let [ts (Instant/parse "2024-01-15T10:30:00Z")
-          old-bucket (bucket/grab :old-value :logs [{:indent 0 :time ts :level :info :value "old"}])
-          new-bucket (bucket/grab :new-value :logs [{:indent 0 :time ts :level :info :value "new"}])
+          old-bucket (bucket/grab :old-value :logs [{:depth 0 :time ts :level :info :value "old"}])
+          new-bucket (bucket/grab :new-value :logs [{:depth 0 :time ts :level :info :value "new"}])
           result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= [:old-value :new-value] (:value result))
           "result should gather both old and new values by default"))))
@@ -73,8 +73,8 @@
 (deftest pour-in-id-from-new-bucket
   (testing "id comes from new bucket, not old bucket"
     (let [ts (Instant/parse "2024-01-15T10:30:00Z")
-          old-bucket (bucket/grab :old :logs [{:indent 0 :time ts :level :info :value "old"}])
-          new-bucket (bucket/grab :new :logs [{:indent 0 :time ts :level :info :value "new"}])
+          old-bucket (bucket/grab :old :logs [{:depth 0 :time ts :level :info :value "old"}])
+          new-bucket (bucket/grab :new :logs [{:depth 0 :time ts :level :info :value "new"}])
           result (spouts/pour-in new-bucket old-bucket {:type :gather})]
       (is (= (:id new-bucket) (:id result))
           "id should come from new bucket")
@@ -104,11 +104,11 @@
           ts3 (Instant/parse "2024-01-15T10:30:00Z")
           ts4 (Instant/parse "2024-01-15T10:31:00Z")
           old-bucket (bucket/grab :old
-                                  :logs [{:indent 0 :time ts1 :level :info :value "first"}
-                                         {:indent 1 :time ts3 :level :debug :value "third"}])
+                                  :logs [{:depth 0 :time ts1 :level :info :value "first"}
+                                         {:depth 1 :time ts3 :level :debug :value "third"}])
           new-bucket (bucket/grab :new
-                                  :logs [{:indent 0 :time ts2 :level :info :value "second"}
-                                         {:indent 2 :time ts4 :level :warn :value "fourth"}])
+                                  :logs [{:depth 0 :time ts2 :level :info :value "second"}
+                                         {:depth 2 :time ts4 :level :warn :value "fourth"}])
           result (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
       (is (= 4 (count (:logs result))))
       (is (= ["first" "second" "third" "fourth"]
@@ -116,14 +116,14 @@
           "logs should be sorted by time in chronological order"))))
 
 (deftest pour-in-logs-preserve-all-fields
-  (testing "log sorting preserves all log fields (indent, level, etc)"
+  (testing "log sorting preserves all log fields (depth, level, etc)"
     (let [ts1 (Instant/parse "2024-01-15T10:30:00Z")
           ts2 (Instant/parse "2024-01-15T10:29:00Z")
-          old-bucket (bucket/grab :old :logs [{:indent 5 :time ts1 :level :error :value "later"}])
-          new-bucket (bucket/grab :new :logs [{:indent 2 :time ts2 :level :debug :value "earlier"}])
+          old-bucket (bucket/grab :old :logs [{:depth 5 :time ts1 :level :error :value "later"}])
+          new-bucket (bucket/grab :new :logs [{:depth 2 :time ts2 :level :debug :value "earlier"}])
           result (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
-      (is (= [{:indent 2 :time ts2 :level :debug :value "earlier"}
-              {:indent 5 :time ts1 :level :error :value "later" :bucket (:id old-bucket)}]
+      (is (= [{:depth 2 :time ts2 :level :debug :value "earlier"}
+              {:depth 5 :time ts1 :level :error :value "later" :bucket (:id old-bucket)}]
              (:logs result))
           "all log fields should be preserved during sorting"))))
 
