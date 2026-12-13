@@ -106,3 +106,15 @@
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 1 is not a bucket"
                         ((bucket/bucketize + :grab-args :never) 1)))
   (is (= [true] (:value ((bucket/bucketize (comp vector bucket/bucket?) :grab-args :always) (bucket/grab 1))))))
+
+(deftest bucketize-fail-fast
+  (testing "only the first failed argument's errors, and no skip warning"
+    (let [add (bucket/bucketize + :fail-fast? true)
+          result (add (bucket/grab nil :errors ["a failed"]) (bucket/grab nil :errors ["b failed"]))]
+      (is (= ["a failed"] (map :message (:errors result))))
+      (is (empty? (:logs result)))))
+  (testing "plain values are still grabbed"
+    (is (= 3 (:value ((bucket/bucketize + :fail-fast? true) 1 2)))))
+  (testing "can't be combined with :meta or :log-skip?"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :log-skip\?"
+                          (bucket/bucketize + :fail-fast? true :log-skip? false)))))

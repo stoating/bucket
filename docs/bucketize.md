@@ -40,6 +40,11 @@ this:
 `bucketize` adds no log lines of its own and doesn't capture what `f`
 prints. [`wrap`](wrap.md) is the same plus tracing.
 
+With `:fail-fast? true`, `bucketize` is exactly the plain monad's lift
+(below): the result is a new bucket carrying only the *first* failed
+argument's errors, with no warning, and `f`'s result is the value as it is.
+It can't be combined with `:meta` or `:log-skip?`.
+
 ## The monad underneath
 
 `bucketize` is the monad operation **lift** (liftM): make a function on

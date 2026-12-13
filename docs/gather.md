@@ -38,6 +38,7 @@ combine:
 | `:logs` | `:concat` (default), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, a function |
 | `:meta` | `:merge` (default), `:take-first`, `:take-last`, `[:take-if pred]`, a function |
 | `:errors` | `:collect` (default), `:take-first`, a function |
+| `:fail-fast?` | `false` (default), or `true`: stop at the first failed bucket, exactly like the plain monad's sequence (below); the result carries its errors, the logs before it and a nil value. Can't be combined with the three above |
 
 ## The monad underneath
 

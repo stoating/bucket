@@ -63,4 +63,4 @@
       (testing "without a name, <type>.<ext>"
         (is (= (str dir "/traces.jsonl")
                (output/write-file! [] "y" {:dir dir :timestamp? false :type "traces" :ext "jsonl"}))))
-      (finally (test-helpers/clean-test-temp!)))))
+      (finally (test-helpers/delete-test-temp!)))))

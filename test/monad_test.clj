@@ -31,6 +31,22 @@
     (is (= [:just 6] ((m/lift maybe +) [:just 1] [:just 2] [:just 3])))
     (is (nil? ((m/lift maybe +) [:just 1] nil)))))
 
+(deftest conj-m
+  (testing "binds the vector, then conjs the value of (f x)"
+    (is (= [:just [1 2]] (@#'m/conj-m maybe (fn [x] [:just (inc x)]) [:just [1]] 1))))
+  (testing "f isn't called when the vector is Nothing"
+    (let [called? (atom false)]
+      (is (nil? (@#'m/conj-m maybe (fn [x] (reset! called? true) [:just x]) nil 1)))
+      (is (false? @called?)))))
+
+(deftest map-m-stops-at-the-first-failure
+  (let [seen (atom [])
+        step (fn [d]
+               (swap! seen conj d)
+               ((safe-div d) 10))]
+    (is (nil? (m/map-m maybe step [2 0 5])))
+    (is (= [2 0] @seen) "5 comes after the failure, so step never sees it")))
+
 (defn- check-laws
   "Check the monad laws for instance `mon` with `same?` as equality."
   [mon same? a f g]

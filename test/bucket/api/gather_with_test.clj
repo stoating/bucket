@@ -1,7 +1,9 @@
 (ns bucket.api.gather-with-test
   "Bucket/gather-with - call a step on each item, then gather the results."
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]])
+            [bucket.core.monad :as bucket-monad]
+            [clojure.test :refer [deftest is testing]]
+            [monad :as monad])
   (:import [java.time Instant]))
 
 (deftest gather-with-success
@@ -40,3 +42,28 @@
       (is (= {:last-input 1} (:meta (bucket/gather-with step [1 2 3] :meta :take-first))))))
   (testing "unknown options throw"
     (is (thrown? clojure.lang.ExceptionInfo (bucket/gather-with bucket/grab [1] :log :none)))))
+
+(defn- even-only
+  "A step that records each item it sees in `seen` and fails on odd ones."
+  [seen x]
+  (swap! seen conj x)
+  (if (odd? x)
+    (bucket/grab nil :errors [(str x " is odd")])
+    (bucket/grab x)))
+
+(deftest gather-with-fail-fast
+  (testing "the step isn't called after the first failure, whose errors are the result's"
+    (let [seen (atom [])
+          result (bucket/gather-with (partial even-only seen) [2 3 4 5] :fail-fast? true)]
+      (is (= [2 3] @seen))
+      (is (= ["3 is odd"] (map :message (:errors result))))
+      (is (nil? (:value result)))))
+  (testing "without a failure, the same value as the default"
+    (is (= [2 4] (:value (bucket/gather-with (partial even-only (atom [])) [2 4] :fail-fast? true)))))
+  (testing "the same result as the generic monad/map-m, apart from the id"
+    (let [generic (monad/map-m bucket-monad/instance (partial even-only (atom [])) [2 3 4])
+          fail-fast (bucket/gather-with (partial even-only (atom [])) [2 3 4] :fail-fast? true)]
+      (is (= (dissoc generic :id) (dissoc fail-fast :id)))))
+  (testing "can't be combined with :logs, :meta or :errors"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :errors"
+                          (bucket/gather-with bucket/grab [1] :fail-fast? true :errors :take-first)))))

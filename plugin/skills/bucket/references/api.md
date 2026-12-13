@@ -104,8 +104,11 @@ Option `:meta`.
 grabbed; the result continues `b1`; skipped if any argument failed;
 exceptions become errors; `f` may return a value or a bucket. Options:
 `:meta`, `:log-skip?`, `:grab-args` (`:auto` default, `:never`, `:always`),
-`:unmark-args` (`:auto` default, `:never`), `:fn-name`. Options come **after**
-`f` (unlike `wrap`).
+`:unmark-args` (`:auto` default, `:never`), `:fn-name`, and `:fail-fast? true`
+(exactly the plain monad's lift: a new bucket with only the first failed
+argument's errors, no skip warning, `f`'s result as the value as it is; not
+combinable with `:meta`/`:log-skip?`). Options come **after** `f` (unlike
+`wrap`).
 
 ### `(b/recover bucket f & opts)`  (catchError)
 If the bucket failed, `(f errors)` gets the errors vector and returns a
@@ -119,11 +122,16 @@ A **new** bucket whose value is the vector of the inputs' values. Looks at
 every input: collects all errors, all logs (tagged with `:bucket`), merges
 meta. Options: `:logs` (`:concat` default, `:chronological`, `:take-first`,
 `:take-last`, `:drop`, `[:keep-if pred]`, fn), `:meta`, `:errors`
-(`:collect` default, `:take-first`, fn).
+(`:collect` default, `:take-first`, fn), and `:fail-fast? true`: stop at
+the first failed bucket exactly like the plain monad (its errors, the logs
+before it, nil value); not combinable with `:logs`/`:meta`/`:errors`.
 
 ### `(b/gather-with step xs & opts)`  (mapM)
 Call `step` on each item (each call protected like `pass`) and gather.
-Same options as `gather`. Collects **every** failure, not just the first.
+Same options as `gather`. Collects **every** failure, not just the first;
+with `:fail-fast? true` it stops at the first and never calls `step` on the
+later items (use it when a step has effects that must not run after a
+failure).
 
 ### `(b/print bucket & opts)`
 Print the whole bucket, secrets redacted. `:out` (`:both` default,

@@ -287,3 +287,25 @@
 (deftest log-entry-options
   (is (= {:value "hi"} (@#'monad/log-entry-options "hi")))
   (is (= {:value "hi" :level :warning} (@#'monad/log-entry-options {:value "hi" :level :warning}))))
+
+(deftest fail-fast-monad
+  (testing "the bare instance, naming the operation in its errors"
+    (let [mon (@#'monad/fail-fast-monad "gather")]
+      (is (= "gather" (:op mon)))
+      (is (false? (:log-skip? mon)))
+      (is (= "gather: the step must return a bucket (use grab), but it returned java.lang.Long"
+             (-> (m/bind mon (bucket/grab 1) inc)
+                 :errors
+                 first
+                 :message))))))
+
+(deftest lift-fail-fast
+  (testing "the generic monad/lift: a new bucket of f's result"
+    (is (= 3 (:value (@#'monad/lift-fail-fast + [(bucket/grab 1) (bucket/grab 2)])))))
+  (testing "only the first failed argument's errors, and no skip log"
+    (let [result (@#'monad/lift-fail-fast + [(bucket/grab nil :errors ["a"]) (bucket/grab nil :errors ["b"])])]
+      (is (= ["a"] (map :message (:errors result))))
+      (is (empty? (:logs result)))))
+  (testing "a non-bucket argument throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 2 is not a bucket"
+                          (@#'monad/lift-fail-fast + [(bucket/grab 1) 2])))))

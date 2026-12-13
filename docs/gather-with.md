@@ -151,6 +151,24 @@ be noise:
 ;;   [nil nil]
 ```
 
+`:fail-fast? true` stops at the first failure instead, exactly like the
+plain monad: the step isn't called on the items after it, so it has no
+effects there either. The result carries that failure's errors, the logs
+before it and a nil value:
+
+```clojure
+(-> (b/gather-with shop/checkout ["apple:4" "kiwi:2" "pear:2"] :fail-fast? true)  ;; stop at kiwi; pear is never checked out
+    (spouts/spill :out :stdout))                                                  ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :parsed apple:4
+;;   ... INFO    :priced 4 x apple
+;;   ... INFO    :parsed kiwi:2
+;;   error 1/1: no price for kiwi
+;;   === Bucket Value ===
+;;   nil
+```
+
 ## See also
 
 [`gather`](gather.md) · [`brigade`](brigade.md) makes a step to gather

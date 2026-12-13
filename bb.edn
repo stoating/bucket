@@ -1,0 +1,14 @@
+{:paths ["bb"]
+ :tasks
+ {agent-config
+  {:doc "Connect coding agents to clojure-mcp: bb agent-config claude codex copilot gemini"
+   :requires ([agent-config])
+   :task (apply agent-config/-main *command-line-args*)}
+
+  test:bb
+  {:doc "Run the tests of the babashka scripts in bb/"
+   :requires ([clojure.test :as t]
+              [agent-config-test])
+   :task (let [{:keys [fail error]} (t/run-tests 'agent-config-test)]
+           (when (pos? (+ fail error))
+             (System/exit 1)))}}}

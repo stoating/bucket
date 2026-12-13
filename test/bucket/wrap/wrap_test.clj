@@ -422,7 +422,19 @@
     (let [resp (wrap/wrap quiet (fn [_] (println "printed")) (bucket/grab 1 :logs [{:depth 4 :time 0 :level :info :value "pre"}]))]
       (is (= [[4 "pre"] [4 "printed"]] (values+depths resp)))))
   (testing ":redirect-stdout? false leaves the output on the console"
-    (is (= "out\n" (with-out-str ((wrap/wrap {:redirect-stdout? false} (fn [] (println "out")))))))))
+    (is (= "out\n" (with-out-str ((wrap/wrap {:redirect-stdout? false} (fn [] (println "out"))))))))
+  (testing "output printed from future and pmap is captured, because they convey bindings"
+    (let [from-other-threads (fn []
+                               (doall (pmap (fn [x] (println "pmap" x)) [1]))
+                               @(future (println "future")))]
+      (is (= ["pmap 1" "future"]
+             (map :value (:logs ((wrap/wrap quiet from-other-threads))))))))
+  (testing "*err* is not captured: it stays where it was"
+    (let [err (java.io.StringWriter.)
+          to-stderr (fn [] (binding [*out* *err*] (println "careful!")))
+          resp (binding [*err* err] ((wrap/wrap quiet to-stderr)))]
+      (is (empty? (:logs resp)))
+      (is (= "careful!\n" (str err))))))
 
 (deftest wrap-is-traced
   (testing "wrap is monad.instrument/traced on the Bucket monad: the same lines, in bucket.wrap's layout"

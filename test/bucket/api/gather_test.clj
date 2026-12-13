@@ -99,3 +99,18 @@
   (testing "non-bucket inputs throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 2 is not a bucket"
                           (bucket/gather [(bucket/grab 1) 2])))))
+
+(deftest gather-fail-fast
+  (testing "stops at the first failed bucket: its errors, the logs before it, no value"
+    (let [result (bucket/gather [(bucket/grab 1 :logs (log/log [] "one"))
+                                 (bucket/grab nil :errors ["two failed"])
+                                 (bucket/grab nil :errors ["three failed"])]
+                                :fail-fast? true)]
+      (is (= ["two failed"] (map :message (:errors result))))
+      (is (= ["one"] (map :value (:logs result))))
+      (is (nil? (:value result)))))
+  (testing "without a failure, the vector of values"
+    (is (= [1 2] (:value (bucket/gather [(bucket/grab 1) (bucket/grab 2)] :fail-fast? true)))))
+  (testing "a non-bucket input still throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"gather: argument 1 is not a bucket"
+                          (bucket/gather [1] :fail-fast? true)))))

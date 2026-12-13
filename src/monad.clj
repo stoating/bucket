@@ -40,23 +40,25 @@
   (fn [x] (bind m (f x) g)))
 
 (defn- conj-m
-  "Bind the monadic vector `macc`, then `mv`, and conj mv's value onto it."
-  [m macc mv]
-  (bind m macc (fn [xs] (fmap m (fn [x] (conj xs x)) mv))))
+  "Bind the monadic vector `macc`, then call `f` on `x` and conj the value of
+   its result onto the vector. `f` is called inside the bind, so it only runs
+   when `macc` holds a value: once an earlier item failed, it isn't called."
+  [m f macc x]
+  (bind m macc (fn [xs] (fmap m (fn [y] (conj xs y)) (f x)))))
+
+(defn map-m
+  "Call `f` (value -> monadic value) on each of `xs` in order and collect the
+   results into one monadic value holding the vector of their values. `f`
+   isn't called on the items after one fails."
+  [m f xs]
+  (->> xs
+       (reduce (partial conj-m m f) (pure m []))))
 
 (defn sequence-m
   "Turn a sequence of monadic values into one monadic value holding the vector
    of their values, binding them in order."
   [m mvs]
-  (->> mvs
-       (reduce (partial conj-m m) (pure m []))))
-
-(defn map-m
-  "Call `f` (value -> monadic value) on each of `xs` and sequence the results."
-  [m f xs]
-  (->> xs
-       (map f)
-       (sequence-m m)))
+  (map-m m identity mvs))
 
 (defn lift
   "Turn the plain function `f` of any number of arguments into one that takes

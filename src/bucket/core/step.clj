@@ -64,6 +64,33 @@
   [op s]
   (opts/check-choice! op :on-failure [:skip :continue] s continue-if? "[:continue-if pred]"))
 
+(defn check-booleans!
+  "Throw when any of the options `ks` is given with a value that isn't true
+   or false."
+  [op ks options]
+  (doseq [k ks
+          :when (and (contains? options k) (not (boolean? (get options k))))]
+    (throw (ex-info (str op ": " k " must be true or false, got " (pr-str (get options k)))
+                    {:option k :value (get options k)}))))
+
+(defn- fail-fast-conflict-message
+  "Why :fail-fast? can't be combined with the options `conflicting`."
+  [op conflicting]
+  (str op ": :fail-fast? true stops at the first failure like the plain monad, "
+       "so it can't be combined with " (clojure.string/join ", " conflicting)))
+
+(defn check-fail-fast!
+  "Throw when :fail-fast? is true together with any of `vanilla-excludes`:
+   options that only apply when every input is looked at, which the plain
+   monad doesn't do."
+  [op options vanilla-excludes]
+  (let [conflicting (->> vanilla-excludes
+                         (filter (partial contains? options))
+                         sort)]
+    (when (and (true? (:fail-fast? options)) (seq conflicting))
+      (throw (ex-info (fail-fast-conflict-message op conflicting)
+                      {:fn op :options (vec conflicting)})))))
+
 (defn check-step-opts!
   "Validate a step's options: only keys in `allowed`, and valid :meta,
    :on-failure and :log-skip? values."
@@ -73,10 +100,7 @@
   (when (contains? options :on-failure) (check-on-failure! op on-failure))
   (when (contains? options :grab-args)
     (opts/check-choice! op :grab-args [:auto :never :always] (:grab-args options)))
-  (doseq [k [:log-skip?]
-          :when (and (contains? options k) (not (boolean? (get options k))))]
-    (throw (ex-info (str op ": " k " must be true or false, got " (pr-str (get options k)))
-                    {:option k :value (get options k)})))
+  (check-booleans! op [:log-skip? :fail-fast?] options)
   options)
 
 (defn check-meta-opts!
@@ -153,12 +177,15 @@
                       {:index i :arg f})))))
 
 (defn check-collect-opts!
-  "Validate the options of `collect` (:logs, :meta, :errors)."
+  "Validate the options of `collect` (:logs, :meta, :errors) and :fail-fast?,
+   which can't be combined with them."
   [op {:keys [logs meta errors] :as options}]
-  (opts/check! op #{:logs :meta :errors} options)
+  (opts/check! op #{:logs :meta :errors :fail-fast?} options)
   (when (contains? options :logs) (strategy/check-logs! op logs))
   (when (contains? options :meta) (strategy/check-meta! op meta))
   (when (contains? options :errors) (strategy/check-errors! op errors))
+  (check-booleans! op [:fail-fast?] options)
+  (check-fail-fast! op options [:logs :meta :errors])
   options)
 
 (defn- tagged-entries

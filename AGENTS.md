@@ -42,8 +42,8 @@ src/
     spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, part (value/id/name printing), print
     wrap.clj   wrap/    wrap, wrap-ns (on instrument/traced), recorder (event -> log entry), trace (funnel!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
-examples/               runnable reports; each .clj regenerates the .md next to it
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
+bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp); bb.edn runs them
 plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
 ```
 
@@ -91,7 +91,11 @@ Rules for the layout:
 - `sequence-m`, `map-m`, `lift` and `recover` are deliberately bucket-specific:
   they look at every input and collect all errors (tagging entries with
   `:bucket`, the id they came from), where the generic versions stop at the
-  first failure.
+  first failure. `:fail-fast? true` (on `gather`, `gather-with`,
+  `bucketize`) is the escape hatch: it runs the generic `monad/sequence-m`,
+  `map-m` or `lift` on the bare instance, so the result is exactly the plain
+  monad's. Keep it that way: options that only make sense when every input
+  is looked at are rejected with it (`step/check-fail-fast!`).
 - `bucket.clj` is a thin, documented facade over `bucket.core.monad`.
 
 ## Behavioural contracts to preserve
@@ -171,9 +175,8 @@ construct, even if it is a few lines longer.
   up front (`fn?`) so passing code by mistake throws a clear error. Where the
   work is usually one call, take the function and its arguments instead,
   like `apply`: `(bucket/fill f x y)` (a thunk is then the zero-argument case). The only
-  macros left need the source of their argument, which a function can't
-  get: `uc` in `examples/harness.clj` (shows each case's code verbatim), and
-  the `a-macro` fixture in the trace tests. Ask before adding one.
+  macro left is the `a-macro` fixture in the trace tests, which exists to
+  check that macros are skipped. Ask before adding one.
 - Argument order follows clojure.core, so every function threads:
   - a function that acts on one bucket or log sink takes it first, with
     options (keyword args) last, like `assoc`/`update`: `pass`, `stir-in`,
@@ -202,7 +205,7 @@ construct, even if it is a few lines longer.
   conditionals and single calls as they are. (Code inside docstrings and the
   README stays on one line where it reads better.)
 - Don't use the `#(...)` anonymous function shorthand anywhere (source,
-  tests, examples, docstrings). Write `(fn [entry] ...)` with a meaningful
+  tests, docs, docstrings). Write `(fn [entry] ...)` with a meaningful
   parameter name; avoid shadowing an outer binding.
 - Inline `fn` or named helper:
   - keep an inline `fn` when its body is one short expression, it is used
@@ -214,8 +217,6 @@ construct, even if it is a few lines longer.
   - order a helper's arguments so the captured value comes first; then call
     sites can use `(partial helper captured)` instead of a lambda, e.g.
     `(some (partial contains-word? lower-input) words)`.
-  - the `:check` fns in `examples/` stay inline: each is a short one-off
-    tied to its case.
 - Namespace aliases: `type` for `bucket.core.type`, `step` for
   `bucket.core.step`, `m` for `monad` inside `bucket.core.monad`, `monad`
   for `bucket.core.monad` in `bucket.clj` and its tests; `error`, `writer`
@@ -230,7 +231,7 @@ construct, even if it is a few lines longer.
   var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the
   helper.
 - Keep docs in step with code: README (including its repository tree),
-  namespace docstrings, AGENTS.md, the examples and the pages in `docs/`.
+  namespace docstrings, AGENTS.md and the pages in `docs/`.
 - The skill in `plugin/skills/bucket/` documents the public API for users'
   agents (`references/api.md` above all, plus the gotchas in `SKILL.md`).
   When a public name, option or default changes, update it too and bump
@@ -261,35 +262,40 @@ construct, even if it is a few lines longer.
   compatible with: breaking changes are fine. Replace old names and options
   outright; don't keep deprecated aliases, shims or "old syntax" paths.
 - Changes to the public API (names, arguments, macros to functions) are
-  fine when asked for, but say what breaks and update the README, examples
-  and tests in the same pass.
+  fine when asked for, but say what breaks and update the README, the docs/
+  pages and tests in the same pass.
 - Nothing is committed unless asked.
 
 ## Working on it
 
-The machine runs NixOS; tools not on PATH can be run with comma: `, rg ...`.
+Development happens in the devenv shell (`devenv shell`, or direnv): it
+provides every tool at the version in `devenv.lock`, on Linux, macOS and
+Windows through WSL. Scripts for developers are written for babashka, not
+bash, so they don't depend on the platform's shell.
 
 - Run all tests: `clojure -M:test` (cognitect test-runner over `test/`).
   Record the test/assertion counts before and after a change.
 - Lint: `, clj-kondo --lint src test`. `src` should have no warnings; the
   few in `test` are deliberate (inline defs, values evaluated for effect).
 - REPL: `clojure -M:nrepl` starts nREPL with CIDER middleware (writes
-  `.nrepl-port`); clojure-mcp (`:mcp` alias) connects through it. After moving
+  `.nrepl-port`); clojure-mcp (`:mcp` alias) connects through it. Agents
+  connect to it through `agent-config <agent>` (claude, codex, copilot,
+  gemini), which writes the agent's own config (`.mcp.json` for Claude Code
+  and Copilot CLI, `.codex/config.toml`, `.gemini/settings.json`); none of
+  these are committed. Each developer lists their agents in
+  `devenv.local.nix` (not committed; see `devenv.local.nix.example`), and the
+  shell installs them and runs `agent-config` for them. The agent names live
+  in two places, `agentPackages` in `devenv.nix` and `agents` in
+  `bb/agent_config.clj`: keep them in step. `bb test:bb` runs the script's
+  tests. After moving
   or renaming namespaces, the running REPL still holds the old ones: restart
   it or `(clojure.tools.namespace.repl/refresh)` (tools.namespace is only on
   the classpath with the `:dev` and `:nrepl` aliases).
 - Dependencies: keep `:deps` to what `src` loads at runtime (clj-ulid,
   jsonista, clojure). Dev-only tools go in aliases.
-- Examples are not part of the test suite: run `clojure -M examples/usecases.clj`
-  and `clojure -M examples/wrapping.clj` after changing behaviour or
-  namespaces. Each regenerates its `.md`; a run should end with "0 flagged".
-  Regenerating changes every random bucket id in the `.md`, so keep the old
-  file when nothing but ids changed. The runs may create output directories
-  (`out/`, `logs/`, ...) in the repo root; check what they contain before
-  deleting them.
 - Docs pages are checked, not generated: run `clojure -M docs/check.clj`
   after changing behaviour; it should end with "0 failing".
 - Moving namespaces: use `git mv`, then update every reference (`src`,
-  `test`, `examples`, README, docstrings, fully qualified symbols like
+  `test`, `docs`, README, docstrings, fully qualified symbols like
   `bucket.core.step/*log-skips?*`), and also strings that embed namespace
   names (expected skip/trace messages in tests, `tracer-namespaces`).

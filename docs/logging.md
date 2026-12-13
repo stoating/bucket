@@ -1,0 +1,89 @@
+# Logging
+
+Steps log what they did by adding entries to a bucket's `:logs`. This page
+shows the level helpers, nesting, and `log/filter`.
+
+## What this page calls
+
+- `b/grab`: makes a bucket.
+- `log/info`, `log/warning`, `log/error`, `log/log`: add a log entry to a
+  bucket or to a vector of entries.
+- `log/filter`: keeps the entries that match.
+- `spouts/spill`: prints a bucket's logs, errors and value, then returns
+  the value.
+
+## How it works
+
+The level helpers (`log/debug`, `log/info`, `log/warning`, `log/error`,
+`log/critical`) append an entry to a bucket, or to a plain vector of log
+entries. The message always comes second, and options such as `:depth`
+follow it in pairs. Nested entries print indented.
+
+```clojure
+(-> (b/grab 42)                                    ;; a new bucket holding 42
+    (log/info "loaded the answer")                 ;; the same bucket, with an info entry
+    (log/warning "it is a little large" :depth 1)  ;; and a warning, nested one level
+    (spouts/spill :out :stdout))                   ;; print the bucket; return its value
+;; => 42
+;; prints:
+;;   ... INFO    :loaded the answer
+;;   ... WARNING :    it is a little large
+;;   === Bucket Value ===
+;;   42
+```
+
+`log/error` adds a line at level error. It does **not** fail the bucket:
+use [`fail`](fail.md) or `:errors` for that.
+
+```clojure
+(-> (b/grab 42)                     ;; a new bucket holding 42
+    (log/error "disk almost full")  ;; the same bucket, with an error-level line
+    b/failed?)
+;; => false
+```
+
+`log/log` takes the level as an option, `:info` by default. Without
+`:depth`, an entry takes the depth of the one before it:
+
+```clojure
+(-> []
+    (log/log "processing started")
+    (log/log "be careful" :level :warning)
+    (log/log "sub-step" :depth 1)
+    (log/log "another sub-step")
+    (->> (map (juxt :level :depth :value))))
+;; => ([:info 0 "processing started"] [:warning 0 "be careful"] [:info 1 "sub-step"] [:info 1 "another sub-step"])
+```
+
+`:check-secrets? true` replaces a message that looks like it holds a
+password, key or token with `* log redacted *`. It's a heuristic, not a
+guarantee: mark values or flag keys (see [Secrets](secrets.md)) when you
+know what is secret.
+
+## Filtering
+
+`log/filter` keeps the entries that match every criterion. Each criterion
+is a `[comparison target]` pair:
+
+| Criterion | Comparisons | Target |
+|---|---|---|
+| `:level` | `:lte`, `:gte`, `:eq` | `:debug` < `:info` < `:warning` < `:error` < `:critical` |
+| `:depth` | `:lte`, `:gte`, `:eq` | a nesting level |
+| `:time` | `:lte`, `:gte`, `:eq` | an `Instant` or epoch millis |
+| `:value` | `:eq` (matches), `:neq` (doesn't) | a regex, or a string turned into one |
+
+```clojure
+(-> (b/grab 42)                                                 ;; a new bucket holding 42
+    (log/info "heartbeat")                                      ;; the same bucket, with an info entry
+    (log/warning "slow response")                               ;; and a warning
+    (log/info "done")                                           ;; and another info entry
+    (log/filter :level [:gte :info] :value [:neq #"heartbeat"])  ;; the same bucket, keeping the entries that match
+    :logs
+    (->> (map :value)))
+;; => ("slow response" "done")
+```
+
+## See also
+
+[The bucket](the-bucket.md) · [`log-metrics`](log-metrics.md) ·
+[`collect-logs`](collect-logs.md) · [`spill`](spill.md) · [index](README.md)

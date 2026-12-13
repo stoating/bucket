@@ -1,0 +1,15 @@
+# Your own devenv settings, merged with devenv.nix. Copy this file to
+# devenv.local.nix (which is not committed) and change it to suit you.
+{ ... }:
+
+{
+  # The coding agents you use: any of "claude", "codex", "copilot", "gemini".
+  # devenv installs each one at the version in devenv.lock and, on entering
+  # the shell, connects it to clojure-mcp so it can evaluate code in the
+  # project REPL (see agent-config in the README).
+  agents = [ "claude" ];
+
+  # Anything else for yourself only, such as extra tools. To use pkgs, name it
+  # in the arguments above: { pkgs, ... }:
+  # packages = [ pkgs.neovim ];
+}

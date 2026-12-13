@@ -20,6 +20,8 @@
    - sequence-m, map-m  look at every input and collect all errors, tagging
                         entries with the bucket they came from
    - lift               the result continues the first argument bucket
+   With :fail-fast? true they are the generic versions instead: they run on
+   `fail-fast-monad` and stop at the first failure.
 
    The instance also implements `monad.error/MonadError` (throw-error is a
    failed bucket, catch-error is `recover`) and `monad.writer/MonadWriter`
@@ -135,6 +137,12 @@
    - :log-recovery?  catch-error logs what it recovered from (default false)"
   [options]
   (map->BucketMonad (merge bare-options {:log-skip? nil} options)))
+
+(defn- fail-fast-monad
+  "The plain Bucket monad that :fail-fast? true runs on: `instance`, naming
+   `op` in error messages."
+  [op]
+  (monad-with {:op op :log-skip? false}))
 
 ;;; extended operations
 
@@ -275,6 +283,12 @@
                                             type/type-name
                                             (str "consolidate: the value must be a bucket, but it is "))}))))
 
+(defn- lift-fail-fast
+  "Call `f` on the values of `buckets` as the generic monad/lift does."
+  [f buckets]
+  (step/check-buckets! "bucketize" buckets)
+  (apply (m/lift (fail-fast-monad "bucketize") f) buckets))
+
 (defn lift
   "Lift a plain function of any number of arguments to work on Buckets.
 
@@ -287,6 +301,11 @@
    - :log-skip?   log a :warning when f is skipped (default bucket.core.step/*log-skips?*)
    - :grab-args   :never (default) arguments must be buckets | :auto grab
                   each argument that isn't a bucket | :always grab every one
+   - :fail-fast?  false (default) | true: behave exactly like the generic
+                  monad/lift: the result is a new bucket, carries only the
+                  first failed argument's errors, and logs no skip; f's
+                  result is the value as it is (a returned bucket isn't
+                  absorbed). Can't be combined with :meta or :log-skip?
 
    Schema:
    ```clojure
@@ -295,12 +314,15 @@
   {:malli/schema [:=> [:cat ifn?] ifn?]}
   ([f]
    (lift f {}))
-  ([f {:keys [meta log-skip? grab-args] :or {meta :merge grab-args :never} :as options}]
-   (step/check-step-opts! "bucketize" #{:meta :log-skip? :grab-args} options)
+  ([f {:keys [meta log-skip? grab-args fail-fast?] :or {meta :merge grab-args :never} :as options}]
+   (step/check-step-opts! "bucketize" #{:meta :log-skip? :grab-args :fail-fast?} options)
+   (step/check-fail-fast! "bucketize" options [:meta :log-skip?])
    (fn [& args]
-     (let [buckets (step/grab-args "bucketize" grab-args args)
-           call (step/combine-args "bucketize" buckets {:meta meta})]
-       (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))
+     (let [buckets (step/grab-args "bucketize" grab-args args)]
+       (if fail-fast?
+         (lift-fail-fast f buckets)
+         (let [call (step/combine-args "bucketize" buckets {:meta meta})]
+           (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))))
 
 (defn recover
   "Handle a failed Bucket (MonadError's catchError).
@@ -357,9 +379,13 @@
    (fresh :id, no :name).
 
    Options (see bucket.core.strategy):
-   - :logs    :concat (default) | :chronological | :take-first | :take-last | :drop | [:keep-if pred] | fn
-   - :meta    :merge (default) | :take-first | :take-last | [:take-if pred] | fn
-   - :errors  :collect (default) | :take-first | fn
+   - :logs        :concat (default) | :chronological | :take-first | :take-last | :drop | [:keep-if pred] | fn
+   - :meta        :merge (default) | :take-first | :take-last | [:take-if pred] | fn
+   - :errors      :collect (default) | :take-first | fn
+   - :fail-fast?  false (default) | true: behave exactly like the generic
+                  monad/sequence-m: stop at the first failed bucket, whose
+                  errors the result carries, with the logs up to it and a nil
+                  value. Can't be combined with :logs, :meta or :errors
 
    Schema:
    ```clojure
@@ -369,13 +395,19 @@
   ([buckets]
    (sequence-m buckets {}))
   ([buckets options]
-   (step/collect "gather" buckets options)))
+   (step/check-collect-opts! "gather" options)
+   (if (:fail-fast? options)
+     (do (step/check-buckets! "gather" (vec buckets))
+         (m/sequence-m (fail-fast-monad "gather") buckets))
+     (step/collect "gather" buckets options))))
 
 (defn map-m
   "Call f (value -> Bucket) on each item and gather the results.
 
    Each call is protected like a `bind` step: exceptions and non-bucket returns
-   become errors of that item. Takes the same options as `sequence-m`.
+   become errors of that item. Takes the same options as `sequence-m`. With
+   :fail-fast? true it behaves exactly like the generic monad/map-m: f isn't
+   called on the items after the first failure.
 
    Schema:
    ```clojure
@@ -386,5 +418,7 @@
    (map-m f xs {}))
   ([f xs options]
    (step/check-collect-opts! "gather-with" options)
-   (let [buckets (mapv (fn [x] (step/call-step "gather-with" f x)) xs)]
-     (step/collect "gather-with" buckets options))))
+   (let [call (fn [x] (step/call-step "gather-with" f x))]
+     (if (:fail-fast? options)
+       (m/map-m (fail-fast-monad "gather-with") call xs)
+       (step/collect "gather-with" (mapv call xs) options)))))

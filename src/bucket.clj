@@ -169,6 +169,11 @@
                   :never pass them marked
    - :fn-name     the name shown in skip warnings (default: from f, see
                   util.format/fn-name)
+   - :fail-fast?  false (default) | true: behave exactly like the plain
+                  monad's lift (monad/lift): a new bucket carrying only the
+                  first failed argument's errors, no skip warning, and f's
+                  result as the value as it is. Can't be combined with :meta
+                  or :log-skip?
 
    Schema:
    ```clojure
@@ -252,6 +257,11 @@
    - :logs    :concat (default) | :chronological | :take-first | :take-last | :drop | [:keep-if pred] | fn
    - :meta    :merge (default) | :take-first | :take-last | [:take-if pred] | fn
    - :errors  :collect (default) | :take-first | fn
+   - :fail-fast?  false (default) | true: behave exactly like the plain
+                  monad's sequence (monad/sequence-m): stop at the first
+                  failed bucket, whose errors the result carries, with the
+                  logs before it and a nil value. Can't be combined with
+                  :logs, :meta or :errors
 
    Schema:
    ```clojure
@@ -264,7 +274,10 @@
 (defn gather-with
   "Call a step (value -> Bucket) on each item and gather the results.
 
-   Each call is protected like a `pass` step. Takes the same options as `gather`.
+   Each call is protected like a `pass` step. Takes the same options as
+   `gather`. With :fail-fast? true it behaves exactly like the plain monad's
+   map-m (monad/map-m): the step isn't called on the items after the first
+   failure.
 
    Schema:
    ```clojure

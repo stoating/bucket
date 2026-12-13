@@ -68,6 +68,13 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
 
 ## Pages
 
+**The basics**
+
+- [The bucket](the-bucket.md): what a bucket holds, error entries, what
+  happens to exceptions, combining meta
+- [Logging](logging.md): log levels, nesting and filtering
+- [Secrets](secrets.md): keep passwords and tokens out of every log
+
 **Making and checking buckets**
 - [`grab`](grab.md): put a value in a bucket
 - [`fail`](fail.md): add errors to a bucket
