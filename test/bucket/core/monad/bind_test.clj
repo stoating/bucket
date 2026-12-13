@@ -73,7 +73,7 @@
       (is (= {:id (:id res)
               :meta {}
               :value nil
-              :errors [{:message "boom"}]
+              :errors [{:kind :reported :message "boom"}]
               :logs [l]}
              res)
           "bind preserves logs from steps before error"))))

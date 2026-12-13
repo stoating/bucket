@@ -47,7 +47,7 @@
       (is (= {:id (:id left)
               :meta {}
               :value nil
-              :errors [{:message "boom"}]
+              :errors [{:kind :reported :message "boom"}]
               :logs [l]}
              left)
           "associativity holds with logs and error handling"))))

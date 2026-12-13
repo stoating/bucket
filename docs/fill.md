@@ -136,7 +136,7 @@ exception passed through on its way out:
 ;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total, threw)
 ;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total, threw)
 ;;   ... INFO    :<-- legacy.shop/order-total (threw)
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi

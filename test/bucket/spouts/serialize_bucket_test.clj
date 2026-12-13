@@ -113,7 +113,7 @@
       (is (= "clojure.lang.ExceptionInfo" (get-in parsed ["errors" 0 "exception"])))
       (is (= "Test error" (get-in parsed ["errors" 0 "message"])))
       (is (.contains (get-in parsed ["errors" 0 "stacktrace"]) "Test error"))
-      (is (= {"message" "Error context"} (get-in parsed ["errors" 1])))
+      (is (= {"message" "Error context" "kind" "reported"} (get-in parsed ["errors" 1])))
       (is (= "partial-result" (get parsed "value"))
           "serialize-bucket handles errors in JSON format"))))
 

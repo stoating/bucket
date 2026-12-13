@@ -40,7 +40,9 @@
     (let [fields (record/error-fields {:exception (ex-info "boom" {:sku "kiwi"}) :message "boom"})]
       (is (= ["clojure.lang.ExceptionInfo" "boom" "{:sku \"kiwi\"}"]
              ((juxt :type :message :ex-data) fields)))
-      (is (re-find #"ExceptionInfo: boom" (:stack-trace fields))))))
+      (is (re-find #"ExceptionInfo: boom" (:stack-trace fields)))))
+  (testing "the entry's kind"
+    (is (= {:message "bad" :kind :misuse} (record/error-fields {:kind :misuse :message "bad"})))))
 
 (deftest with-place
   (is (= {:x 1 :bucket {:id "b"} :trace-id "t" :span-id "s"}

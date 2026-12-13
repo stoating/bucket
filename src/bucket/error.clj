@@ -2,8 +2,11 @@
   "Error handling helpers for Bucket processing.
 
    A bucket's :errors is a vector of entries (see bucket.error.entry); the
-   bucket has failed when it is non-empty."
+   bucket has failed when it is non-empty. Each entry's :kind says where it
+   came from: :reported, :thrown or :misuse. `reported?`, `thrown?` and
+   `misuse?` test one entry, for bucket/recover's :when."
   (:require [util.opts :as opts]
+            [bucket.error.entry :as entry]
             [bucket.error.print :as print]
             [bucket.export :as export]
             [bucket.error.protocol :as protocol]
@@ -52,3 +55,22 @@
        protocol/-current-errors
        seq
        boolean))
+
+(defn reported?
+  "True when the error `entry` is a failure your code reported: a message,
+   a map or data given to grab's :errors or to fail. Its :kind is :reported."
+  [entry]
+  (entry/reported? entry))
+
+(defn thrown?
+  "True when the error `entry` is an exception thrown inside a step and
+   caught by bucket. Its :kind is :thrown."
+  [entry]
+  (entry/thrown? entry))
+
+(defn misuse?
+  "True when the error `entry` is bucket reporting a mistake in how it was
+   called, such as a step returning a plain value instead of a bucket. Its
+   :kind is :misuse."
+  [entry]
+  (entry/misuse? entry))

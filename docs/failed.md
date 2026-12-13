@@ -68,7 +68,7 @@ bucket so the whole story is kept:
 ;;   ... INFO    :    pricing 4 x apple
 ;;   ... INFO    :    pricing 2 x kiwi
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi

@@ -71,7 +71,9 @@
 (deftest wrap-applies-limits
   (testing "defaults cut large args and return values"
     (let [resp (wrap/wrap identity (vec (range 100)))]
-      (is (str/ends-with? (line resp "args:") "22 23 24 ...+75]]"))
+      (is (str/ends-with? (str/replace (line resp "args:") #"\s+" " ")
+                          "22 23 24 ...+75]]")
+          "pretty-printed over several lines, cut after 25 items")
       (is (str/includes? (line resp "returning:") "...+75"))
       (is (= (vec (range 100)) (:value resp)) "the value itself is untouched")))
   (testing "the default line cap"

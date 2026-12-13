@@ -3,6 +3,7 @@
             [bucket.error :as error]
             [bucket.error.entry :as error-entry]
             [bucket.error.print :as error-print]
+            [bucket.wrap]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
@@ -14,17 +15,86 @@
 (deftest make-test
   (testing "normalizes each kind of error value into an entry map"
     (let [ex (RuntimeException. "Test error")]
-      (is (= {:exception ex :message "Test error"} (error-entry/make ex)))
-      (is (= {:message "bad input"} (error-entry/make "bad input")))
-      (is (= {:message "m" :code 7} (error-entry/make {:message "m" :code 7})))
-      (is (= {} (error-entry/make nil)) "nil is still an error, just without details")
-      (is (= {:data :not-found} (error-entry/make :not-found))))))
+      (is (= {:kind :reported :exception ex :message "Test error"} (error-entry/make ex))
+          "an exception your code gives is reported: only bucket's catches are :thrown")
+      (is (= {:kind :reported :message "bad input"} (error-entry/make "bad input")))
+      (is (= {:kind :reported :message "m" :code 7} (error-entry/make {:message "m" :code 7})))
+      (is (= {:kind :reported} (error-entry/make nil)) "nil is still an error, just without details")
+      (is (= {:kind :reported :data :not-found} (error-entry/make :not-found)))))
+  (testing "a map keeps its :kind; without one it is :reported"
+    (let [ex (RuntimeException. "boom")]
+      (is (= {:kind :misuse :message "m"} (error-entry/make {:kind :misuse :message "m"})))
+      (is (= {:kind :reported :exception ex} (error-entry/make {:exception ex})))))
+  (testing "making an entry twice changes nothing"
+    (let [entry (error-entry/make "x")]
+      (is (= entry (error-entry/make entry)))))
+  (testing "an unknown :kind throws, naming the kinds"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"error entry: :kind must be one of :reported, :thrown or :misuse, got :oops"
+                          (error-entry/make {:kind :oops})))))
+
+(deftest with-kind
+  (let [with-kind @#'error-entry/with-kind]
+    (is (= {:kind :reported :message "m"} (with-kind {:message "m"})))
+    (is (= {:kind :reported :exception :e} (with-kind {:exception :e})))
+    (is (= {:kind :thrown :exception :e} (with-kind {:kind :thrown :exception :e})))
+    (is (= {:kind :misuse} (with-kind {:kind :misuse})))
+    (is (thrown? clojure.lang.ExceptionInfo (with-kind {:kind :other})))))
+
+(deftest unknown-kind-error
+  (is (= {:kind :x} (ex-data (@#'error-entry/unknown-kind-error :x)))))
+
+(deftest thrown-test
+  (let [ex (ex-info "boom" {})]
+    (is (= {:kind :thrown :exception ex :message "boom"} (error-entry/thrown ex)))))
+
+(deftest misuse-test
+  (is (= {:kind :misuse :message "wrong"} (error-entry/misuse "wrong"))))
+
+(deftest kind-predicates-test
+  (let [reported (error-entry/make "no email")
+        thrown (error-entry/thrown (ex-info "boom" {}))
+        misuse (error-entry/misuse "not a bucket")]
+    (testing "bucket.error/reported?, thrown? and misuse? each accept one kind"
+      (is (= [true false false] (map error/reported? [reported thrown misuse])))
+      (is (= [false true false] (map error/thrown? [reported thrown misuse])))
+      (is (= [false false true] (map error/misuse? [reported thrown misuse]))))
+    (testing "the same predicates in bucket.error.entry"
+      (is (error-entry/reported? reported))
+      (is (error-entry/thrown? thrown))
+      (is (error-entry/misuse? misuse)))))
+
+(deftest kinds-in-buckets-test
+  (testing "bucket marks its own errors with their kind"
+    (is (= [:thrown] (->> (bucket/pass (bucket/grab 1) (fn [_] (throw (ex-info "boom" {}))))
+                          :errors
+                          (map :kind))))
+    (is (= [:misuse] (->> (bucket/pass (bucket/grab 1) inc)
+                          :errors
+                          (map :kind))))
+    (is (= [:misuse] (->> (bucket/consolidate (bucket/grab 1))
+                          :errors
+                          (map :kind))))
+    (is (= [:reported :reported] (->> (bucket/grab nil :errors ["no email" (ex-info "timed out" {})])
+                                      :errors
+                                      (map :kind)))
+        "exceptions your code puts in :errors are reported, not thrown")
+    (is (= [:thrown] (->> ((bucket.wrap/wrap (fn [] (throw (ex-info "boom" {})))))
+                          :errors
+                          (map :kind)))
+        "wrap catches through the instance's throw-error")
+    (is (= [:thrown] (->> (bucket/fill (fn [] (throw (ex-info "boom" {}))))
+                          :errors
+                          (map :kind))))
+    (is (= [:thrown] (->> ((bucket/bucketize (fn [_] (throw (ex-info "boom" {})))) (bucket/grab 1))
+                          :errors
+                          (map :kind))))))
 
 (deftest normalize-test
   (testing "normalizes a vector of errors"
     (is (= [] (error-entry/normalize nil)))
-    (is (= [{} {:message "x"}] (error-entry/normalize [nil "x"])))
-    (is (= [{:message "x"}] (error-entry/normalize '("x")))))
+    (is (= [{:kind :reported} {:kind :reported :message "x"}] (error-entry/normalize [nil "x"])))
+    (is (= [{:kind :reported :message "x"}] (error-entry/normalize '("x")))))
   (testing "a bare error instead of a vector is rejected"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a vector"
                           (error-entry/normalize (Exception. "x"))))
@@ -63,9 +133,9 @@
     (let [output (with-out-str
                    (error/handle [(RuntimeException. "Test logging error") "extra context"]
                                  :out :stdout :exit :continue))]
-      (is (str/includes? output "error 1/2: RuntimeException: Test logging error"))
+      (is (str/includes? output "error 1/2 (reported): RuntimeException: Test logging error"))
       (is (str/includes? output "stacktrace:"))
-      (is (str/includes? output "error 2/2: extra context"))))
+      (is (str/includes? output "error 2/2 (reported): extra context"))))
 
   (testing ":out :none prints nothing"
     (is (empty? (with-out-str (error/handle [(Exception. "Silent")] :out :none :exit :continue)))))
@@ -77,7 +147,7 @@
 
   (testing "a message-only error has no stacktrace"
     (let [output (with-out-str (error/handle ["just a message"] :out :stdout :exit :continue))]
-      (is (str/includes? output "error 1/1: just a message"))
+      (is (str/includes? output "error 1/1 (reported): just a message"))
       (is (not (str/includes? output "stacktrace:")))))
 
   (testing "operates on buckets and shows ex-data"
@@ -97,7 +167,7 @@
       (error/handle [(RuntimeException. "File output test")] :out :file :dir test-dir
                     :timestamp? false :name "test" :exit :continue)
       (let [content (slurp (io/file (str test-dir "/test.err")))]
-        (is (str/includes? content "error 1/1: RuntimeException: File output test"))
+        (is (str/includes? content "error 1/1 (reported): RuntimeException: File output test"))
         (is (str/includes? content "stacktrace:")))))
 
   (testing "timestamped file names"
@@ -138,7 +208,7 @@
 
 (deftest text
   (let [errors [{:message "bad"}]]
-    (is (str/includes? (error-print/text errors :text) "error 1/1: bad"))
+    (is (str/includes? (error-print/text errors :text) "error 1/1 (reported): bad"))
     (is (= ["bad" "bad"] ((juxt (fn [o] (get o "message")) (fn [o] (get o "error.message")))
                           (json/read-value (error-print/text errors :ecs))))
         "ECS: one JSON line")
@@ -157,3 +227,12 @@
   (testing "an unknown format throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: invalid :format :xml"
                           (error/handle [{:message "bad"}] :format :xml)))))
+
+(deftest heading
+  (let [heading @#'error-print/heading]
+    (is (= "error 1/2 (thrown): ExceptionInfo: boom"
+           (heading 2 0 (error-entry/thrown (ex-info "boom" {})))))
+    (is (= "error 2/2 (misuse): not a bucket"
+           (heading 2 1 (error-entry/misuse "not a bucket"))))
+    (is (= "error 1/1: no kind" (heading 1 0 {:message "no kind"}))
+        "an entry without a :kind, as given to error/handle, shows none")))

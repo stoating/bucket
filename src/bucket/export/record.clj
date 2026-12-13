@@ -50,14 +50,16 @@
       pr-str))
 
 (defn error-fields
-  "What an error entry says, for export: :type (the exception's class),
-   :message, :stack-trace, :data and :ex-data; absent ones are left out."
-  [{:keys [exception data] :as error}]
+  "What an error entry says, for export: :kind (:reported, :thrown or
+   :misuse), :type (the exception's class), :message, :stack-trace, :data and
+   :ex-data; absent ones are left out."
+  [{:keys [kind exception data] :as error}]
   (let [ex-data (some->> exception
                          (error-entry/exception-data error))]
     (cond-> {:message (if exception
                         (error-entry/exception-message error exception)
                         (error-entry/describe error))}
+      kind (assoc :kind kind)
       exception (assoc :type (.getName (class exception))
                        :stack-trace (error-entry/stacktrace error))
       (some? data) (assoc :data (redacted-text data))

@@ -39,7 +39,7 @@
       (is (= {:id (:id r)
               :meta {}
               :value nil
-              :errors [{:message "bad"}]
+              :errors [{:kind :reported :message "bad"}]
               :logs []}
              r)
           ">> short-circuits on first error without calling subsequent functions"))))

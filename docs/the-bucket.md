@@ -34,14 +34,32 @@ contain.
 
 ## Error entries
 
-Each error is turned into a map, however you give it:
+Each error is turned into a map, however you give it, with a `:kind`
+saying where it came from:
 
 | You pass | Entry |
 |---|---|
-| an exception `e` | `{:exception e :message (ex-message e)}` |
-| a string | `{:message "..."}` |
-| a map | kept as it is |
-| `nil` | `{}`: an error with no details is still an error |
+| an exception `e` | `{:kind :reported :exception e :message (ex-message e)}` |
+| a string | `{:kind :reported :message "..."}` |
+| a map | kept as it is, with `:kind :reported` added when it has none |
+| `nil` | `{:kind :reported}`: an error with no details is still an error |
+| anything else `x` | `{:kind :reported :data x}` |
+
+The three kinds:
+
+- `:reported`: a failure your code reported, like "no email for Bob".
+  Everything you pass is reported, an `ex-info` included.
+- `:thrown`: an exception thrown inside a step and caught by bucket
+  (`pass`, `wrap`, `fill`, `bucketize`, ...). Only bucket makes these.
+  Often a bug or an outage rather than an expected outcome.
+- `:misuse`: bucket telling you it was called wrongly, like a step that
+  returned a plain value instead of a bucket. Always a bug in the calling
+  code.
+
+They are all failures: any of them stops the steps after it. The kind
+matters when you handle them: `recover`'s `:when` option, with
+`error/reported?`, `error/thrown?` or `error/misuse?`, recovers from the
+expected failures without hiding the bugs (see [`recover`](recover.md)).
 
 Stack traces are rendered from `:exception` when the bucket is printed.
 They're never stored.
@@ -49,7 +67,7 @@ They're never stored.
 ```clojure
 (-> (b/grab nil :errors ["no email for Bob" {:message "too young" :age 15}])  ;; a new failed bucket with two errors
     :errors)
-;; => [{:message "no email for Bob"} {:message "too young", :age 15}]
+;; => [{:kind :reported, :message "no email for Bob"} {:message "too young", :age 15, :kind :reported}]
 ```
 
 When buckets are combined (`gather`, `pour-in`, `wrap` with several
@@ -59,9 +77,9 @@ bucket holding it.
 
 ## Failures don't escape
 
-At runtime, nothing throws out of a bucket. An exception inside a step, a
-step that returns something other than a bucket, and consolidating a
-non-bucket all become `:errors`:
+At runtime, nothing throws out of a bucket. An exception inside a step
+becomes a `:thrown` error; a step that returns something other than a
+bucket, and consolidating a non-bucket, become `:misuse` errors:
 
 ```clojure
 (-> (b/grab 0)                           ;; a new bucket holding 0
@@ -69,7 +87,7 @@ non-bucket all become `:errors`:
     (spouts/spill :out :stdout))         ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: ArithmeticException: Divide by zero
+;;   error 1/1 (thrown): ArithmeticException: Divide by zero
 ;;     stacktrace:
 ;;   ...
 ;;   === Bucket Value ===

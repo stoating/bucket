@@ -80,6 +80,17 @@
 
 ;;; what counts as a failure
 
+(defn caught-failure
+  "A new failed bucket holding `t`, an exception bucket caught: its entry's
+   :kind is :thrown."
+  [t]
+  (failure (error-entry/thrown t)))
+
+(defn fail-caught
+  "`bucket` failed with `t`, an exception bucket caught (see `caught-failure`)."
+  [bucket t]
+  (fail bucket (error-entry/thrown t)))
+
 (defn catchable?
   "Should a Throwable thrown by user code become a bucket error?
 

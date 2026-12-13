@@ -63,7 +63,7 @@ broken:
 ;;   ... INFO    :    pricing 3 x plum
 ;;   ... INFO    :    returning: 3.75
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1: orders over 3.00 need approval
+;;   error 1/1 (reported): orders over 3.00 need approval
 ;;     data: {:total 3.75}
 ;;   === Bucket Value ===
 ;;   nil
@@ -105,7 +105,7 @@ you are building:
 ;; prints:
 ;;   ... INFO    :parsed plum:3
 ;;   ... INFO    :priced 3 x plum
-;;   error 1/1: orders over 3.00 need approval
+;;   error 1/1 (reported): orders over 3.00 need approval
 ;;   === Bucket Value ===
 ;;   nil
 ```

@@ -52,7 +52,7 @@
       (is (= {:id (:id result)
               :meta {}
               :value nil
-              :errors [{:message "fail"}]
+              :errors [{:kind :reported :message "fail"}]
               :logs []}
              result)
           "brigade stops at first error without executing remaining functions"))))

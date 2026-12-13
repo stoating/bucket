@@ -71,7 +71,7 @@ call: `-->`, `args:`, each printed line, `returning:` and `<--`.
 ;;   ... INFO    :pricing 4 x apple
 ;;   ... INFO    :pricing 2 x kiwi
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -88,7 +88,7 @@ call: `-->`, `args:`, each printed line, `returning:` and `<--`.
 ;;   ... INFO    :    pricing 4 x apple
 ;;   ... INFO    :    pricing 2 x kiwi
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -154,7 +154,7 @@ The same calls, unchanged, wrapped:
 ;;   ... INFO    :    pricing 4 x apple
 ;;   ... INFO    :    pricing 2 x kiwi
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -211,7 +211,7 @@ also a step for [`pass`](pass.md):
 ;;   ... INFO    :--> legacy.shop/parse-line
 ;;   ... INFO    :    args: ["pear:two"]
 ;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/1: ExceptionInfo: bad quantity in "pear:two"
+;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
 ;;     ex-data: {:line "pear:two"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"

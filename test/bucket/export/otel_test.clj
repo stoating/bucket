@@ -17,7 +17,9 @@
   (is (= ["bucket.id" "bucket.depth" "code.function" "bucket.call.event"]
          (map :key (@#'otel/record-attributes {:depth 0 :bucket {:id "b"} :call {:event :enter :fn "f"}}))))
   (is (= ["exception.type" "exception.message"]
-         (map :key (@#'otel/record-attributes {:error {:type "T" :message "m"}})))))
+         (map :key (@#'otel/record-attributes {:error {:type "T" :message "m"}}))))
+  (is (= ["exception.message" "bucket.error.kind"]
+         (map :key (@#'otel/record-attributes {:error {:kind :misuse :message "m"}})))))
 
 (deftest log-record
   (is (= {:timeUnixNano "100000000" :observedTimeUnixNano "100000000"

@@ -25,8 +25,10 @@
 (defn- call-object [{:keys [event error] fname :fn}]
   (object "event" (name event) "function" fname "error" error))
 
-(defn- error-object [{:keys [type message stack-trace data ex-data]}]
-  (object "type" type
+(defn- error-object [{:keys [kind type message stack-trace data ex-data]}]
+  (object "kind" (some-> kind
+                         name)
+          "type" type
           "message" message
           "stack_trace" stack-trace
           "data" data

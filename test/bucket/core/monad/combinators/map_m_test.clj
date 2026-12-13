@@ -27,7 +27,7 @@
                 (monad/pure (str s "!") :logs [l])))
           res (monad/map-m f ["a" "bad" "c"])]
       (is (type/failed? res))
-      (is (= [{:message "boom"}] (untag (:errors res))))
+      (is (= [{:kind :reported :message "boom"}] (untag (:errors res))))
       (is (= ["a!" nil "c!"] (:value res)))
       (is (= [l l l] (untag (:logs res))))))
 

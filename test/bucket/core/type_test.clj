@@ -101,3 +101,14 @@
       (is (instance? ArithmeticException t))))
   (testing "what try-catching rethrows is rethrown"
     (is (thrown? OutOfMemoryError (type/attempt (fn [] (throw (OutOfMemoryError. "x"))))))))
+
+(deftest caught-failure
+  (let [ex (ex-info "boom" {})]
+    (is (= [{:kind :thrown :exception ex :message "boom"}]
+           (:errors (type/caught-failure ex))))))
+
+(deftest fail-caught
+  (let [ex (ex-info "boom" {})
+        failed (type/fail-caught (bucket/grab 1) ex)]
+    (is (nil? (:value failed)))
+    (is (= [:thrown] (map :kind (:errors failed))))))

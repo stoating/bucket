@@ -69,7 +69,7 @@ The same on a success. On a failed bucket:
   (spouts/spill shouted :out :stdout))                                     ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: no fruit
+;;   error 1/1 (reported): no fruit
 ;;   === Bucket Value ===
 ;;   nil
 
@@ -79,7 +79,7 @@ The same on a success. On a failed bucket:
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped stir-in clojure.string/upper-case: the bucket has 1 error
-;;   error 1/1: no fruit
+;;   error 1/1 (reported): no fruit
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -137,7 +137,7 @@ the bucket's logs, which are empty. When the legacy code throws:
 ;; prints:
 ;;   pricing 2 x kiwi
 ;;   ... WARNING :skipped stir-in shop/add-shipping: the bucket has 1 error
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi

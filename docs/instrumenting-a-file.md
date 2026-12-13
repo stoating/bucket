@@ -153,7 +153,7 @@ failed with its exception, with no logs:
     (spouts/spill :out :stdout))           ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -241,7 +241,7 @@ step that checks the price before anything is priced:
 ;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
 ;;   ... INFO    :<-- legacy.shop/parse-line
 ;;   ... WARNING :skipped pass legacy.shop/line-total: the bucket has 1 error
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 ```

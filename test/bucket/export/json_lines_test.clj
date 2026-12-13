@@ -15,7 +15,9 @@
 
 (deftest error-object
   (is (= {"type" "T" "message" "m" "stack_trace" "s"}
-         (@#'json-lines/error-object {:type "T" :message "m" :stack-trace "s"}))))
+         (@#'json-lines/error-object {:type "T" :message "m" :stack-trace "s"})))
+  (is (= {"kind" "thrown" "message" "m"}
+         (@#'json-lines/error-object {:kind :thrown :message "m"}))))
 
 (deftest ->object
   (is (= {"time" "1970-01-01T00:00:00.100Z" "level" "info" "message" "--> f" "depth" 0

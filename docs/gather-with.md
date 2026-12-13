@@ -44,7 +44,7 @@ a list, then sequence. The generic version is `monad/map-m`:
 ;;   ... INFO    :parsed apple:4
 ;;   ... INFO    :priced 4 x apple
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 
@@ -56,9 +56,9 @@ a list, then sequence. The generic version is `monad/map-m`:
 ;;   ... INFO    :priced 4 x apple
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... INFO    :parsed fig:1
-;;   error 1/2: no price for kiwi
+;;   error 1/2 (reported): no price for kiwi
 ;;     from bucket: ...
-;;   error 2/2: no price for fig
+;;   error 2/2 (reported): no price for fig
 ;;     from bucket: ...
 ;;   === Bucket Value ===
 ;;   [{:sku "apple", :qty 4, :total 2.0} nil nil]
@@ -101,13 +101,13 @@ reports every bad line, with each call traced:
 ;;   ... INFO    :--> legacy.shop/parse-line
 ;;   ... INFO    :    args: ["plum:x"]
 ;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/2: ExceptionInfo: bad quantity in "pear:two"
+;;   error 1/2 (thrown): ExceptionInfo: bad quantity in "pear:two"
 ;;     from bucket: ...
 ;;     ex-data: {:line "pear:two"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
 ;;   ...
-;;   error 2/2: ExceptionInfo: bad quantity in "plum:x"
+;;   error 2/2 (thrown): ExceptionInfo: bad quantity in "plum:x"
 ;;     from bucket: ...
 ;;     ex-data: {:line "plum:x"}
 ;;     stacktrace:
@@ -145,7 +145,7 @@ be noise:
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... INFO    :parsed fig:1
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;     from bucket: ...
 ;;   === Bucket Value ===
 ;;   [nil nil]
@@ -164,7 +164,7 @@ before it and a nil value:
 ;;   ... INFO    :parsed apple:4
 ;;   ... INFO    :priced 4 x apple
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 ```

@@ -39,7 +39,7 @@
       (is (= {:id (:id monad-one)
               :meta {}
               :value nil
-              :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}]
+              :errors [{:kind :reported :exception ex :message (ex-message ex)} {:kind :reported :message "ctx"}]
               :logs [l]}
              monad-one)
           "pure can create error buckets with explicit error parameter"))))

@@ -3,17 +3,19 @@
   "Schemas for error handling")
 
 (def ErrorEntry
-  "Schema for one error entry (see bucket.error.entry). All keys are optional:
-   an empty map is still an error.
+  "Schema for one error entry (see bucket.error.entry). Every entry has a
+   :kind (bucket.error.entry/make adds it); the other keys are optional.
 
   ```clojure
   [:map
+   [:kind [:enum :reported :thrown :misuse]]
    [:exception {:optional true} [:fn (fn [e] (instance? Throwable e))]]
    [:message {:optional true} [:maybe :string]]
    [:data {:optional true} :any]
    [:bucket {:optional true} :string]]
   ```"
   [:map
+   [:kind [:enum :reported :thrown :misuse]]
    [:exception {:optional true} [:fn (fn [e] (instance? Throwable e))]]
    [:message {:optional true} [:maybe :string]]
    [:data {:optional true} :any]

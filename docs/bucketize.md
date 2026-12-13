@@ -96,7 +96,7 @@ The same total and logs. With two failed arguments:
 ;; => nil
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 
@@ -109,8 +109,8 @@ The same total and logs. With two failed arguments:
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... INFO    :parsed fig:1
 ;;   ... WARNING :skipped bucketize docs.page.bucketize/add-totals: the bucket has 2 errors
-;;   error 1/2: no price for kiwi
-;;   error 2/2: no price for fig
+;;   error 1/2 (reported): no price for kiwi
+;;   error 2/2 (reported): no price for fig
 ;;     from bucket: ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -169,7 +169,7 @@ the legacy code throws, or an argument already failed:
 ;; prints:
 ;;   pricing 2 x kiwi
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -183,7 +183,7 @@ the legacy code throws, or an argument already failed:
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped bucketize legacy.shop/line-total: the bucket has 1 error
-;;   error 1/1: bad quantity in "pear:two"
+;;   error 1/1 (reported): bad quantity in "pear:two"
 ;;   === Bucket Value ===
 ;;   nil
 ```

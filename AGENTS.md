@@ -106,6 +106,13 @@ Rules for the layout:
   StackOverflowError, LinkageError) is rethrown; interrupts re-set the
   thread's interrupt flag. Use `type/try-catching` or `type/attempt`, never
   a bare `(catch Throwable ...)`.
+- Every error entry has a `:kind` (`bucket.error.entry`): `:reported` for
+  whatever the user passes (exceptions included), `:thrown` only where
+  bucket catches an exception, `:misuse` for bucket's own "called wrongly"
+  errors. A new catch site records what it caught with
+  `type/caught-failure` / `type/fail-caught` (or `error-entry/thrown`), and
+  a new misuse error is made with `error-entry/misuse`, so
+  `recover`'s `:when` (and `error/reported?` etc.) can tell them apart.
 - Misuse detectable up front throws immediately: unknown options (via
   `util.opts/check!`, which suggests "did you mean ...?"), invalid
   strategies, non-bucket arguments. Validate options of every public function.

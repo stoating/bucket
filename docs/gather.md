@@ -84,7 +84,7 @@ The same vector and logs. With two failed inputs:
 ;;   ... INFO    :parsed apple:4
 ;;   ... INFO    :priced 4 x apple
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 
@@ -97,9 +97,9 @@ The same vector and logs. With two failed inputs:
 ;;   ... INFO    :priced 4 x apple
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... INFO    :parsed fig:1
-;;   error 1/2: no price for kiwi
+;;   error 1/2 (reported): no price for kiwi
 ;;     from bucket: ...
-;;   error 2/2: no price for fig
+;;   error 2/2 (reported): no price for fig
 ;;     from bucket: ...
 ;;   === Bucket Value ===
 ;;   [{:sku "apple", :qty 4, :total 2.0} nil nil]
@@ -150,13 +150,13 @@ Run each line as its own legacy call, wrapped, and gather the buckets:
 ;;   ... INFO    :--> legacy.shop/order-total
 ;;   ... INFO    :    args: [["pear:two"]]
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/2: ExceptionInfo: no price for kiwi
+;;   error 1/2 (thrown): ExceptionInfo: no price for kiwi
 ;;     from bucket: ...
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
 ;;   ...
-;;   error 2/2: ExceptionInfo: bad quantity in "pear:two"
+;;   error 2/2 (thrown): ExceptionInfo: bad quantity in "pear:two"
 ;;     from bucket: ...
 ;;     ex-data: {:line "pear:two"}
 ;;     stacktrace:

@@ -41,12 +41,12 @@
    - macros, multimethods and protocol methods are skipped
    - funneling is global (every thread sees the funneled function)"
   (:require [bucket.core.type :as type]
+            [bucket.error.entry :as error-entry]
             [bucket.log :as log]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
-            [bucket.log.secret :as secret]
+            [bucket.wrap.recorder :as recorder]
             [util.opts :as opts]
-            [clojure.pprint :as pp]
             [clojure.string :as str]))
 
 ;;; the trace being collected
@@ -66,29 +66,17 @@
           :level level
           :check-secrets? (and check? (:check-secrets? opts true)))))
 
-(defn- render-args [args {:keys [args-limits log-limits secret-keys]}]
-  (limit/render (vec args)
-                (limit/resolve-limits log-limits args-limits)
-                (fn [value] (secret/redact value (set secret-keys)))
-                pr-str))
+(defn- render-args
+  "The args: line of a call, rendered the way wrap renders it."
+  [args {:keys [args-limits log-limits secret-keys]}]
+  (str recorder/args-label
+       (recorder/render-args args [log-limits args-limits] (set secret-keys))))
 
-(def ^:private return-label "returning: ")
-
-(defn- render-return [value {:keys [return-limits log-limits secret-keys]}]
-  (let [text (limit/render value
-                           (limit/resolve-limits log-limits return-limits)
-                           (fn [value] (secret/redact value (set secret-keys)))
-                           (fn [value] (-> value
-                                           pp/pprint
-                                           with-out-str
-                                           str/trimr)))
-        pad (->> " "
-                 (repeat (count return-label))
-                 (apply str))]
-    (->> text
-         str/split-lines
-         (str/join (str "\n" pad))
-         (str return-label))))
+(defn- render-return
+  "The returning: line of a call, rendered the way wrap renders it."
+  [value {:keys [return-limits log-limits secret-keys]}]
+  (str recorder/return-label
+       (recorder/render-return value [log-limits return-limits] (set secret-keys))))
 
 (defn- unloggable
   "Log text for a value whose rendering threw `t`."
@@ -104,14 +92,14 @@
   "Record the args: line from `rendered`, an `attempt` result."
   [trace depth [text failure]]
   (if failure
-    (record! trace depth :warning (unloggable "args: " failure))
-    (record! trace depth :info (str "args: " text) true)))
+    (record! trace depth :warning (unloggable recorder/args-label failure))
+    (record! trace depth :info text true)))
 
 (defn- record-return! [trace depth ret]
   (when (:log-return? (:opts trace) true)
     (let [[text failure] (type/attempt (fn [] (render-return ret (:opts trace))))]
       (record! trace depth :info
-               (if failure (unloggable return-label failure) text)
+               (if failure (unloggable recorder/return-label failure) text)
                true))))
 
 (defn- first-sighting!
@@ -472,7 +460,7 @@
                (cond-> {:value value
                         :logs @(:logs trace)
                         :meta (:meta opts {})
-                        :errors (if failure [failure] [])}
+                        :errors (if failure [(error-entry/thrown failure)] [])}
                  (:name opts) (assoc :name (:name opts))))))
 
 (defn with-funnels

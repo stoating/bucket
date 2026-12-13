@@ -11,6 +11,9 @@
                         :bucket {:id "b" :name "job"} :trace-id "t" :span-id "s"
                         :error {:type "clojure.lang.ExceptionInfo" :message "boom"
                                 :stack-trace "trace" :ex-data "{:sku \"kiwi\"}"}})))
+  (is (= {"bucket.error.kind" "reported"}
+         (select-keys (ecs/->object {:time 1 :level :error :message "m" :error {:kind :reported :message "m"}})
+                      ["bucket.error.kind"])))
   (is (= {"bucket.call.event" "enter" "bucket.call.function" "f"}
          (select-keys (ecs/->object {:time 1 :level :info :message "--> f" :call {:event :enter :fn "f"}})
                       ["bucket.call.event" "bucket.call.function"]))))

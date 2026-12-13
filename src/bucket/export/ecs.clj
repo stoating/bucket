@@ -36,5 +36,8 @@
                                                  name)
                      "bucket.call.function" (:fn call)
                      "bucket.call.error" (:error call)
+                     "bucket.error.kind" (some-> error
+                                                 :kind
+                                                 name)
                      "bucket.error.data" (:data error)
                      "bucket.error.ex_data" (:ex-data error)))

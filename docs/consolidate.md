@@ -62,7 +62,7 @@ The same on a bucket of a bucket. On a value that isn't a bucket:
       (spouts/spill :out :stdout)))            ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: bind: the step must return a bucket (use grab), but it returned java.lang.String
+;;   error 1/1 (misuse): bind: the step must return a bucket (use grab), but it returned java.lang.String
 ;;   === Bucket Value ===
 ;;   nil
 
@@ -71,7 +71,7 @@ The same on a bucket of a bucket. On a value that isn't a bucket:
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: consolidate: the value must be a bucket, but it is java.lang.String
+;;   error 1/1 (misuse): consolidate: the value must be a bucket, but it is java.lang.String
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -158,7 +158,7 @@ into the outer bucket:
 ;;   ... INFO    :--> legacy.shop/parse-line
 ;;   ... INFO    :    args: ["pear:two"]
 ;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/1: ExceptionInfo: bad quantity in "pear:two"
+;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
 ;;     ex-data: {:line "pear:two"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"

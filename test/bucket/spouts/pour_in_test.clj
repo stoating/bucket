@@ -187,13 +187,13 @@
           old-bucket (bucket/grab :old  :errors [{:exception old-error :message (ex-message old-error)} {:message "old msg"}])
           new-bucket (bucket/grab :new  :errors [{:exception new-error :message (ex-message new-error)} {:message "new msg"}])
           result (spouts/pour-in new-bucket old-bucket {:type :gather})]
-      (is (= [{:exception old-error :message "old error" :bucket (:id old-bucket)}
-              {:message "old msg" :bucket (:id old-bucket)}
-              {:exception new-error :message "new error"}
-              {:message "new msg"}]
+      (is (= [{:kind :reported :exception old-error :message "old error" :bucket (:id old-bucket)}
+              {:kind :reported :message "old msg" :bucket (:id old-bucket)}
+              {:kind :reported :exception new-error :message "new error"}
+              {:kind :reported :message "new msg"}]
              (:errors result)))
       (is (nil? (:value result)) "the values are not combined when a bucket failed")
-      (is (= [{:message "new msg"} ]
+      (is (= [{:kind :reported :message "new msg"} ]
              (rest (:errors (spouts/pour-in new-bucket (bucket/grab :old) :errors :take-first))))))))
 
 (deftest pour-in-empty-logs

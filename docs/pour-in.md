@@ -98,7 +98,7 @@ lookup that was poured in, then the parsing. When one side fails:
 ;;   ... INFO    :    args: ["kiwi:2"]
 ;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
 ;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     from bucket: ...
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:

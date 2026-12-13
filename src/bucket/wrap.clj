@@ -173,7 +173,7 @@
                                           rebuilt from its class (see
                                           util.format/fn-name)
    - :catch-error?       (default true)   exceptions become :errors
-   - :log-args?          (default true)   log \"args: [v1 v2 ...]\"
+   - :log-args?          (default true)   log \"args: [v1 v2 ...]\", pretty-printed
    - :log-return?        (default true)   log \"returning: <value>\", pretty-printed;
                                           not logged when the call failed
    - :log-limits         (default {})     size limits for the args: and returning:

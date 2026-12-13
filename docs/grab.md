@@ -136,7 +136,7 @@ written:
     (spouts/spill :out :stdout))            ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: only 10 apple in stock
+;;   error 1/1 (reported): only 10 apple in stock
 ;;   === Bucket Value ===
 ;;   nil
 ```

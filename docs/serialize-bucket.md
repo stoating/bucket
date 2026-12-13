@@ -56,7 +56,7 @@ A failed bucket keeps its errors, and secrets never reach the text:
 (-> (shop/checkout "kiwi:2")                  ;; a failed bucket
     (reserve/serialize-bucket :out :stdout))  ;; as EDN text, errors included
 ;; prints:
-;;   {:id "...", :meta {}, :value nil, :logs [{:depth 0, :time ..., :level :info, :value "parsed kiwi:2"}], :errors [{:message "no price for kiwi"}]}
+;;   {:id "...", :meta {}, :value nil, :logs [{:depth 0, :time ..., :level :info, :value "parsed kiwi:2"}], :errors [{:kind :reported, :message "no price for kiwi"}]}
 
 (-> (b/grab {:user "ann" :card (secret/mark "4242 4242 4242 4242")})  ;; a bucket holding a secret
     (reserve/serialize-bucket :out :stdout))                          ;; as EDN text; the secret is redacted

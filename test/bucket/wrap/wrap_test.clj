@@ -197,7 +197,7 @@
                           (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "earlier"}])
                           (bucket/grab 3))]
       (is (false? @called))
-      (is (= [{:exception ex :message "earlier"} {:message "earlier"}]
+      (is (= [{:kind :reported :exception ex :message "earlier"} {:kind :reported :message "earlier"}]
              (map (fn [x] (dissoc x :bucket)) (:errors resp))))
       (is (nil? (:value resp)))
       (is (= [[:warning "skipped wrap bucket.wrap.wrap-test/fn: the bucket has 2 errors"]]
@@ -222,7 +222,7 @@
   (testing "an error bucket returned by f becomes the result's error"
     (let [ex (Exception. "nope")
           resp (wrap/wrap (fn [_] (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "nope"}])) (bucket/grab 1))]
-      (is (= [{:exception ex :message "nope"} {:message "nope"}] (:errors resp))))))
+      (is (= [{:kind :reported :exception ex :message "nope"} {:kind :reported :message "nope"}] (:errors resp))))))
 
 (deftest wrap-redacts-secret-args
   (testing "argument logging redacts password-like values by default"
@@ -377,7 +377,10 @@
   (let [cfg {:host "db.local" :conn-str "postgres://u@h/db" :opts {:conn-str "again" :retries 3}}
         args-line (fn [resp] (:value (second (:logs resp))))]
     (testing "values under :secret-keys are redacted at any depth, the rest of the line kept"
-      (is (= "args: [{:host \"db.local\", :conn-str <redacted>, :opts {:conn-str <redacted>, :retries 3}} 7]"
+      (is (= (str "args: [{:host \"db.local\",\n"
+                  "        :conn-str <redacted>,\n"
+                  "        :opts {:conn-str <redacted>, :retries 3}}\n"
+                  "       7]")
              (args-line (wrap/wrap {:secret-keys #{:conn-str}} (fn [_ _] :ok) cfg 7)))))
     (testing "flagged keys apply even when :check-secrets? is off"
       (is (not (re-find #"postgres"

@@ -80,7 +80,7 @@ The same result. Bucket ideas that are not part of `>=>`:
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped pass shop/price: the bucket has 1 error
-;;   error 1/1: ExceptionInfo: scale offline
+;;   error 1/1 (thrown): ExceptionInfo: scale offline
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: scale offline
 ;;   ...
@@ -148,7 +148,7 @@ traced in the logs:
 ;;   ... INFO    :    args: [{:sku "kiwi", :qty 2}]
 ;;   ... INFO    :    pricing 2 x kiwi
 ;;   ... INFO    :<-- legacy.shop/line-total
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -185,7 +185,7 @@ so a bigger process can build on it:
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... WARNING :skipped pass docs.page.brigade/ship: the bucket has 1 error
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 ```

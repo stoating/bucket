@@ -16,7 +16,7 @@ Contents
 - `bucket.spouts`: spill, drain-*, pour-in
 - `bucket.spouts.reserve`: serialize-bucket, summarize, log-metrics,
   collect-logs, collect-errors
-- `bucket.error`: handle, ?
+- `bucket.error`: handle, ?, reported?, thrown?, misuse?
 - `bucket.export`: logs, errors, traces
 - `bucket.log.secret`, `bucket.log.limit`
 - `monad`, `monad.instrument`, `bucket.core.monad`: the generic layer
@@ -57,10 +57,16 @@ plus `:call {:event :enter|:exit :fn "ns/name"}` on the `-->`/`<--` lines of
 traced calls, and `:bucket "<id>"` when it came from another bucket during a
 gather/pour. The message is under **`:value`**, not `:message`.
 
-Error entry: what you pass, normalized to a map. An exception `e` becomes
-`{:exception e :message (ex-message e)}`, a string becomes `{:message s}`, a
-map stays as it is (put a `:message` in it), `nil` becomes `{}`. Entries from
-another bucket carry `:bucket "<id>"`.
+Error entry: what you pass, normalized to a map with a `:kind`. An exception
+`e` becomes `{:kind :reported :exception e :message (ex-message e)}`, a
+string becomes `{:kind :reported :message s}`, a map stays as it is (put a
+`:message` in it) with `:kind :reported` added when missing, `nil` becomes
+`{:kind :reported}`. Bucket makes the other two kinds itself: `:thrown` for
+an exception it caught inside a step (`pass`, `wrap`, `fill`, `bucketize`,
+...), `:misuse` when it was called wrongly (a step returned a non-bucket,
+`consolidate` on a non-bucket, a `recover` handler returned a non-bucket).
+Any kind fails the bucket. Entries from another bucket carry
+`:bucket "<id>"`.
 
 ## `bucket`
 
@@ -114,8 +120,13 @@ combinable with `:meta`/`:log-skip?`). Options come **after** `f` (unlike
 If the bucket failed, `(f errors)` gets the errors vector and returns a
 bucket that replaces the failure: successful clears the errors (an `:info`
 log records what was recovered from), failed replaces them. A successful
-bucket passes through untouched. If `f` throws or returns a non-bucket, the
-original errors are kept and the new one added. Option `:meta`.
+bucket passes through untouched. If `f` (or the `:when` predicate) throws or
+`f` returns a non-bucket, the original errors are kept and the new one
+added. Options: `:meta`, and `:when pred`: `f` is only called when `pred`
+accepts **every** error entry, else the bucket is returned unchanged, still
+failed. `(b/recover b fallback :when error/reported?)` handles expected
+failures without hiding exceptions or misuse. `:when` must be a function
+(a keyword like `:reported` is refused).
 
 ### `(b/gather buckets & opts)`  (sequence)
 A **new** bucket whose value is the vector of the inputs' values. Looks at
@@ -269,6 +280,8 @@ sequential → from's items then to's; set union; nil → the other; else
 - `(error/handle sink & opts)`: report errors of a bucket or error vector;
   `:out`, `:exit`, `:format`, file options. What `spill` uses for errors.
 - `(error/? sink)`: any errors?
+- `(error/reported? entry)`, `(error/thrown? entry)`, `(error/misuse? entry)`:
+  the entry's `:kind`; made for `recover`'s `:when`.
 
 ## `bucket.export`
 

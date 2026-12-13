@@ -13,6 +13,9 @@ carry on with.
   in its logs (see [`wrap`](wrap.md)).
 - `shop/parse-line`, `shop/price`: steps written for bucket.
 - `b/recover`: the function this page is about.
+- `error/reported?`: true for an error entry your code reported (its
+  `:kind` is `:reported`), as opposed to a thrown exception or a misuse of
+  bucket.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
@@ -21,18 +24,24 @@ carry on with.
 ```clojure no-run
 (b/recover bucket handler)
 (b/recover bucket handler :meta :merge)
+(b/recover bucket handler :when error/reported?)
 ```
 
 1. **No errors?** The bucket is returned untouched; `handler` isn't called.
-2. **Call `(handler errors)`** with the bucket's errors vector, with a
+2. **Check `:when`.** With `:when pred`, the handler is only called when
+   `pred` accepts every error entry. If any error doesn't match, the bucket
+   is returned as it is, still failed. Without `:when`, every error is
+   recovered from.
+3. **Call `(handler errors)`** with the bucket's errors vector, with a
    safety net.
-3. **Replace the failure** with the bucket the handler returned: its value
+4. **Replace the failure** with the bucket the handler returned: its value
    and errors are taken (a successful bucket clears the errors, a failed
    one replaces them), and its logs are added. When the result is a
    success, an `:info` line records what was recovered from:
    `recovered from 1 error: ...`. The id, name and earlier logs are kept.
-4. If the handler throws, or returns something that isn't a bucket, the
-   original errors are kept and that problem is added to them.
+5. If the handler or the `:when` predicate throws, or the handler returns
+   something that isn't a bucket, the original errors are kept and that
+   problem is added to them.
 
 `recover` is not a monad operation: it is `catchError` from MonadError,
 the part that says what to do with a failure.
@@ -79,16 +88,17 @@ The caller gets `0` and can't tell a free order from a broken one.
 The value is the same `0`, but the bucket still tells the story: the trace
 up to the exception, then the line saying what was recovered from.
 
-The handler can look at the errors and only recover from some of them.
-Returning a failed bucket keeps the failure:
+Recovering from everything hides failures you didn't expect. `:when`
+picks the errors to recover from; any other error leaves the bucket failed:
 
 ```clojure
+(defn missing-price? [error]
+  (str/starts-with? (:message error) "no price"))
+
 (defn price-or-zero [lines]
-  (-> (wrap legacy/order-total lines)                  ;; call order-total: a new bucket with the result and trace
-      (b/recover (fn [errors]                          ;; if it failed, look at the errors
-                   (if (str/starts-with? (:message (first errors)) "no price")
-                     (b/grab 0)                        ;; a missing price: carry on with 0
-                     (b/grab nil :errors errors))))))  ;; anything else: still failed
+  (-> (wrap legacy/order-total lines)       ;; call order-total: a new bucket with the result and trace
+      (b/recover (fn [_errors] (b/grab 0))  ;; failed with a missing price: pour 0 in instead
+                 :when missing-price?)))    ;; any other error: the bucket stays failed
 
 (-> (price-or-zero ["pear:two"])  ;; a bad quantity, not a missing price
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
@@ -97,7 +107,7 @@ Returning a failed bucket keeps the failure:
 ;;   ... INFO    :--> legacy.shop/order-total
 ;;   ... INFO    :    args: [["pear:two"]]
 ;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1: ExceptionInfo: bad quantity in "pear:two"
+;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
 ;;     ex-data: {:line "pear:two"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
@@ -120,8 +130,9 @@ Fall back to a second source and keep going:
     (b/grab nil :errors [(str "no cached price for " sku)])))        ;; a new failed bucket
 
 (defn price-with-fallback [item]
-  (b/recover (shop/price item)                         ;; price it the usual way
-             (fn [_errors] (price-from-cache item))))  ;; if that failed, from the cache
+  (b/recover (shop/price item)                        ;; price it the usual way
+             (fn [_errors] (price-from-cache item))   ;; if that failed, from the cache
+             :when error/reported?))                  ;; but only when price reported the failure
 
 (-> (b/grab "kiwi:2")             ;; a new bucket holding "kiwi:2"
     (b/pass shop/parse-line)      ;; run parse-line on the contents; pour its result and logs into this bucket
@@ -134,6 +145,30 @@ Fall back to a second source and keep going:
 ;;   ... INFO    :priced 2 x kiwi from the cache
 ;;   === Bucket Value ===
 ;;   {:sku "kiwi", :qty 2, :total 0.8}
+```
+
+`shop/price` reports a missing price as an error, so its entry's `:kind` is
+`:reported` and the cache is tried. Had `price` thrown instead (a bug, a
+database down), the error would be `:thrown`, and `:when error/reported?`
+would leave it a failure instead of quietly pricing from the cache:
+
+```clojure
+(defn broken-price [_item]
+  (throw (ex-info "price database down" {})))
+
+(-> (b/grab {:sku "kiwi" :qty 2})                     ;; a new bucket holding the item
+    (b/pass broken-price)                             ;; the step throws: this bucket fails with a :thrown error
+    (b/recover (fn [_errors] (b/grab :from-cache))    ;; not a reported failure, so the handler isn't called
+               :when error/reported?)                 ;; the same bucket, still failed
+    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   error 1/1 (thrown): ExceptionInfo: price database down
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: price database down
+;;   ...
+;;   === Bucket Value ===
+;;   nil
 ```
 
 ## See also

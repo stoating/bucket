@@ -22,7 +22,10 @@
   (testing "the argument list, as a vector"
     (is (= "[1 \"bar\"]" (recorder/render-args '(1 "bar") [] #{}))))
   (testing "values under secret keys are redacted at any depth"
-    (is (= "[{:host \"db.local\", :conn-str <redacted>, :opts {:conn-str <redacted>, :retries 3}} 7]"
+    (is (= (str "[{:host \"db.local\",\n"
+                "        :conn-str <redacted>,\n"
+                "        :opts {:conn-str <redacted>, :retries 3}}\n"
+                "       7]")
            (recorder/render-args [cfg 7] [] #{:conn-str}))))
   (testing "keys in bucket.log.secret/*secret-keys* too"
     (binding [secret/*secret-keys* #{:conn-str}]
@@ -30,14 +33,30 @@
   (testing "marked values"
     (is (= "[<redacted>]" (recorder/render-args [(secret/mark "hunter2")] [] #{}))))
   (testing "within limits"
-    (is (= "[(0 1 ...+8)]" (recorder/render-args [(range 10)] [{:max-items 2}] #{})))))
+    (is (= "[(0 1 ...+8)]" (recorder/render-args [(range 10)] [{:max-items 2}] #{}))))
+  (testing "long argument lists over several lines, aligned after the label"
+    (is (= (str "[[{:name \"Ann\", :email \"ann@example.com\", :age 34}\n"
+                "        {:name \"Bob\", :age 40}]]")
+           (recorder/render-args [[{:name "Ann" :email "ann@example.com" :age 34}
+                                   {:name "Bob" :age 40}]]
+                                 [] #{})))))
 
 (deftest pretty-text
   (is (= "{:a 1}" (@#'recorder/pretty-text {:a 1}))))
 
 (deftest align-under-label
-  (is (= "{:a 1,\n            :b 2}" (@#'recorder/align-under-label "{:a 1,\n :b 2}")))
-  (is (= "3" (@#'recorder/align-under-label "3"))))
+  (is (= "{:a 1,\n            :b 2}" (@#'recorder/align-under-label "returning: " "{:a 1,\n :b 2}")))
+  (is (= "[1\n       2]" (@#'recorder/align-under-label "args: " "[1\n 2]")))
+  (is (= "3" (@#'recorder/align-under-label "returning: " "3"))))
+
+(deftest render-pretty
+  (testing "short values on one line"
+    (is (= "{:a 1}" (@#'recorder/render-pretty "x: " {:a 1} [] #{}))))
+  (testing "secrets redacted, within limits"
+    (is (= "{:pw <redacted>, :xs [0 1 ...+8]}"
+           (@#'recorder/render-pretty "x: " {:pw "p" :xs (vec (range 10))} [{:max-items 2}] #{:pw}))))
+  (testing "long values aligned after the label"
+    (is (re-find #"\n {4}\S" (@#'recorder/render-pretty "x: " (zipmap (range 12) (repeat "a value of some length")) [] #{})))))
 
 (deftest render-return
   (testing "short values on one line"

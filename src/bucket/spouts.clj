@@ -183,7 +183,7 @@
                  result-name (assoc :name result-name))
           result (if (type/failed? base)
                    base
-                   (type/try-catching (fn [t] (type/fail base t))
+                   (type/try-catching (partial type/fail-caught base)
                                       (fn [] (assoc base :value (pour/combine pour-type (:value from-bucket) (:value to-bucket))))))]
       (type/untag-own result))))
 

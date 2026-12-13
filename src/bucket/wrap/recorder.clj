@@ -31,21 +31,14 @@
 
 ;;; rendering values
 
-(def ^:private return-label "returning: ")
+(def args-label "args: ")
+
+(def return-label "returning: ")
 
 (defn- redacting
   "A function redacting secrets in a value, with `secret-keys` flagged."
   [secret-keys]
   (fn [value] (secret/redact value secret-keys)))
-
-(defn render-args
-  "The argument list `args` as text, within `limits` (a vector of limit
-   overrides, see bucket.log.limit/resolve-limits) and with secrets redacted."
-  [args limits secret-keys]
-  (limit/render (vec args)
-                (apply limit/resolve-limits limits)
-                (redacting secret-keys)
-                pr-str))
 
 (defn- pretty-text
   "`value` pretty-printed, without the trailing newline."
@@ -56,25 +49,38 @@
       str/trimr))
 
 (defn- align-under-label
-  "`text` with its continuation lines indented to line up after the
-   returning: label."
-  [text]
+  "`text` with its continuation lines indented to line up after `label`."
+  [label text]
   (let [pad (->> " "
-                 (repeat (count return-label))
+                 (repeat (count label))
                  (apply str))]
     (->> text
          str/split-lines
          (str/join (str "\n" pad)))))
 
+(defn- render-pretty
+  "`value` as text for the line starting with `label`: pretty-printed within
+   `limits` (a vector of limit overrides, see
+   bucket.log.limit/resolve-limits), secrets redacted, continuation lines
+   aligned after the label."
+  [label value limits secret-keys]
+  (let [text (limit/render value
+                           (apply limit/resolve-limits limits)
+                           (redacting secret-keys)
+                           pretty-text)]
+    (align-under-label label text)))
+
+(defn render-args
+  "The argument list `args` as text, as a vector: pretty-printed within
+   `limits`, secrets redacted, continuation lines aligned after args:."
+  [args limits secret-keys]
+  (render-pretty args-label (vec args) limits secret-keys))
+
 (defn render-return
   "The return value as text: pretty-printed within `limits`, secrets
-   redacted, continuation lines aligned after the label."
+   redacted, continuation lines aligned after returning:."
   [value limits secret-keys]
-  (-> value
-      (limit/render (apply limit/resolve-limits limits)
-                    (redacting secret-keys)
-                    pretty-text)
-      align-under-label))
+  (render-pretty return-label value limits secret-keys))
 
 ;;; the layout of one call
 
@@ -112,7 +118,7 @@
 
 (defn- args-entry [place args {:keys [log-limits args-limits secret-keys check-secrets?]}]
   (body-entry place
-              (str "args: " (render-args args [log-limits args-limits] secret-keys))
+              (str args-label (render-args args [log-limits args-limits] secret-keys))
               check-secrets?))
 
 (defn- return-entry [place value {:keys [log-limits return-limits secret-keys check-secrets?]}]

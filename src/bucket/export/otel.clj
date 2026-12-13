@@ -71,6 +71,9 @@
                ["exception.type" (:type error)]
                ["exception.message" (:message error)]
                ["exception.stacktrace" (:stack-trace error)]
+               ["bucket.error.kind" (some-> error
+                                            :kind
+                                            name)]
                ["bucket.error.data" (:data error)]
                ["bucket.error.ex_data" (:ex-data error)]]))
 

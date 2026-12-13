@@ -142,7 +142,7 @@
           (apply f args)
           (secret/with-revealed revealed
                                 (fn []
-                                  (type/try-catching type/failure
+                                  (type/try-catching type/caught-failure
                                                      (fn [] (apply f plain))))))))
     {:name fname}))
 
@@ -200,16 +200,24 @@
    and an :info entry records what was recovered from. A bucket without errors
    is returned unchanged.
 
-   If `f` throws or returns a non-bucket, the original errors are kept and the
-   new one is added.
+   Every error entry has a :kind: :reported (your code reported it),
+   :thrown (an exception was caught) or :misuse (bucket was called wrongly,
+   say a step returned a plain value). With :when, `f` is only called when
+   the predicate accepts every error; otherwise the bucket stays failed. Use
+   it to recover from expected failures without hiding bugs.
+
+   If `f` or the :when predicate throws, or `f` returns a non-bucket, the
+   original errors are kept and the new one is added.
 
    Options:
    - :meta  combine the bucket's meta with the returned bucket's (default :merge)
+   - :when  a predicate on one error entry (default: recover from any error),
+            such as bucket.error/reported?, thrown? or misuse?
 
    Example:
    ```clojure
    (-> (fetch-user id)
-       (recover (fn [errors] (grab guest-user)))
+       (recover (fn [errors] (grab guest-user)) :when error/reported?)
        (pass greet))
    ```"
   {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}

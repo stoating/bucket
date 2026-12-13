@@ -36,11 +36,20 @@
       exception
       (conj (str "  stacktrace:\n" (str/trimr (entry/stacktrace e)))))))
 
+(defn- heading
+  "The first line of error `i` (0-based) of `n`: its number, its kind when it
+   has one, and its description: \"error 1/2 (thrown): ExceptionInfo: boom\"."
+  [n i e]
+  (str "error " (inc i) "/" n
+       (when-let [kind (:kind e)]
+         (str " (" (name kind) ")"))
+       ": " (entry/describe e)))
+
 (defn- error-text
-  "One error as text: \"error i/n: <description>\" and its detail lines."
+  "One error as text: its heading and its detail lines."
   [n i e]
   (->> (detail-lines e)
-       (cons (str "error " (inc i) "/" n ": " (entry/describe e)))
+       (cons (heading n i e))
        (str/join "\n")))
 
 (defn errors-text

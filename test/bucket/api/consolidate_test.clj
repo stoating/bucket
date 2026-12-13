@@ -65,7 +65,7 @@
       (is (= {:id (:id bucket-two)
               :meta {}
               :value nil
-              :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}]
+              :errors [{:kind :reported :exception ex :message (ex-message ex)} {:kind :reported :message "ctx"}]
               :logs []}
              consolidated)
           "consolidate extracts and propagates error from inner bucket"))))

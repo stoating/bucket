@@ -12,10 +12,10 @@
           b2 (bucket/grab nil :errors [{:message "message-only"}])
           b3 (bucket/grab nil :errors [ex2])
           errors (spouts/collect-errors [(bucket/grab "success") b1 b2 (bucket/grab "ok") b3])]
-      (is (= [{:exception ex1 :message "Error 1" :bucket (:id b1)}
-              {:message "context1" :bucket (:id b1)}
-              {:message "message-only" :bucket (:id b2)}
-              {:exception ex2 :message "Error 2" :bucket (:id b3)}]
+      (is (= [{:kind :reported :exception ex1 :message "Error 1" :bucket (:id b1)}
+              {:kind :reported :message "context1" :bucket (:id b1)}
+              {:kind :reported :message "message-only" :bucket (:id b2)}
+              {:kind :reported :exception ex2 :message "Error 2" :bucket (:id b3)}]
              errors)))))
 
 (deftest collect-errors-keeps-existing-origin-test
@@ -36,4 +36,4 @@
 (deftest collect-errors-nil-entry-test
   (testing "an error with no details still counts"
     (let [b (bucket/grab nil :errors [nil])]
-      (is (= [{:bucket (:id b)}] (spouts/collect-errors [b]))))))
+      (is (= [{:kind :reported :bucket (:id b)}] (spouts/collect-errors [b]))))))

@@ -77,7 +77,7 @@
       (is (= {:id (:id res)
               :meta {}
               :value nil
-              :errors [{:message "bad"}]
+              :errors [{:kind :reported :message "bad"}]
               :logs [l]}
              res)
           "join surfaces inner error while preserving outer logs"))))

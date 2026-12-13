@@ -47,7 +47,7 @@ Here is everything a bucket holds, part by part:
 ;;     :value "priced 2 x pear"}]
 
 (spouts/drain-errors (shop/checkout "kiwi:2"))  ;; the error entries of a failed bucket
-;; => [{:message "no price for kiwi"}]
+;; => [{:kind :reported, :message "no price for kiwi"}]
 
 (spouts/drain-meta priced)  ;; its meta
 ;; => {}

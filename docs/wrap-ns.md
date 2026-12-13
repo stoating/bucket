@@ -122,7 +122,7 @@ Wrap the namespace once, then use its steps in a bucket chain:
 ;;   ... INFO    :    args: ["pear:two"]
 ;;   ... INFO    :<-- legacy.shop/parse-line
 ;;   ... WARNING :skipped pass legacy.shop/line-total: the bucket has 1 error
-;;   error 1/1: ExceptionInfo: bad quantity in "pear:two"
+;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
 ;;     ex-data: {:line "pear:two"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"

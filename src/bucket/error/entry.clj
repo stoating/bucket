@@ -2,12 +2,21 @@
   "Error entries. A bucket's :errors is a vector of entries; the bucket has
    failed when the vector is non-empty, whatever the entries contain.
 
-   Every entry is normalized to a map:
-   - Throwable  -> {:exception e :message (ex-message e)}
-   - string     -> {:message s}
-   - map        -> kept as is
-   - nil        -> {}  (an error with no details is still an error)
-   - other      -> {:data x}
+   Every entry is normalized to a map with a :kind saying where it came from:
+   - Throwable  -> {:kind :reported :exception e :message (ex-message e)}
+   - string     -> {:kind :reported :message s}
+   - map        -> kept as is, with :kind :reported added when it has none
+   - nil        -> {:kind :reported}  (an error with no details is still an error)
+   - other      -> {:kind :reported :data x}
+
+   The kinds:
+   - :reported  a failure your code reported: a message, a map, some data, or
+                an exception it put in :errors itself
+   - :thrown    an exception thrown inside a step and caught by bucket; only
+                bucket makes these (see `thrown`)
+   - :misuse    bucket itself reports a mistake in how it was called, such as a
+                step returning a plain value instead of a bucket (see `misuse`)
+
    Entries may also carry :bucket, the id of the bucket the error came from,
    once errors from several buckets have been combined.
 
@@ -31,16 +40,63 @@
         (contains? entry :data) (update :data (fn [data] (secret/scrub-data revealed data)))
         (:exception entry) (assoc ::scrub (secret/mark revealed))))))
 
+(def kinds
+  "The kinds of error entry (see the namespace doc)."
+  #{:reported :thrown :misuse})
+
+(defn- unknown-kind-error
+  "The ex-info thrown for an entry whose :kind isn't one of `kinds`."
+  [kind]
+  (ex-info (str "error entry: :kind must be one of :reported, :thrown or :misuse, got "
+                (pr-str kind))
+           {:kind kind}))
+
+(defn- with-kind
+  "The entry map `m` with its :kind: kept when given (and checked), else
+   :reported."
+  [m]
+  (cond
+    (not (contains? m :kind)) (assoc m :kind :reported)
+    (contains? kinds (:kind m)) m
+    :else (throw (unknown-kind-error (:kind m)))))
+
 (defn make
-  "Normalize one error value into an entry map (see namespace doc)."
+  "Normalize one error value into an entry map (see namespace doc). Throws
+   when a map has a :kind that isn't one of `kinds`."
   [x]
   (scrubbed
    (cond
-     (instance? Throwable x) {:exception x :message (ex-message x)}
-     (string? x) {:message x}
-     (map? x) x
-     (nil? x) {}
-     :else {:data x})))
+     (instance? Throwable x) {:kind :reported :exception x :message (ex-message x)}
+     (string? x) {:kind :reported :message x}
+     (map? x) (with-kind x)
+     (nil? x) {:kind :reported}
+     :else {:kind :reported :data x})))
+
+(defn thrown
+  "The entry for `t`, an exception thrown inside a step that bucket caught."
+  [t]
+  {:kind :thrown :exception t :message (ex-message t)})
+
+(defn misuse
+  "The entry for a mistake in how bucket was called, which bucket reports
+   as an error rather than throwing: a step returning a non-bucket, say."
+  [message]
+  {:kind :misuse :message message})
+
+(defn reported?
+  "True when `entry` is a failure your code reported."
+  [entry]
+  (= :reported (:kind entry)))
+
+(defn thrown?
+  "True when `entry` is an exception bucket caught (see `thrown`)."
+  [entry]
+  (= :thrown (:kind entry)))
+
+(defn misuse?
+  "True when `entry` is bucket reporting a mistake in how it was called."
+  [entry]
+  (= :misuse (:kind entry)))
 
 (defn- scrub-strings [entry]
   (let [sc (::scrub entry)]

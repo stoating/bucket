@@ -1,6 +1,7 @@
 (ns bucket.api.pass-test
   (:require [bucket :as bucket]
             [bucket.core.step]
+            [bucket.error :as error]
             [bucket.log :as log]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
@@ -188,3 +189,31 @@
              (map :message (:errors (bucket/recover failed (fn [_] (throw (ex-info "handler broke" {})))))))) 
       (is (re-find #"recover: the handler must return a bucket"
                    (:message (second (:errors (bucket/recover failed (fn [_] 7))))))))))
+
+(deftest recover-when-test
+  (let [reported (bucket/grab nil :errors ["no email"])
+        thrown (bucket/pass (bucket/grab 1) (fn [_] (throw (ex-info "boom" {}))))
+        both (bucket/gather [reported thrown])
+        fallback (fn [_] (bucket/grab :guest))]
+    (testing "the handler runs when :when accepts every error"
+      (is (= :guest (:value (bucket/recover reported fallback :when error/reported?)))))
+    (testing "an error :when rejects leaves the bucket unchanged, still failed"
+      (is (= thrown (bucket/recover thrown fallback :when error/reported?)))
+      (is (= both (bucket/recover both fallback :when error/reported?))))
+    (testing "any predicate on one entry works"
+      (is (= :guest (:value (bucket/recover thrown fallback
+                                            :when (fn [error] (= "boom" (:message error))))))))
+    (testing "a successful bucket is returned unchanged"
+      (let [ok (bucket/grab 1)]
+        (is (= ok (bucket/recover ok fallback :when error/reported?))))))
+  (testing "a predicate that throws keeps the errors and adds its own"
+    (is (= ["no email" "bad predicate"]
+           (->> (bucket/recover (bucket/grab nil :errors ["no email"])
+                                (fn [_] (bucket/grab 0))
+                                :when (fn [_] (throw (ex-info "bad predicate" {}))))
+                :errors
+                (map :message)))))
+  (testing ":when must be a function"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                          #"recover: :when must be a function of one error entry, such as bucket.error/reported\?, got clojure.lang.Keyword"
+                          (bucket/recover (bucket/grab 1) bucket/grab :when :reported)))))

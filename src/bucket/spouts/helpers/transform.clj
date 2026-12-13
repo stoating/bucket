@@ -6,8 +6,9 @@
             [clojure.java.io :as io]
             [jsonista.core :as json]))
 
-(defn- error->json [{:keys [exception message data bucket] :as e}]
+(defn- error->json [{:keys [kind exception message data bucket] :as e}]
   (cond-> {:message message}
+    kind (assoc :kind (name kind))
     exception (assoc :exception (.getName (class exception))
                      :stacktrace (error-entry/stacktrace e))
     (some? data) (assoc :data (pr-str data))

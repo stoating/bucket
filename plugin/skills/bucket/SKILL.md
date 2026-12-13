@@ -123,8 +123,9 @@ question.
 
 - A **step** is a function `value -> bucket`. A **plain function** is
   `value -> value`.
-- Failures never escape as exceptions. Thrown exceptions, steps that return
-  a non-bucket, and bad joins all become `:errors`. Misuse you could catch
+- Failures never escape as exceptions. Thrown exceptions (`:kind :thrown`),
+  steps that return a non-bucket and bad joins (`:kind :misuse`) all become
+  `:errors`, next to what your code reports (`:kind :reported`). Misuse you could catch
   up front throws immediately: unknown options (with a "did you mean"),
   invalid strategies, non-bucket arguments.
 
@@ -136,7 +137,7 @@ question.
 | several steps | `(b/brigade s1 s2 s3)` | one step |
 | many inputs | `(b/gather-with step xs)` | new bucket of a vector, every error |
 | many buckets | `(b/gather buckets)` | new bucket of a vector, every error |
-| a failure to handle | `(b/recover bucket (fn [errors] bucket'))` | replaced, recorded |
+| a failure to handle | `(b/recover bucket (fn [errors] bucket'))`, `:when error/reported?` to leave bugs failed | replaced, recorded |
 | a plain fn you want traced | `(wrap f args...)`, `(wrap f)` as a step | trace, captured stdout, errors |
 | a whole legacy namespace | `(wrap-ns 'ns)` → `{:fn-name wrapped}` | steps; ns unchanged |
 | legacy code to observe, unchanged | `(b/funnel! 'ns)` + `(b/fill f args...)` | the nested call tree |
@@ -233,6 +234,8 @@ Read `references/patterns.md` for the recipes. The essentials:
 - Steps log what they decided (`(-> (b/grab x) (log/info "..."))`) and fail
   with data: `(b/grab nil :errors [{:message "no price for kiwi" :sku sku}])`
   or an `ex-info`. `recover` and HTTP mappings can then branch on the error.
+  Give `recover` a `:when` (usually `error/reported?`) so a fallback for an
+  expected failure doesn't also swallow exceptions and misuse.
 - Keep plain functions plain and use `stir-in`. Not everything needs to be a
   step.
 - Write chains with `->`: every function takes the bucket first and its

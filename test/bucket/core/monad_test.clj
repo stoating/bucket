@@ -4,6 +4,7 @@
             [clojure.test :refer [deftest is testing use-fixtures]]
             [bucket.core.monad :as monad]
             [bucket.core.type :as type]
+            [bucket.error.entry :as error-entry]
             [monad :as m]
             [monad.error :as error]
             [monad.writer :as writer])
@@ -135,7 +136,7 @@
       (is (= {:id (:id r2)
               :meta {}
               :value [1 nil 1]
-              :errors [{:message "oops" :bucket (:id err)}]
+              :errors [{:kind :reported :message "oops" :bucket (:id err)}]
               :logs []}
              r2)
           "sequence-m collects every value and every error, tagged with its origin")))
@@ -177,7 +178,7 @@
       (is (= {:id (:id r)
               :meta {}
               :value nil
-              :errors [{:message "bad"}]
+              :errors [{:kind :reported :message "bad"}]
               :logs []}
              r)
           ">> stops at first error without executing remaining functions")))
@@ -219,7 +220,17 @@
           two (error/throw-error monad/instance ["bad" (ex-info "worse" {})])]
       (is (type/failed? one))
       (is (= ["bad"] (map :message (:errors one))))
-      (is (= ["bad" "worse"] (map :message (:errors two)))))))
+      (is (= ["bad" "worse"] (map :message (:errors two))))))
+  (testing "an exception is recorded as caught (:thrown): instrument throws the ones it caught"
+    (is (= [:reported :thrown]
+           (->> (error/throw-error monad/instance ["bad" (ex-info "worse" {})])
+                :errors
+                (map :kind))))))
+
+(deftest caught-entry
+  (let [ex (ex-info "boom" {})]
+    (is (= :thrown (:kind (@#'monad/caught-entry ex))))
+    (is (= "bad" (@#'monad/caught-entry "bad")))))
 
 (deftest catch-error
   (testing "a success is returned as it is"
@@ -252,8 +263,23 @@
   (testing "a step returning a non-bucket is an error either way"
     (is (type/failed? (m/bind (monad/monad-with {:catch? false}) (monad/pure 1) (fn [_] 2))))))
 
+(deftest check-recover-opts!
+  (let [check-recover-opts! @#'monad/check-recover-opts!]
+    (is (nil? (check-recover-opts! {:meta :merge :when map?})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: :when must be a function"
+                          (check-recover-opts! {:when 3})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: unknown option :only"
+                          (check-recover-opts! {:only map?})))))
+
+(deftest covers-every-error?
+  (let [covers-every-error? @#'monad/covers-every-error?
+        failed (monad/pure nil :errors ["a" (error-entry/misuse "b")])]
+    (is (true? (covers-every-error? nil failed)) "no predicate covers every error")
+    (is (true? (covers-every-error? :kind failed)))
+    (is (false? (covers-every-error? (fn [error] (= :reported (:kind error))) failed)))))
+
 (deftest handler-not-a-bucket
-  (is (= {:message "recover: the handler must return a bucket (use grab), but it returned java.lang.Long"}
+  (is (= {:kind :misuse :message "recover: the handler must return a bucket (use grab), but it returned java.lang.Long"}
          (@#'monad/handler-not-a-bucket 3))))
 
 (deftest replace-failure

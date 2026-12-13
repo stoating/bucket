@@ -41,8 +41,10 @@ What each part looks like on stdout:
   show nesting. An entry holds its nesting level (`:depth`; a traced
   call's body is one level deeper than its `-->` line), and each level is
   printed as 4 spaces, or `:spacing` spaces;
-- **errors**: only when there are any, as `error i/n: <message>`, then
-  where it came from, its data, and for an exception its stack trace;
+- **errors**: only when there are any, as `error i/n (<kind>): <message>`
+  (the kind is `reported`, `thrown` or `misuse`, see
+  [error entries](the-bucket.md#error-entries)), then where it came from,
+  its data, and for an exception its stack trace;
 - **value**: under `=== Bucket Value ===`, pretty-printed;
 - secrets are redacted everywhere.
 
@@ -121,7 +123,7 @@ logs go to `<name>.log`, the errors to `<name>.err` and the value to
 
 (println (slurp "out/docs/nightly.err"))  ;; the errors
 ;; prints:
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi

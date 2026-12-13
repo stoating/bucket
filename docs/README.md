@@ -70,8 +70,8 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
 
 **The basics**
 
-- [The bucket](the-bucket.md): what a bucket holds, error entries, what
-  happens to exceptions, combining meta
+- [The bucket](the-bucket.md): what a bucket holds, error entries and
+  their kinds, what happens to exceptions, combining meta
 - [Logging](logging.md): log levels, nesting and filtering
 - [Secrets](secrets.md): keep passwords and tokens out of every log
 
@@ -87,7 +87,8 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
 - [`brigade`](brigade.md): line steps up into one
 - [`consolidate`](consolidate.md): flatten a bucket of a bucket
 - [`bucketize`](bucketize.md): make a plain function take buckets
-- [`recover`](recover.md): handle a failure
+- [`recover`](recover.md): handle a failure, or with `:when` only the
+  ones you expect
 
 **Many buckets**
 - [`gather`](gather.md): combine buckets, keeping every error

@@ -141,12 +141,15 @@ the problems at once, or holds the value:
 (-> (wrap Long/parseLong "n/a")
     (b/recover (fn [_errors] (b/grab 0))))
 
-;; only for some errors: re-fail with the same errors otherwise
+;; only for failures the code reported: exceptions and misuse stay failures
 (-> (fetch-user id)
-    (b/recover (fn [errors]
-                 (if (some (fn [e] (= 404 (:status (ex-data (:exception e))))) errors)
-                   (b/grab guest-user)
-                   (b/grab nil :errors errors)))))
+    (b/recover (fn [_errors] (b/grab guest-user))
+               :when error/reported?))
+
+;; only for some errors: any other error leaves the bucket failed
+(-> (fetch-user id)
+    (b/recover (fn [_errors] (b/grab guest-user))
+               :when (fn [e] (= 404 (:status (ex-data (:exception e)))))))
 
 ;; retry: every attempt is traced in the logs
 (let [fetch (fn [] (wrap flaky-fetch 7))]
@@ -155,9 +158,12 @@ the problems at once, or holds the value:
       (b/recover (fn [_] (fetch)))))
 ```
 
-The handler gets the errors vector. An `ex-info` error keeps the exception
-under `:exception`, so its data is at `(ex-data (:exception e))`. A map error
-is the map itself.
+The handler gets the errors vector; `:when` gets one entry at a time and must
+accept every error for the handler to run. An `ex-info` error keeps the
+exception under `:exception`, so its data is at `(ex-data (:exception e))`. A
+map error is the map itself. Every entry has a `:kind`: `:reported` (your
+code put it there, `ex-info` included), `:thrown` (bucket caught it) or
+`:misuse` (bucket was called wrongly).
 
 ## 6. Scripts and scheduled jobs
 

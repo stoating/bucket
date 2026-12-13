@@ -85,7 +85,7 @@ that a step returned a bucket, and records an error when it didn't:
     (spouts/spill :out :stdout))              ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1: pass: the step must return a bucket (use grab), but it returned clojure.lang.PersistentArrayMap
+;;   error 1/1 (misuse): pass: the step must return a bucket (use grab), but it returned clojure.lang.PersistentArrayMap
 ;;   === Bucket Value ===
 ;;   nil
 ```

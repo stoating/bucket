@@ -225,3 +225,15 @@
     (@#'trace/record-call! trace 4 "--> f" {:event :enter :fn "f"})
     (is (= [[4 :info "--> f" {:event :enter :fn "f"}]]
            (map (juxt :depth :level :value :call) @(:logs trace))))))
+
+(deftest render-args
+  (is (= "args: [1 {:pw <redacted>}]"
+         (@#'trace/render-args [1 {:pw "p"}] {:secret-keys [:pw]})))
+  (is (= "args: [(0 1 ...+8)]"
+         (@#'trace/render-args [(range 10)] {:args-limits {:max-items 2}}))))
+
+(deftest render-return
+  (is (= "returning: {:pw <redacted>}"
+         (@#'trace/render-return {:pw "p"} {:secret-keys [:pw]})))
+  (is (re-find #"\n {12}\S"
+               (@#'trace/render-return (zipmap (range 12) (repeat "a value of some length")) {}))))

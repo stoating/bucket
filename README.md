@@ -10,6 +10,13 @@ Each step of a pipeline adds to the bucket. Once a step fails, the steps
 after it are skipped, and each skip is logged. At the end you **spill** the
 bucket: you get the value, and the logs and errors are printed or saved.
 
+Underneath, a bucket is a monad: an error monad and a writer monad in one.
+Failures short-circuit the steps after them, and logs and metadata pile up
+as the steps run. It satisfies the monad laws, and the tests check them. You
+don't need to know any of this to use it: the API uses plain words
+(`grab`, `pass`, `stir-in`) instead of monad terms. If you do know monads,
+[The vocabulary](#the-vocabulary) maps each name to its monad operation.
+
 Each section below explains an idea in a few sentences. Open its
 **Example** to see the code and its real output.
 
@@ -91,7 +98,10 @@ The same call, watched by bucket:
 
 ```
 ... INFO    :--> legacy.signup/register-all
-... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34} {:name "Bob", :age 40} {:name "Cy", :email "cy@example.com", :age 15} {:name "Dee", :email "dee@example.com", :age 52}]]
+... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+                         {:name "Bob", :age 40}
+                         {:name "Cy", :email "cy@example.com", :age 15}
+                         {:name "Dee", :email "dee@example.com", :age 52}]]
 ... INFO    :    --> legacy.signup/register
 ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
 ... INFO    :        --> legacy.signup/check-email
@@ -117,7 +127,7 @@ The same call, watched by bucket:
 ... INFO    :        <-- legacy.signup/check-email (legacy.signup/register, threw)
 ... INFO    :    <-- legacy.signup/register (legacy.signup/register-all, threw)
 ... INFO    :<-- legacy.signup/register-all (threw)
-error 1/1: ExceptionInfo: no email for Bob
+error 1/1 (thrown): ExceptionInfo: no email for Bob
   ex-data: {:name "Bob"}
   stacktrace:
 clojure.lang.ExceptionInfo: no email for Bob
@@ -129,18 +139,87 @@ nil
 
 </details>
 
-### Refactor it to work with buckets at a deeper level
+### Refactor it to work with buckets
 
-When you're ready to change the code, rewrite each check as a *step*: it
-returns a bucket holding the user and a log entry, or a failed bucket
-holding the reason. `brigade` lines the three steps up into one, and
-`gather-with` runs it for every user.
+When you're ready to change the code, you can go one level at a time: first
+put buckets around the existing checks, then rewrite the checks themselves
+to work with buckets. Either way, nothing stops at the first problem any
+more: you get both errors back at once, and Ann and Dee are signed up.
 
-Now nothing stops at the first problem. You get both errors back at once,
-along with the story of every user: what passed, what failed, and which
-steps were skipped because of it. Ann and Dee are signed up either way. You
-don't have to rewrite everything at once: legacy functions can sit in a
-bucket pipeline while you replace them one by one (see
+#### Start at the top: keep the checks as plain functions
+
+The checks can stay plain functions, user in and user out, throwing when
+something is wrong: the legacy ones already are. Only `register` changes:
+it grabs the user once and runs each check with `stir-in`, and
+`gather-with` runs it for every user. An exception becomes the bucket's
+error, and the checks after it are skipped, each skip logged.
+
+<details>
+<summary>Example</summary>
+
+```clojure
+(defn register [user]
+  (-> (b/grab user)                                  ; a new bucket holding the user
+      (b/stir-in legacy.signup/check-email)          ; run the plain check on the user, unchanged
+      (b/stir-in legacy.signup/check-age)            ; skipped (and logged) once a check has thrown
+      (b/stir-in legacy.signup/create-account)))
+
+(-> (b/gather-with register [ann bob cy dee])        ; register every user
+    (spouts/spill :out :stdout))                     ; print what happened
+```
+
+```
+creating account for Ann
+creating account for Dee
+... WARNING :skipped stir-in legacy.signup/check-age: the bucket has 1 error
+... WARNING :skipped stir-in legacy.signup/create-account: the bucket has 1 error
+... WARNING :skipped stir-in legacy.signup/create-account: the bucket has 1 error
+error 1/2 (thrown): ExceptionInfo: no email for Bob
+  from bucket: 01m9rnqag6gdcapskj7nk6q61z
+  ex-data: {:name "Bob"}
+  stacktrace:
+clojure.lang.ExceptionInfo: no email for Bob
+...
+error 2/2 (thrown): ExceptionInfo: Cy is under 18
+  from bucket: 01m9rnqag7try72yf6f1jh68nz
+  ex-data: {:name "Cy", :age 15}
+  stacktrace:
+clojure.lang.ExceptionInfo: Cy is under 18
+...
+
+=== Bucket Value ===
+[{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+ nil
+ nil
+ {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+```
+
+</details>
+
+That's a lot for no change to the checks. What you give up is what the checks could tell you:
+
+- The checks can't add log lines, so the log doesn't say what passed.
+- Printed output isn't captured: "creating account for" goes straight to
+  the terminal. Use [`wrap`](docs/wrap.md) to get it into the logs.
+- A failure is an exception, so the errors are `thrown`, with a stack
+  trace, rather than `reported`. That matters for `recover`'s `:when` (see
+  [Recovering from a failure](#recovering-from-a-failure)).
+
+#### Go deeper: rewrite the checks as steps
+
+Rewrite each check as a *step*: it returns a bucket holding the user and a
+log entry, or a failed bucket holding the reason. `register` then runs
+the steps, and the example shows two ways to write it: with `pass`, or
+with `brigade`.
+
+Now every user has a story: what passed, what failed, and which steps were
+skipped because of it. A failed check returns the same `ex-info` the legacy
+code threw, with the same data, but as a value in `:errors` instead of
+throwing it, so the error is `reported`: an expected outcome that
+`recover`'s `:when error/reported?` can handle.
+
+You don't have to rewrite everything at once: legacy functions can sit in
+a bucket pipeline while you replace them one by one (see
 [Replacing legacy code piece by piece](#replacing-legacy-code-piece-by-piece)).
 
 <details>
@@ -155,20 +234,43 @@ bucket pipeline while you replace them one by one (see
   (if email
     (-> (b/grab user)                                  ; a bucket holding the user
         (log/info (str "email ok for " name)))         ; and a log entry saying so
-    (b/grab nil :errors [(str "no email for " name)])))   ; a failed bucket
+    (b/grab nil :errors [(ex-info (str "no email for " name)    ; a failed bucket: the same error
+                                  {:name name})])))             ; as before, reported, not thrown
 
 (defn check-age [{:keys [name age] :as user}]
   (if (>= age 18)
     (-> (b/grab user)
         (log/info (str "age ok for " name)))
-    (b/grab nil :errors [(str name " is under 18")])))
+    (b/grab nil :errors [(ex-info (str name " is under 18")
+                                  {:name name :age age})])))
 
 (defn create-account [user]
   (-> (b/grab (assoc user :active? true))
       (log/info (str "created account for " (:name user)))))
-
-(def register (b/brigade check-email check-age create-account))   ; the three steps as one
 ```
+
+Then `register`, in one of two ways. They do exactly the same, so pick one.
+
+**Either** with `pass`, like the plain version with `stir-in`: `pass` runs
+a step and pours the bucket it returns, logs and errors included, into
+this one.
+
+```clojure
+(defn register [user]
+  (-> (b/grab user)                                  ; a new bucket holding the user
+      (b/pass check-email)                           ; run the step on the user; pour its result and logs in
+      (b/pass check-age)                             ; skipped (and logged) once a step has failed
+      (b/pass create-account)))
+```
+
+**Or** with `brigade`, which lines the three steps up into one step (it
+only lines up steps; plain functions are chained with `stir-in`):
+
+```clojure
+(def register (b/brigade check-email check-age create-account))
+```
+
+Either way, register every user:
 
 ```clojure
 (-> (b/gather-with signup/register [ann bob cy dee])   ; register every user
@@ -186,10 +288,22 @@ bucket pipeline while you replace them one by one (see
 ... INFO    :email ok for Dee
 ... INFO    :age ok for Dee
 ... INFO    :created account for Dee
-error 1/2: no email for Bob
-  from bucket: 01m9qq5vfs6fbwag32zha0jxqx
-error 2/2: Cy is under 18
-  from bucket: 01m9qq5vft24eby49m2ms7atrn
+error 1/2 (reported): ExceptionInfo: no email for Bob
+  from bucket: 01m9rpcqsq3khz5rx3gc2zxq7y
+  ex-data: {:name "Bob"}
+  stacktrace:
+clojure.lang.ExceptionInfo: no email for Bob
+{:name "Bob"}
+ at signup$check_email.invokeStatic ...
+...
+error 2/2 (reported): ExceptionInfo: Cy is under 18
+  from bucket: 01m9rpcqsrsx51xdt5thhenh13
+  ex-data: {:name "Cy", :age 15}
+  stacktrace:
+clojure.lang.ExceptionInfo: Cy is under 18
+{:name "Cy", :age 15}
+ at signup$check_age.invokeStatic ...
+...
 
 === Bucket Value ===
 [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
@@ -204,9 +318,9 @@ error 2/2: Cy is under 18
 
 The refactored code can be watched the same way, with the nested trace you
 saw for the legacy code. `wrap-ns` returns a traced version of each step in
-`signup`, without changing the namespace. Line the traced steps up with
-`brigade`, and `wrap` the result so that each user's steps are nested under
-one `signup/register` call.
+`signup`, without changing the namespace. Line the traced steps up, with
+`pass` or with `brigade` as before, and `wrap` the result so that each
+user's steps are nested under one `signup/register` call.
 
 The log then shows every user, every step and its arguments, and the
 step's own log lines inside its call. A skipped step shows up inside the
@@ -219,13 +333,35 @@ call it belongs to, and both errors are still collected at the end.
 (require '[bucket.wrap :refer [wrap wrap-ns]])
 
 (def traced (wrap-ns 'signup))                          ; a traced version of each step in signup
+```
 
+Then `register`, in one of two ways. They do exactly the same, so pick one.
+
+**Either** with `pass`:
+
+```clojure
+(def register
+  (wrap {:fn-name "signup/register"}                    ; one traced call per user...
+        (fn [user]                                      ; ...holding the traced steps
+          (-> (b/grab user)
+              (b/pass (:check-email traced))
+              (b/pass (:check-age traced))
+              (b/pass (:create-account traced))))))
+```
+
+**Or** with `brigade`:
+
+```clojure
 (def register
   (wrap {:fn-name "signup/register"}                    ; one traced call per user...
         (b/brigade (:check-email traced)                ; ...holding the traced steps
                    (:check-age traced)
                    (:create-account traced))))
+```
 
+Either way, register every user:
+
+```clojure
 (-> (b/gather-with register [ann bob cy dee])           ; register every user
     (spouts/spill :out :stdout))                        ; print what happened
 ```
@@ -289,10 +425,22 @@ call it belongs to, and both errors are still collected at the end.
 ... INFO    :    <-- signup/create-account (signup/register)
 ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ... INFO    :<-- signup/register
-error 1/2: no email for Bob
-  from bucket: 01m9qqynxecran1x2bw547zwzq
-error 2/2: Cy is under 18
-  from bucket: 01m9qqynxgt0pxccrr6qcxv78p
+error 1/2 (reported): ExceptionInfo: no email for Bob
+  from bucket: 01m9rpcqvcck6mfk9aqmd9t4r2
+  ex-data: {:name "Bob"}
+  stacktrace:
+clojure.lang.ExceptionInfo: no email for Bob
+{:name "Bob"}
+ at signup$check_email.invokeStatic ...
+...
+error 2/2 (reported): ExceptionInfo: Cy is under 18
+  from bucket: 01m9rpcqvf08e07mq1grttnnrp
+  ex-data: {:name "Cy", :age 15}
+  stacktrace:
+clojure.lang.ExceptionInfo: Cy is under 18
+{:name "Cy", :age 15}
+ at signup$check_age.invokeStatic ...
+...
 
 === Bucket Value ===
 [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
@@ -365,11 +513,6 @@ plain monad, and `gather-with` doesn't run the step on the items after it.
 - **Monitoring.** Logs, errors and traced calls export as JSON lines,
   Elastic Common Schema or OpenTelemetry.
 
-It's a poor fit for hot inner loops, where a wrapped call costs tens of
-microseconds, and for simple pure helpers, which gain little. It also
-doesn't suit code whose callers rely on exceptions and which nobody needs to
-observe.
-
 ## Install
 
 Bucket isn't released yet (pre-1.0, and the API still changes). Use it as a
@@ -419,6 +562,7 @@ aliases:
 
 ```clojure
 (require '[bucket :as b]
+         '[bucket.error :as error]
          '[bucket.log :as log]
          '[bucket.spouts :as spouts]
          '[bucket.wrap :refer [wrap wrap-ns]]
@@ -478,7 +622,13 @@ The same with Bob, who has no email:
 ... WARNING :skipped pass signup/check-age: the bucket has 1 error
 ... WARNING :skipped pass signup/create-account: the bucket has 1 error
 ... WARNING :skipped stir-in user/greeting: the bucket has 1 error
-error 1/1: no email for Bob
+error 1/1 (reported): ExceptionInfo: no email for Bob
+  ex-data: {:name "Bob"}
+  stacktrace:
+clojure.lang.ExceptionInfo: no email for Bob
+{:name "Bob"}
+ at signup$check_email.invokeStatic ...
+...
 
 === Bucket Value ===
 nil
@@ -586,6 +736,12 @@ The checks are new; creating the account is still the legacy code:
 instead, such as a cached value or a default. The log keeps a record of what
 was recovered from, so the fallback doesn't hide the problem.
 
+Every error says where it came from in its `:kind`: `:reported` when your
+code put it in the bucket, `:thrown` when bucket caught an exception, and
+`:misuse` when bucket was called wrongly (a step that forgot to `grab`, say).
+`:when` limits `recover` to the errors you expect, so a fallback for an
+outage doesn't also hide a bug.
+
 <details>
 <summary>Example</summary>
 
@@ -596,7 +752,8 @@ Falling back to the free plan when the plans service is down:
   (b/grab nil :errors [(ex-info "plans service timed out" {:status 504})]))
 
 (-> (fetch-plan ann)
-    (b/recover (fn [errors] (b/grab {:plan :free})))   ; fall back to the free plan
+    (b/recover (fn [errors] (b/grab {:plan :free}))    ; fall back to the free plan
+               :when error/reported?)                  ; only for failures fetch-plan reported
     (spouts/spill :out :stdout))
 ;; => {:plan :free}
 ```
@@ -648,9 +805,9 @@ and each call that `wrap` or `fill` recorded becomes a span, which
 ```
 
 ```
-{"time":"2026-12-13T12:48:52.804Z","level":"warning","message":"skipped pass signup/check-age: the bucket has 1 error","depth":0,"bucket_id":"01m9qq5vj4s6cja9ahhfpc6j5y","trace_id":"01a26f72ee44c9992525518becc348be","span_id":"0b0e17633f80b9f0"}
-{"time":"2026-12-13T12:48:52.804Z","level":"warning","message":"skipped pass signup/create-account: the bucket has 1 error","depth":0,"bucket_id":"01m9qq5vj4s6cja9ahhfpc6j5y","trace_id":"01a26f72ee44c9992525518becc348be","span_id":"0b0e17633f80b9f0"}
-{"time":"2026-12-13T12:48:52.830Z","level":"error","message":"no email for Bob","bucket_id":"01m9qq5vj4s6cja9ahhfpc6j5y","trace_id":"01a26f72ee44c9992525518becc348be","span_id":"0b0e17633f80b9f0","error":{"message":"no email for Bob"}}
+{"time":"2026-12-13T21:54:24.264Z","level":"warning","message":"skipped pass signup/check-age: the bucket has 1 error","depth":0,"bucket_id":"01m9rpcqw8j6j54t40nm7723cp","trace_id":"01a271665f8891a4526880ad0e710d96","span_id":"6aab8e59ba57338b"}
+{"time":"2026-12-13T21:54:24.264Z","level":"warning","message":"skipped pass signup/create-account: the bucket has 1 error","depth":0,"bucket_id":"01m9rpcqw8j6j54t40nm7723cp","trace_id":"01a271665f8891a4526880ad0e710d96","span_id":"6aab8e59ba57338b"}
+{"time":"2026-12-13T21:54:24.292Z","level":"error","message":"ExceptionInfo: no email for Bob","bucket_id":"01m9rpcqw8j6j54t40nm7723cp","trace_id":"01a271665f8891a4526880ad0e710d96","span_id":"6aab8e59ba57338b","error":{"kind":"reported","type":"clojure.lang.ExceptionInfo","message":"no email for Bob","stack_trace":"clojure.lang.ExceptionInfo: no email for Bob\n{:name \"Bob\"}\n at signup$check_email.invokeStatic ...","ex_data":"{:name \"Bob\"}"}}
 ```
 
 </details>

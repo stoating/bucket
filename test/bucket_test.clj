@@ -30,7 +30,7 @@
           out-str (with-out-str
                     (let [ret (spouts/spill resp :out :stdout :meta-out :none :dir th/test-temp-root :exit :continue :require-value false)]
                       (is (nil? ret))))]
-      (is (re-find #"error 1/1: ExceptionInfo: boom" out-str)
+      (is (re-find #"error 1/1 \(reported\): ExceptionInfo: boom" out-str)
           "spill prints error information and returns nil without exiting"))))
 
 (deftest pour-in-combines-logs-purely

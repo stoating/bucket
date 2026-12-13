@@ -118,7 +118,7 @@
       (is (= {:id (:id grabbed-bucket)
               :meta {}
               :value nil
-              :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}]
+              :errors [{:kind :reported :exception ex :message (ex-message ex)} {:kind :reported :message "ctx"}]
               :logs log}
              grabbed-bucket)))))
 
@@ -167,7 +167,7 @@
 (deftest grab-errors-normalized-test
   (testing "errors are normalized into entry maps and any entry means failed"
     (let [ex (ex-info "boom" {})]
-      (is (= [{:exception ex :message "boom"} {:message "msg"} {:code 1} {}]
+      (is (= [{:kind :reported :exception ex :message "boom"} {:kind :reported :message "msg"} {:kind :reported :code 1} {:kind :reported}]
              (:errors (bucket/grab nil :errors [ex "msg" {:code 1} nil]))))
       (is (bucket/failed? (bucket/grab nil :errors [nil])))
       (is (not (bucket/failed? (bucket/grab nil :errors [])))))))

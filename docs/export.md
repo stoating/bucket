@@ -84,7 +84,7 @@ Plain JSON lines, one per log entry and error:
 ;;   {"time":"...","level":"info","message":"--> legacy.shop/parse-line","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"enter","function":"legacy.shop/parse-line"}}
 ;;   {"time":"...","level":"info","message":"args: [\"pear:two\"]","depth":1,"bucket_id":"...","trace_id":"...","span_id":"..."}
 ;;   {"time":"...","level":"info","message":"<-- legacy.shop/parse-line","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"exit","function":"legacy.shop/parse-line","error":"ExceptionInfo: bad quantity in \"pear:two\""}}
-;;   {"time":"...","level":"error","message":"ExceptionInfo: bad quantity in \"pear:two\"","bucket_id":"...","trace_id":"...","span_id":"...","error":{"type":"clojure.lang.ExceptionInfo","message":"bad quantity in \"pear:two\"","stack_trace":"clojure.lang.ExceptionInfo: bad quantity in \"pear:two\"\n{:line \"pear:two\"}...","ex_data":"{:line \"pear:two\"}"}}
+;;   {"time":"...","level":"error","message":"ExceptionInfo: bad quantity in \"pear:two\"","bucket_id":"...","trace_id":"...","span_id":"...","error":{"kind":"thrown","type":"clojure.lang.ExceptionInfo","message":"bad quantity in \"pear:two\"","stack_trace":"clojure.lang.ExceptionInfo: bad quantity in \"pear:two\"\n{:line \"pear:two\"}...","ex_data":"{:line \"pear:two\"}"}}
 ```
 
 The same as ECS documents, for Elasticsearch and Kibana:

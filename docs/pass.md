@@ -112,7 +112,7 @@ something fails:
 ;; => nil
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 
@@ -125,7 +125,7 @@ something fails:
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... WARNING :skipped pass shop/price: the bucket has 1 error
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -143,7 +143,7 @@ same chain prints exactly what `monad/bind` printed, with no warning:
 ;; => nil
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -234,7 +234,7 @@ the failing line:
 ;;   ... INFO    :    args: [{:sku "kiwi", :qty 2}]
 ;;   ... INFO    :    pricing 2 x kiwi
 ;;   ... INFO    :<-- legacy.shop/line-total
-;;   error 1/1: ExceptionInfo: no price for kiwi
+;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
@@ -265,7 +265,7 @@ an audit line:
 ;; prints:
 ;;   ... INFO    :parsed kiwi:2
 ;;   ... INFO    :audited
-;;   error 1/1: no price for kiwi
+;;   error 1/1 (reported): no price for kiwi
 ;;   === Bucket Value ===
 ;;   nil
 ```

@@ -26,5 +26,5 @@
           e2 (monad/pure nil :errors [{:message "worse"}])
           r (monad/sequence-m [(monad/pure 1) e1 (monad/pure 3) e2])]
       (is (type/failed? r))
-      (is (= [{:message "bad" :bucket (:id e1)} {:message "worse" :bucket (:id e2)}] (:errors r)))
+      (is (= [{:kind :reported :message "bad" :bucket (:id e1)} {:kind :reported :message "worse" :bucket (:id e2)}] (:errors r)))
       (is (= [1 nil 3 nil] (:value r))))))

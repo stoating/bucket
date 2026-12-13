@@ -33,6 +33,7 @@
    step's result, skipping, collecting) in bucket.core.step."
   (:require [bucket.core.step :as step]
             [bucket.core.type :as type]
+            [bucket.error.entry :as error-entry]
             [bucket.log.entry :as log-entry]
             [monad :as m]
             [monad.error :as error]
@@ -42,9 +43,17 @@
 
 ;;; the instance
 
+(defn- caught-entry
+  "What throw-error records for `error`: an exception as a :thrown entry
+   (monad.instrument throws the exceptions it caught), anything else as is."
+  [error]
+  (if (instance? Throwable error)
+    (error-entry/thrown error)
+    error))
+
 (defn- handler-not-a-bucket [ret]
-  {:message (str "recover: the handler must return a bucket (use grab), but it returned "
-                 (type/type-name ret))})
+  (error-entry/misuse (str "recover: the handler must return a bucket (use grab), but it returned "
+                           (type/type-name ret))))
 
 (defn- replace-failure
   "`bucket` continued with the recovery handler's bucket `ret` in place of its
@@ -66,7 +75,7 @@
     (let [errors (:errors bucket)
           [ret failure] (type/attempt (fn [] (handler errors)))]
       (cond
-        failure (type/fail bucket failure)
+        failure (type/fail-caught bucket failure)
         (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
         :else (replace-failure bucket ret errors meta-strategy log-recovery?)))))
 
@@ -99,8 +108,8 @@
   error/MonadError
   (throw-error [_ error]
     (if (sequential? error)
-      (apply type/failure error)
-      (type/failure error)))
+      (apply type/failure (map caught-entry error))
+      (type/failure (caught-entry error))))
   (catch-error [_ bucket handler]
     (recover-with bucket handler meta-strategy log-recovery?))
 
@@ -117,8 +126,8 @@
 (def instance
   "The bare Bucket monad: skips failed buckets silently, merges meta, and
    recovers without logging it.
-   - throw-error: a new failed bucket; the error is an exception, a message,
-     an error entry, or a vector of them
+   - throw-error: a new failed bucket; the error is an exception (recorded
+     with :kind :thrown), a message, an error entry, or a vector of them
    - catch-error: the handler gets the errors vector (see `recover`)
    - tell: a new bucket holding nil and one log entry; the entry is a message
      or a map of bucket.log.entry/append options"
@@ -278,10 +287,11 @@
    (cond
      (type/failed? bucket) bucket
      (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate"}) bucket)
-     :else (type/fail bucket {:message (->> bucket
-                                            :value
-                                            type/type-name
-                                            (str "consolidate: the value must be a bucket, but it is "))}))))
+     :else (type/fail bucket (->> bucket
+                                  :value
+                                  type/type-name
+                                  (str "consolidate: the value must be a bucket, but it is ")
+                                  error-entry/misuse)))))
 
 (defn- lift-fail-fast
   "Call `f` on the values of `buckets` as the generic monad/lift does."
@@ -324,6 +334,23 @@
          (let [call (step/combine-args "bucketize" buckets {:meta meta})]
            (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))))
 
+(defn- check-recover-opts!
+  "Validate recover's options: :meta, and :when, which must be a function. A
+   keyword is refused even though it can be called: `:when :reported` would
+   look up :reported in each entry and never match."
+  [options]
+  (step/check-step-opts! "recover" #{:meta :when} options)
+  (when (and (contains? options :when) (not (fn? (:when options))))
+    (throw (ex-info (str "recover: :when must be a function of one error entry, such as "
+                         "bucket.error/reported?, got " (type/type-name (:when options)))
+                    {:option :when}))))
+
+(defn- covers-every-error?
+  "True when `pred` (nil: any error) accepts every error of `bucket`."
+  [pred bucket]
+  (or (nil? pred)
+      (every? pred (:errors bucket))))
+
 (defn recover
   "Handle a failed Bucket (MonadError's catchError).
 
@@ -334,11 +361,18 @@
    logs appended. The result keeps `bucket`'s :id and :name, and an :info log
    entry records which errors were recovered from.
 
-   If f throws or returns a non-bucket, the original errors are kept and the
-   new error is added.
+   With :when, f is only called when the predicate accepts every error;
+   otherwise the bucket is returned unchanged, still failed. So
+   `:when bucket.error/reported?` recovers from the failures your code
+   reported but leaves exceptions and misuse errors alone.
+
+   If f or the :when predicate throws, or f returns a non-bucket, the
+   original errors are kept and the new error is added.
 
    Options:
    - :meta  combine the bucket's meta with the returned bucket's (default :merge)
+   - :when  a predicate on one error entry (default: every error is recovered
+            from); see bucket.error/reported?, thrown? and misuse?
 
    Schema:
    ```clojure
@@ -348,9 +382,13 @@
   ([bucket f]
    (recover bucket f {}))
   ([bucket f {:keys [meta] :or {meta :merge} :as options}]
-   (step/check-meta-opts! "recover" options)
-   (error/catch-error (monad-with {:meta-strategy meta :op "recover" :log-recovery? true})
-                  bucket f)))
+   (check-recover-opts! options)
+   (let [[covered? failure] (type/attempt (fn [] (covers-every-error? (:when options) bucket)))]
+     (cond
+       failure (type/fail-caught bucket failure)
+       covered? (error/catch-error (monad-with {:meta-strategy meta :op "recover" :log-recovery? true})
+                                   bucket f)
+       :else bucket))))
 
 (defn >>
   "Left-to-right Kleisli composition of one or more steps:

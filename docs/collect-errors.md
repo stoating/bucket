@@ -67,13 +67,13 @@ tag leads back to the order:
 (-> (reserve/collect-errors results)  ;; every bucket's errors, each tagged with its bucket's id
     (error/handle :out :stdout))      ;; print them as spill would
 ;; prints:
-;;   error 1/2: ExceptionInfo: no price for kiwi
+;;   error 1/2 (thrown): ExceptionInfo: no price for kiwi
 ;;     from bucket: ...
 ;;     ex-data: {:sku "kiwi"}
 ;;     stacktrace:
 ;;   clojure.lang.ExceptionInfo: no price for kiwi
 ;;   ...
-;;   error 2/2: ExceptionInfo: bad quantity in "pear:x"
+;;   error 2/2 (thrown): ExceptionInfo: bad quantity in "pear:x"
 ;;     from bucket: ...
 ;;     ex-data: {:line "pear:x"}
 ;;     stacktrace:
