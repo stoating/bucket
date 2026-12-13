@@ -7,10 +7,11 @@ code being traced doesn't change at all.
 
 ## What this page calls
 
-- `legacy/order-total`, `legacy/line-total`: existing code. `order-total`
-  calls `parse-line` and `line-total`, which calls `unit-price`. They
-  print as they go and throw on bad input.
-- `shop/add-shipping`: a plain function written for bucket.
+- `legacy/register-all`, `legacy/register`: existing code.
+  `register-all` calls `register` for each user, which calls
+  `check-email`, `check-age` and `create-account`. They print as they go
+  and throw when a check fails.
+- `signup/greeting`: a plain function written for bucket.
 - `b/funnel!`, `b/unfunnel!`: choose which functions `fill` records (see
   [`funnel!`](funnel.md)).
 - `b/fill`: the function this page is about.
@@ -45,11 +46,10 @@ calls between them.
 ## Before: the legacy code
 
 ```clojure
-(legacy/order-total ["apple:4" "kiwi:2"])
-;; throws: ExceptionInfo: no price for kiwi
+(legacy/register-all [ann cy])
+;; throws: ExceptionInfo: Cy is under 18
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x kiwi
+;;   creating account for Ann
 ```
 
 The exception says what went wrong, but not how the code got there.
@@ -60,86 +60,102 @@ Funnel the legacy namespace, then fill. You get the whole call tree with
 arguments and results:
 
 ```clojure
-(b/funnel! 'legacy.shop)  ;; record calls to legacy.shop's functions, inside fill
+(b/funnel! 'legacy.signup)  ;; record calls to legacy.signup's functions, inside fill
 
-(-> (b/fill legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with every funneled call
-    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
-;; => 3.5
+(-> (b/fill legacy/register-all [ann dee])  ;; call register-all: a new bucket with every funneled call
+    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "pear:2"]]
-;;   ... INFO    :    --> legacy.shop/parse-line
-;;   ... INFO    :        args: ["apple:4"]
-;;   ... INFO    :        returning: {:sku "apple", :qty 4}
-;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/parse-line
-;;   ... INFO    :        args: ["pear:2"]
-;;   ... INFO    :        returning: {:sku "pear", :qty 2}
-;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/line-total
-;;   ... INFO    :        args: [{:sku "apple", :qty 4}]
-;;   ... INFO    :        pricing 4 x apple
-;;   ... INFO    :        --> legacy.shop/unit-price
-;;   ... INFO    :            args: ["apple"]
-;;   ... INFO    :            returning: 0.5
-;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
-;;   ... INFO    :        returning: 2.0
-;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/line-total
-;;   ... INFO    :        args: [{:sku "pear", :qty 2}]
-;;   ... INFO    :        pricing 2 x pear
-;;   ... INFO    :        --> legacy.shop/unit-price
-;;   ... INFO    :            args: ["pear"]
-;;   ... INFO    :            returning: 0.75
-;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
-;;   ... INFO    :        returning: 1.5
-;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
-;;   ... INFO    :    returning: 3.5
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    --> legacy.signup/register
+;;   ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :        --> legacy.signup/check-email
+;;   ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :        <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/check-age
+;;   ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :        <-- legacy.signup/check-age (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/create-account
+;;   ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :            creating account for Ann
+;;   ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :        <-- legacy.signup/create-account (legacy.signup/register)
+;;   ... INFO    :        returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :    <-- legacy.signup/register (legacy.signup/register-all)
+;;   ... INFO    :    --> legacy.signup/register
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        --> legacy.signup/check-email
+;;   ... INFO    :            args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :            returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :        <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/check-age
+;;   ... INFO    :            args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :            returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :        <-- legacy.signup/check-age (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/create-account
+;;   ... INFO    :            args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :            creating account for Dee
+;;   ... INFO    :            returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :        <-- legacy.signup/create-account (legacy.signup/register)
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :    <-- legacy.signup/register (legacy.signup/register-all)
+;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;                                {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
-;;   3.5
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
 When it throws, the trace shows how far it got, and which calls the
 exception passed through on its way out:
 
 ```clojure
-(-> (b/fill legacy/order-total ["apple:4" "kiwi:2"])  ;; it throws: the trace up to the throw, and the error
-    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
+(-> (b/fill legacy/register-all [ann cy])  ;; it throws: the trace up to the throw, and the error
+    (spouts/spill :out :stdout))           ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :    --> legacy.shop/parse-line
-;;   ... INFO    :        args: ["apple:4"]
-;;   ... INFO    :        returning: {:sku "apple", :qty 4}
-;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/parse-line
-;;   ... INFO    :        args: ["kiwi:2"]
-;;   ... INFO    :        returning: {:sku "kiwi", :qty 2}
-;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/line-total
-;;   ... INFO    :        args: [{:sku "apple", :qty 4}]
-;;   ... INFO    :        pricing 4 x apple
-;;   ... INFO    :        --> legacy.shop/unit-price
-;;   ... INFO    :            args: ["apple"]
-;;   ... INFO    :            returning: 0.5
-;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
-;;   ... INFO    :        returning: 2.0
-;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/line-total
-;;   ... INFO    :        args: [{:sku "kiwi", :qty 2}]
-;;   ... INFO    :        pricing 2 x kiwi
-;;   ... INFO    :        --> legacy.shop/unit-price
-;;   ... INFO    :            args: ["kiwi"]
-;;   ... ERROR   :            threw ExceptionInfo: no price for kiwi
-;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total, threw)
-;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total, threw)
-;;   ... INFO    :<-- legacy.shop/order-total (threw)
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Cy", :email "cy@example.com", :age 15}]]
+;;   ... INFO    :    --> legacy.signup/register
+;;   ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :        --> legacy.signup/check-email
+;;   ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :        <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/check-age
+;;   ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :        <-- legacy.signup/check-age (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/create-account
+;;   ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :            creating account for Ann
+;;   ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :        <-- legacy.signup/create-account (legacy.signup/register)
+;;   ... INFO    :        returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :    <-- legacy.signup/register (legacy.signup/register-all)
+;;   ... INFO    :    --> legacy.signup/register
+;;   ... INFO    :        args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :        --> legacy.signup/check-email
+;;   ... INFO    :            args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :            returning: {:name "Cy", :email "cy@example.com", :age 15}
+;;   ... INFO    :        <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :        --> legacy.signup/check-age
+;;   ... INFO    :            args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... ERROR   :            threw ExceptionInfo: Cy is under 18
+;;   ... INFO    :        <-- legacy.signup/check-age (legacy.signup/register, threw)
+;;   ... INFO    :    <-- legacy.signup/register (legacy.signup/register-all, threw)
+;;   ... INFO    :<-- legacy.signup/register-all (threw)
+;;   error 1/1 (thrown): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -153,26 +169,33 @@ exception passed through on its way out:
 new pipeline while it is replaced piece by piece:
 
 ```clojure
-(b/funnel! 'legacy.shop)  ;; record calls to legacy.shop's functions, inside fill
+(b/funnel! 'legacy.signup)  ;; record calls to legacy.signup's functions, inside fill
 
-(-> (b/grab {:sku "plum" :qty 2})                ;; a new bucket holding a parsed line
-    (b/pass (partial b/fill legacy/line-total))  ;; run the old code on the contents, traced; pour its result and trace in
-    (b/stir-in (fn [total] {:total total}))      ;; run the fn on the contents; put the result back in: {:total 2.5}
-    (b/stir-in shop/add-shipping)                ;; run add-shipping (new code) on the contents; put the result back in
-    (spouts/spill :out :stdout))                 ;; print the bucket; return its value
-;; => {:total 7.49}
+(-> (b/grab dee)                               ;; a new bucket holding Dee
+    (b/pass (partial b/fill legacy/register))  ;; run the old code on the contents, traced; pour its result and trace in
+    (b/stir-in signup/greeting)                ;; run greeting (new code) on the contents; put the result back in
+    (spouts/spill :out :stdout))               ;; print the bucket; return its value
+;; => "Welcome, Dee!"
 ;; prints:
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "plum", :qty 2}]
-;;   ... INFO    :    pricing 2 x plum
-;;   ... INFO    :    --> legacy.shop/unit-price
-;;   ... INFO    :        args: ["plum"]
-;;   ... INFO    :        returning: 1.25
-;;   ... INFO    :    <-- legacy.shop/unit-price (legacy.shop/line-total)
-;;   ... INFO    :    returning: 2.5
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :    --> legacy.signup/check-email
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :    <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :    --> legacy.signup/check-age
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :    <-- legacy.signup/check-age (legacy.signup/register)
+;;   ... INFO    :    --> legacy.signup/create-account
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        creating account for Dee
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :    <-- legacy.signup/create-account (legacy.signup/register)
+;;   ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :<-- legacy.signup/register
 ;;   === Bucket Value ===
-;;   {:total 7.49}
+;;   "Welcome, Dee!"
 
 (b/unfunnel!)  ;; stop recording
 ```

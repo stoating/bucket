@@ -5,8 +5,9 @@ has any errors, whatever its value.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order lines,
-  printing each line it prices, and throws for a fruit it has no price for.
+- `legacy/register-all`: existing code. It registers every user, printing
+  each account it creates, and throws at the first user without an email
+  or under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `b/failed?`: the function this page is about.
@@ -32,17 +33,16 @@ Legacy code says "it didn't work" by throwing. To find out, the caller
 needs a `try`, and the exception is all it gets:
 
 ```clojure
-(defn respond [lines]
+(defn respond [users]
   (try
-    {:status 200 :body (legacy/order-total lines)}
+    {:status 200 :body (legacy/register-all users)}
     (catch Exception e
       {:status 422 :body (ex-message e)})))
 
-(respond ["apple:4" "kiwi:2"])
-;; => {:status 422, :body "no price for kiwi"}
+(respond [ann bob])
+;; => {:status 422, :body "no email for Bob"}
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x kiwi
+;;   creating account for Ann
 ```
 
 The printed line went to the console, not into the response or any log.
@@ -53,36 +53,38 @@ Call the legacy code through `wrap`, then branch on `failed?`. Spill the
 bucket so the whole story is kept:
 
 ```clojure
-(defn respond-with-bucket [lines]
-  (let [bucket (wrap legacy/order-total lines)]                        ;; call order-total: a new bucket with the result and trace
+(defn respond-with-bucket [users]
+  (let [bucket (wrap legacy/register-all users)]                       ;; call register-all: a new bucket with the result and trace
     (spouts/spill bucket :out :stdout :value-out :none)                ;; print its logs and errors
     (if (b/failed? bucket)                                             ;; any errors?
       {:status 422 :body (map :message (spouts/drain-errors bucket))}  ;; yes: the error messages
       {:status 200 :body (spouts/drain-value bucket)})))               ;; no: the value
 
-(respond-with-bucket ["apple:4" "kiwi:2"])
-;; => {:status 422, :body ("no price for kiwi")}
+(respond-with-bucket [ann bob])
+;; => {:status 422, :body ("no email for Bob")}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 
-(respond-with-bucket ["apple:4" "pear:2"])
-;; => {:status 200, :body 3.5}
+(respond-with-bucket [ann dee])
+;; => {:status 200, :body [{:name "Ann", :email "ann@example.com", :age 34, :active? true} {:name "Dee", :email "dee@example.com", :age 52, :active? true}]}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "pear:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 3.5
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    creating account for Dee
+;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;                                {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
 ```
 
 ## In code written for bucket
@@ -90,11 +92,11 @@ bucket so the whole story is kept:
 Split a batch into what worked and what didn't:
 
 ```clojure
-(let [results (map shop/checkout ["apple:4" "kiwi:2" "pear:2"])                 ;; one bucket per line
+(let [results (map signup/register [ann bob cy dee])                            ;; one bucket per user
       {worked false broken true} (group-by b/failed? results)]                  ;; split by failed?
-  {:totals (map (comp :total spouts/drain-value) worked)                        ;; the totals of those that worked
+  {:registered (map (comp :name spouts/drain-value) worked)                     ;; the names of those that worked
    :errors (mapcat (comp (partial map :message) spouts/drain-errors) broken)})  ;; the errors of the rest
-;; => {:totals (2.0 1.5), :errors ("no price for kiwi")}
+;; => {:registered ("Ann" "Dee"), :errors ("no email for Bob" "Cy is under 18")}
 ```
 
 ## See also

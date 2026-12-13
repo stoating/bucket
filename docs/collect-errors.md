@@ -6,8 +6,8 @@ they are.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines and throws for a fruit it has no price for or a bad quantity.
+- `legacy/register`: existing code. It checks a user and creates their
+  account, and throws when the user has no email or is under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `reserve/collect-errors`: the function this page is about.
@@ -31,59 +31,60 @@ buckets into one failed bucket. `collect-errors` only reports.
 
 ## Before: the legacy code
 
-Running orders one by one, the legacy way to collect failures is a `try`
-around each call:
+Registering users one by one, the legacy way to collect failures is a
+`try` around each call:
 
 ```clojure
-(defn failures [orders]
+(defn failures [users]
   (into []
-        (keep (fn [lines]
+        (keep (fn [user]
                 (try
-                  (legacy/order-total lines)
+                  (legacy/register user)
                   nil
                   (catch Exception e
-                    {:order lines :message (ex-message e)}))))
-        orders))
+                    {:user (:name user) :message (ex-message e)}))))
+        users))
 
-(failures [["apple:4"] ["kiwi:2"] ["pear:x"]])
-;; => [{:order ["kiwi:2"], :message "no price for kiwi"} {:order ["pear:x"], :message "bad quantity in \"pear:x\""}]
+(failures [ann bob cy])
+;; => [{:user "Bob", :message "no email for Bob"}
+;;     {:user "Cy", :message "Cy is under 18"}]
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x kiwi
+;;   creating account for Ann
 ```
 
 Each failure is a message, and the stack trace and data are gone.
 
 ## After: with `collect-errors`
 
-Wrap each order, keep the buckets, and collect their errors. The `:bucket`
-tag leads back to the order:
+Wrap each call, keep the buckets, and collect their errors. The `:bucket`
+tag leads back to the user:
 
 ```clojure
-(def orders [["apple:4"] ["kiwi:2"] ["pear:x"]])
+(def users [ann bob cy])
 
-(def results (map (fn [lines] (wrap legacy/order-total lines)) orders))  ;; one bucket per order
+(def results (map (fn [user] (wrap legacy/register user)) users))  ;; one bucket per user
 
 (-> (reserve/collect-errors results)  ;; every bucket's errors, each tagged with its bucket's id
     (error/handle :out :stdout))      ;; print them as spill would
 ;; prints:
-;;   error 1/2 (thrown): ExceptionInfo: no price for kiwi
+;;   error 1/2 (thrown): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
-;;     ex-data: {:sku "kiwi"}
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
-;;   error 2/2 (thrown): ExceptionInfo: bad quantity in "pear:x"
+;;   error 2/2 (thrown): ExceptionInfo: Cy is under 18
 ;;     from bucket: ...
-;;     ex-data: {:line "pear:x"}
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:x"
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 
-(let [order-of (zipmap (map spouts/drain-id results) orders)]                       ;; bucket id -> the order it ran
-  (mapv (fn [error] {:order (order-of (:bucket error)) :message (:message error)})  ;; the order an error came from
+(let [user-of (zipmap (map spouts/drain-id results) users)]                               ;; bucket id -> the user it registered
+  (mapv (fn [error] {:user (:name (user-of (:bucket error))) :message (:message error)})  ;; the user an error came from
         (reserve/collect-errors results)))
-;; => [{:order ["kiwi:2"], :message "no price for kiwi"} {:order ["pear:x"], :message "bad quantity in \"pear:x\""}]
+;; => [{:user "Bob", :message "no email for Bob"}
+;;     {:user "Cy", :message "Cy is under 18"}]
 ```
 
 Each error keeps its exception, data and stack trace, and each bucket its

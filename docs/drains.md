@@ -6,9 +6,10 @@ about buckets.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines and throws for a fruit it has no price for.
-- `shop/checkout`: a step written for bucket that parses and prices a line.
+- `legacy/register-all`: existing code. It registers every user and
+  returns them, and throws at the first user without an email or under 18.
+- `signup/register`: a step written for bucket that checks a user and
+  creates their account.
 - `b/gather-with`: runs a step over a batch, into one bucket (see
   [`gather-with`](gather-with.md)).
 - the drains: the functions this page is about.
@@ -33,78 +34,85 @@ bucket, instead of reaching into the map.
 Here is everything a bucket holds, part by part:
 
 ```clojure
-(def priced (shop/checkout "pear:2"))  ;; a bucket: the pear line, priced
+(def registered (signup/register ann))  ;; a bucket: Ann, registered
 
-(spouts/drain-value priced)  ;; its value
-;; => {:sku "pear", :qty 2, :total 1.5}
+(spouts/drain-value registered)  ;; its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 
-(clojure.pprint/pprint (spouts/drain-logs priced))  ;; its log entries
+(clojure.pprint/pprint (spouts/drain-logs registered))  ;; its log entries
 ;; prints:
-;;   [{:depth 0, :time ..., :level :info, :value "parsed pear:2"}
+;;   [{:depth 0,
+;;     :time ...,
+;;     :level :info,
+;;     :value "email ok for Ann"}
+;;    {:depth 0, :time ..., :level :info, :value "age ok for Ann"}
 ;;    {:depth 0,
 ;;     :time ...,
 ;;     :level :info,
-;;     :value "priced 2 x pear"}]
+;;     :value "created account for Ann"}]
 
-(spouts/drain-errors (shop/checkout "kiwi:2"))  ;; the error entries of a failed bucket
-;; => [{:kind :reported, :message "no price for kiwi"}]
+(->> (signup/register bob)                          ;; a failed bucket
+     spouts/drain-errors                            ;; its error entries
+     (map (fn [error] (dissoc error :exception))))  ;; each without its exception, which prints at length
+;; => ({:kind :reported, :message "no email for Bob"})
 
-(spouts/drain-meta priced)  ;; its meta
+(spouts/drain-meta registered)  ;; its meta
 ;; => {}
 
-(spouts/drain-id priced)  ;; its id
+(spouts/drain-id registered)  ;; its id
 ;; => "..."
 
-(spouts/drain-name (b/grab 1 :name "order-7"))  ;; the name of a named bucket
-;; => "order-7"
+(spouts/drain-name (b/grab 1 :name "signup-7"))  ;; the name of a named bucket
+;; => "signup-7"
 ```
 
 The id is a 26-character [ULID](https://github.com/ulid/spec), different
 every time, and `drain-timestamp` reads the creation time out of it.
 
 A log entry holds the text (`:value`), its `:level`, its `:time` in epoch
-milliseconds, and its `:depth`, the nesting level (printing indents each level by 4
-spaces, or `:spacing`). An error entry holds a
+milliseconds, and its `:depth`, the nesting level (printing indents each
+level by 4 spaces, or `:spacing`). An error entry holds its `:kind`, a
 `:message`, and an `:exception` or `:data` when there is one.
 
 ## Before: the legacy code
 
-Legacy callers expect a number, or an exception:
+Legacy callers expect a vector of users, or an exception:
 
 ```clojure
-(legacy/order-total ["apple:4" "pear:2"])
-;; => 3.5
+(legacy/register-all [ann dee])
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x pear
+;;   creating account for Ann
+;;   creating account for Dee
 
-(legacy/order-total ["apple:4" "kiwi:2"])
-;; throws: ExceptionInfo: no price for kiwi
+(legacy/register-all [ann bob cy])
+;; throws: ExceptionInfo: no email for Bob
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x kiwi
+;;   creating account for Ann
 ```
 
 ## After: with the drains
 
-New code computes the total with buckets and gives the legacy callers what
-they expect: drain the value on success, turn the errors into an exception
-on failure:
+New code registers the users with buckets and gives the legacy callers
+what they expect: drain the value on success, turn the errors into an
+exception on failure:
 
 ```clojure
-(defn total-for-legacy-callers [lines]
-  (let [priced (b/gather-with shop/checkout lines)                     ;; one bucket for the whole order
-        messages (map :message (spouts/drain-errors priced))]          ;; the messages of its errors
-    (if (b/failed? priced)                                             ;; any errors?
-      (throw (ex-info (str "order failed: " (str/join ", " messages))  ;; yes: the exception legacy callers expect
-                      {:errors (spouts/drain-errors priced)}))
-      (reduce + (map :total (spouts/drain-value priced))))))           ;; no: the total, a plain number
+(defn register-for-legacy-callers [users]
+  (let [registered (b/gather-with signup/register users)                 ;; one bucket for the whole batch
+        messages (map :message (spouts/drain-errors registered))]        ;; the messages of its errors
+    (if (b/failed? registered)                                           ;; any errors?
+      (throw (ex-info (str "sign-up failed: " (str/join ", " messages))  ;; yes: the exception legacy callers expect
+                      {:errors (spouts/drain-errors registered)}))
+      (spouts/drain-value registered))))  ;; no: the users, a plain vector
 
-(total-for-legacy-callers ["apple:4" "pear:2"])
-;; => 3.5
+(register-for-legacy-callers [ann dee])
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 
-(total-for-legacy-callers ["apple:4" "kiwi:2" "fig:1"])
-;; throws: ExceptionInfo: order failed: no price for kiwi, no price for fig
+(register-for-legacy-callers [ann bob cy])
+;; throws: ExceptionInfo: sign-up failed: no email for Bob, Cy is under 18
 ```
 
 Unlike the legacy code, the exception lists every problem, not just the

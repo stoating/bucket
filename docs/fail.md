@@ -5,8 +5,8 @@ the value to `nil`, keeping everything else.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order lines
-  like `["plum:3"]`, printing each line it prices.
+- `legacy/register`: existing code. It checks a user, creates their
+  account and returns the user, printing what it does.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `b/fail`: the function this page is about.
@@ -31,14 +31,14 @@ the value to `nil`, keeping everything else.
 
 ## Before: the legacy code
 
-The legacy code returns a total for any order. A new rule says orders over
-3.00 need approval, and the old code doesn't know about it:
+The legacy code registers any adult with an email. A new rule says users
+over 50 need a second check, and the old code doesn't know about it:
 
 ```clojure
-(legacy/order-total ["plum:3"])
-;; => 3.75
+(legacy/register dee)
+;; => {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;; prints:
-;;   pricing 3 x plum
+;;   creating account for Dee
 ```
 
 ## After: with `fail`
@@ -47,45 +47,45 @@ Call the legacy code through `wrap`, then fail the bucket when the rule is
 broken:
 
 ```clojure
-(defn needs-approval [bucket]
-  (if (> (:value bucket) 3)
-    (b/fail bucket {:message "orders over 3.00 need approval"  ;; the same bucket, failed: value nil
-                   :data {:total (:value bucket)}})            ;; the error keeps the total as data
-    bucket))                                                   ;; small enough: unchanged
+(defn needs-second-check [bucket]
+  (if (> (:age (:value bucket)) 50)
+    (b/fail bucket {:message "users over 50 need a second check"  ;; the same bucket, failed: value nil
+                   :data {:name (:name (:value bucket))}})        ;; the error keeps the name as data
+    bucket))                                                      ;; 50 or under: unchanged
 
-(-> (wrap legacy/order-total ["plum:3"])  ;; call order-total: a new bucket with the result and trace
-    needs-approval                        ;; over 3.00: failed
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+(-> (wrap legacy/register dee)    ;; call register: a new bucket with the result and trace
+    needs-second-check            ;; over 50: failed
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["plum:3"]]
-;;   ... INFO    :    pricing 3 x plum
-;;   ... INFO    :    returning: 3.75
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1 (reported): orders over 3.00 need approval
-;;     data: {:total 3.75}
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :    creating account for Dee
+;;   ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :<-- legacy.signup/register
+;;   error 1/1 (reported): users over 50 need a second check
+;;     data: {:name "Dee"}
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
 The trace of the legacy call is still there, followed by the new error with
-its data. The value is gone, so nothing later in the chain uses a total
-that wasn't approved. A small order passes through unchanged:
+its data. The value is gone, so nothing later in the chain uses a user
+who wasn't checked. A younger user passes through unchanged:
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:2"])  ;; call order-total: a new bucket with the result and trace
-    needs-approval                         ;; under 3.00: unchanged
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
-;; => 1.0
+(-> (wrap legacy/register ann)    ;; call register: a new bucket with the result and trace
+    needs-second-check            ;; 50 or under: unchanged
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:2"]]
-;;   ... INFO    :    pricing 2 x apple
-;;   ... INFO    :    returning: 1.0
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/register
 ;;   === Bucket Value ===
-;;   1.0
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
 ## In code written for bucket
@@ -94,18 +94,19 @@ Inside a step, `fail` reads well when you are already holding the bucket
 you are building:
 
 ```clojure
-(defn limit-order [item]
-  (cond-> (b/grab item)                                              ;; a new bucket holding the item
-    (> (:total item) 3) (b/fail "orders over 3.00 need approval")))  ;; over 3.00: the same bucket, failed
+(defn second-check [user]
+  (cond-> (b/grab user)                                                ;; a new bucket holding the user
+    (> (:age user) 50) (b/fail "users over 50 need a second check")))  ;; over 50: the same bucket, failed
 
-(-> (shop/checkout "plum:3")      ;; a bucket: the plum line, priced at 3.75
-    (b/pass limit-order)          ;; run limit-order on the contents; pour its error into this bucket
+(-> (signup/register dee)         ;; a bucket: Dee, checked and registered
+    (b/pass second-check)         ;; run second-check on the contents; pour its error into this bucket
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed plum:3
-;;   ... INFO    :priced 3 x plum
-;;   error 1/1 (reported): orders over 3.00 need approval
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
+;;   error 1/1 (reported): users over 50 need a second check
 ;;   === Bucket Value ===
 ;;   nil
 ```

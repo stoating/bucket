@@ -1,74 +1,91 @@
 ;; The code the docs build on, loaded by docs/check.clj before any page runs.
-;; Two small shops selling the same fruit:
-;; - legacy.shop is existing code: plain functions that print as they go and
+;; Signing users up, twice over, as in the README:
+;; - legacy.signup is existing code: plain functions that print as they go and
 ;;   throw when something is wrong. It knows nothing about buckets.
-;; - shop is code written for bucket: every step takes a plain value and
+;; - signup is code written for bucket: every step takes a plain value and
 ;;   returns a bucket, logging what it did.
+;; - users holds the four users the examples sign up.
 
-(ns legacy.shop
-  "An existing codebase: plain functions that print and throw."
-  (:require [clojure.string :as str]))
+;; One file holds several namespaces, so their names can't match the file's.
+#_{:clj-kondo/ignore [:namespace-name-mismatch]}
+(ns legacy.signup
+  "An existing codebase: plain functions that print and throw.")
 
-(def catalog {"apple" 0.50 "pear" 0.75 "plum" 1.25})
+(defn check-email
+  "The user, or throws when it has no email."
+  [{:keys [name email] :as user}]
+  (when-not email
+    (throw (ex-info (str "no email for " name) {:name name})))
+  user)
 
-(defn parse-line
-  "\"apple:4\" -> {:sku \"apple\" :qty 4}. Throws on a bad quantity."
-  [line]
-  (let [[sku qty] (str/split line #":")]
-    (when-not (and qty (re-matches #"\d+" qty))
-      (throw (ex-info (str "bad quantity in " (pr-str line)) {:line line})))
-    {:sku sku :qty (parse-long qty)}))
+(defn check-age
+  "The user, or throws when it is under 18."
+  [{:keys [name age] :as user}]
+  (when (< age 18)
+    (throw (ex-info (str name " is under 18") {:name name :age age})))
+  user)
 
-(defn unit-price
-  "The price of one `sku`. Throws for an unknown sku."
-  [sku]
-  (or (catalog sku)
-      (throw (ex-info (str "no price for " sku) {:sku sku}))))
+(defn create-account
+  "The user, active, printing what it does."
+  [user]
+  (println "creating account for" (:name user))
+  (assoc user :active? true))
 
-(defn line-total
-  "The total of one parsed line, printing what it prices."
-  [{:keys [sku qty]}]
-  (println "pricing" qty "x" sku)
-  (* qty (unit-price sku)))
+(defn register
+  "Check a user, then create their account."
+  [user]
+  (-> user
+      check-email
+      check-age
+      create-account))
 
-(defn order-total
-  "The total of order `lines` like [\"apple:4\" \"pear:2\"]."
-  [lines]
-  (->> lines
-       (mapv parse-line)
-       (mapv line-total)
-       (reduce +)))
+(defn register-all
+  "Register every user, in order."
+  [users]
+  (mapv register users))
 
-(ns shop
+#_{:clj-kondo/ignore [:namespace-name-mismatch]}
+(ns signup
   "Code written for bucket: each step takes a plain value and returns a bucket."
   (:require [bucket :as b]
-            [bucket.log :as log]
-            [clojure.string :as str]))
+            [bucket.log :as log]))
 
-(def catalog {"apple" 0.50 "pear" 0.75 "plum" 1.25})
+(defn check-email
+  "Step: a bucket holding the user, or a failed bucket when it has no email."
+  [{:keys [name email] :as user}]
+  (if email
+    (-> (b/grab user)
+        (log/info (str "email ok for " name)))
+    (b/grab nil :errors [(ex-info (str "no email for " name) {:name name})])))
 
-(defn parse-line
-  "Step: \"apple:4\" -> a bucket holding {:sku \"apple\" :qty 4}."
-  [line]
-  (let [[sku qty] (str/split line #":")]
-    (if (and qty (re-matches #"\d+" qty))
-      (-> (b/grab {:sku sku :qty (parse-long qty)})
-          (log/info (str "parsed " line)))
-      (b/grab nil :errors [(str "bad quantity in " (pr-str line))]))))
+(defn check-age
+  "Step: a bucket holding the user, or a failed bucket when it is under 18."
+  [{:keys [name age] :as user}]
+  (if (>= age 18)
+    (-> (b/grab user)
+        (log/info (str "age ok for " name)))
+    (b/grab nil :errors [(ex-info (str name " is under 18") {:name name :age age})])))
 
-(defn price
-  "Step: add the :total of a parsed line."
-  [{:keys [sku qty] :as item}]
-  (if-let [unit (catalog sku)]
-    (-> (b/grab (assoc item :total (* unit qty)))
-        (log/info (str "priced " qty " x " sku)))
-    (b/grab nil :errors [(str "no price for " sku)])))
+(defn create-account
+  "Step: a bucket holding the user, active."
+  [user]
+  (-> (b/grab (assoc user :active? true))
+      (log/info (str "created account for " (:name user)))))
 
-(def checkout
-  "Step: parse a line, then price it."
-  (b/brigade parse-line price))
+(def register
+  "Step: check a user, then create their account."
+  (b/brigade check-email check-age create-account))
 
-(defn add-shipping
-  "A plain function (no bucket): add shipping to a priced line."
-  [item]
-  (update item :total + 4.99))
+(defn greeting
+  "A plain function (no bucket): the welcome message for a user."
+  [user]
+  (str "Welcome, " (:name user) "!"))
+
+#_{:clj-kondo/ignore [:namespace-name-mismatch]}
+(ns users
+  "The users the examples sign up.")
+
+(def ann {:name "Ann" :email "ann@example.com" :age 34})
+(def bob {:name "Bob" :age 40})                          ; no email
+(def cy  {:name "Cy" :email "cy@example.com" :age 15})   ; under 18
+(def dee {:name "Dee" :email "dee@example.com" :age 52})

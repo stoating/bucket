@@ -6,11 +6,13 @@ others.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines, printing each line it prices, and throws at the first bad line.
+- `legacy/register-all` and `legacy/register`: existing code. They sign
+  up a batch of users or one user, printing each account they create, and
+  throw at the first user without an email or under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
-- `shop/checkout`: a step written for bucket that parses and prices a line.
+- `signup/register`: a step written for bucket that checks a user and
+  creates their account.
 - `b/gather`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
@@ -48,66 +50,95 @@ values into one monadic value holding a list. In
 The generic version is `monad/sequence-m`:
 
 ```clojure
-(let [lines (map shop/checkout ["apple:4" "pear:2"])]  ;; one bucket per line, priced
-  (-> (monad/sequence-m bucket-monad/instance lines)   ;; sequence: a new bucket holding the vector of values
-      (spouts/spill :out :stdout)))                    ;; print the bucket; return its value
-;; => [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
+(let [registered (map signup/register [ann dee])]          ;; one bucket per user, registered
+  (-> (monad/sequence-m bucket-monad/instance registered)  ;; sequence: a new bucket holding the vector of values
+      (spouts/spill :out :stdout)))                        ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
 ;;   === Bucket Value ===
-;;   [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 
-(-> (map shop/checkout ["apple:4" "pear:2"])  ;; one bucket per line, priced
-    b/gather                                  ;; a new bucket holding the vector of values
-    (spouts/spill :out :stdout))              ;; print the bucket; return its value
-;; => [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
+(-> (map signup/register [ann dee])  ;; one bucket per user, registered
+    b/gather                         ;; a new bucket holding the vector of values
+    (spouts/spill :out :stdout))     ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
 ;;   === Bucket Value ===
-;;   [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
 The same vector and logs. With two failed inputs:
 
 ```clojure
-(let [lines (map shop/checkout ["apple:4" "kiwi:2" "fig:1"])]  ;; one bucket per line; kiwi and fig fail
-  (-> (monad/sequence-m bucket-monad/instance lines)           ;; sequence: a new bucket holding the vector of values
-      (spouts/spill :out :stdout)))                            ;; print the bucket; return its value
+(let [registered (map signup/register [ann bob cy])]       ;; one bucket per user; Bob and Cy fail
+  (-> (monad/sequence-m bucket-monad/instance registered)  ;; sequence: a new bucket holding the vector of values
+      (spouts/spill :out :stdout)))                        ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (reported): no price for kiwi
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (map shop/checkout ["apple:4" "kiwi:2" "fig:1"])  ;; one bucket per line; kiwi and fig fail
-    b/gather                                          ;; a new bucket holding the vector of values
-    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
-;; => [{:sku "apple", :qty 4, :total 2.0} nil nil]
+(-> (map signup/register [ann bob cy])  ;; one bucket per user; Bob and Cy fail
+    b/gather                            ;; a new bucket holding the vector of values
+    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     nil
+;;     nil]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed kiwi:2
-;;   ... INFO    :parsed fig:1
-;;   error 1/2 (reported): no price for kiwi
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   ... INFO    :email ok for Cy
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/2 (reported): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
-;;   error 2/2 (reported): no price for fig
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
+;;   error 2/2 (reported): ExceptionInfo: Cy is under 18
 ;;     from bucket: ...
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
-;;   [{:sku "apple", :qty 4, :total 2.0} nil nil]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    nil
+;;    nil]
 ```
 
 Bucket ideas that are not part of sequence:
 - **Every input is looked at.** Sequence is built on bind, so it stops at
-  the first failure: the fig's log and error are lost. `gather` collects
+  the first failure: Cy's logs and error are lost. `gather` collects
   them all.
 - **The value keeps what worked**: the vector of values, with `nil` where
   an input failed. The generic version has no value at all.
@@ -116,58 +147,64 @@ Bucket ideas that are not part of sequence:
 
 ## Before: the legacy code
 
-The legacy code works through an order and stops at the first problem.
-The second bad line is never seen:
+The legacy code works through the users and stops at the first problem.
+The second bad user is never seen:
 
 ```clojure
-(legacy/order-total ["apple:4" "kiwi:2" "pear:two"])
-;; throws: ExceptionInfo: bad quantity in "pear:two"
+(legacy/register-all [ann bob cy])
+;; throws: ExceptionInfo: no email for Bob
+;; prints:
+;;   creating account for Ann
 ```
 
-`pear:two` fails when parsing, before anything is priced, so the kiwi
-problem isn't reported either.
+Bob stops the batch, so Cy's problem isn't reported, and nothing says
+that Ann's account was already created.
 
 ## After: with `gather`
 
-Run each line as its own legacy call, wrapped, and gather the buckets:
+Register each user as their own legacy call, wrapped, and gather the
+buckets:
 
 ```clojure
-(let [orders (map (fn [line] (wrap legacy/order-total [line]))  ;; one order-total call per line: one bucket each
-                  ["apple:4" "kiwi:2" "pear:two"])]
-  (-> (b/gather orders)                                         ;; a new bucket holding the totals, with every log and error
-      (spouts/spill :out :stdout)))                             ;; print the bucket; return its value
-;; => [2.0 nil nil]
+(let [registered (map (fn [user] (wrap legacy/register user))  ;; one register call per user: one bucket each
+                      [ann bob cy])]
+  (-> (b/gather registered)          ;; a new bucket holding the users, with every log and error
+      (spouts/spill :out :stdout)))  ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     nil
+;;     nil]
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    returning: 2.0
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["kiwi:2"]]
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["pear:two"]]
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/2 (thrown): ExceptionInfo: no price for kiwi
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/register
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Bob", :age 40}]
+;;   ... INFO    :<-- legacy.signup/register
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :<-- legacy.signup/register
+;;   error 1/2 (thrown): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
-;;     ex-data: {:sku "kiwi"}
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
-;;   error 2/2 (thrown): ExceptionInfo: bad quantity in "pear:two"
+;;   error 2/2 (thrown): ExceptionInfo: Cy is under 18
 ;;     from bucket: ...
-;;     ex-data: {:line "pear:two"}
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
-;;   [2.0 nil nil]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    nil
+;;    nil]
 ```
 
 Both problems are reported, each with the id of the bucket it came from,
-and the logs hold all three calls. The value keeps the apple total that
+and the logs hold all three calls. The value keeps Ann, whose sign-up
 worked.
 
 ## See also

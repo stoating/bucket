@@ -20,22 +20,25 @@ library:
 
 ## The example code
 
-Every page builds on two small shops selling the same fruit, defined in
-[setup.clj](setup.clj):
+Every page builds on the user sign-up from the [README](../README.md),
+written twice, and defined in [setup.clj](setup.clj):
 
-- `legacy.shop` (aliased `legacy`) is existing code: `parse-line`,
-  `unit-price`, `line-total` and `order-total` take and return plain values,
-  print as they go, and throw on bad input.
-- `shop` is the same shop written for bucket: `parse-line` and `price` are
-  steps (value → bucket) that log what they did, `checkout` is the two as a
-  [`brigade`](brigade.md), and `add-shipping` is a plain function.
+- `legacy.signup` (aliased `legacy`) is existing code: `check-email`,
+  `check-age`, `create-account`, `register` and `register-all` take and
+  return users, print as they go, and throw when a check fails.
+- `signup` is the same sign-up written for bucket: `check-email`,
+  `check-age` and `create-account` are steps (value → bucket) that log
+  what they did, `register` is the three as a [`brigade`](brigade.md),
+  and `greeting` is a plain function.
+- `ann`, `bob`, `cy` and `dee` are the users. Bob has no email and Cy is
+  under 18; Ann and Dee sign up fine.
 
 ```clojure no-run
-(legacy/order-total ["apple:4" "pear:2"])  ; => 3.5, prints "pricing 4 x apple" ...
-(legacy/order-total ["kiwi:2"])            ; throws "no price for kiwi"
+(legacy/register-all [ann dee])  ; => both users, active; prints "creating account for Ann" ...
+(legacy/register-all [ann bob])  ; throws "no email for Bob"
 
-(shop/checkout "pear:2")   ; => bucket, value {:sku "pear" :qty 2 :total 1.5}, 2 log lines
-(shop/checkout "kiwi:2")   ; => failed bucket, error "no price for kiwi"
+(signup/register ann)  ; => bucket, value Ann with :active? true, 3 log lines
+(signup/register bob)  ; => failed bucket, error "no email for Bob"
 ```
 
 ## Reading the examples
@@ -49,8 +52,8 @@ result back in, and `pass` pours in the bucket a step returns. `grab`,
 unless its first argument is a bucket, which it then continues.
 
 ```clojure no-run
-(-> (b/grab "pear:2")             ;; a new bucket holding "pear:2"
-    (b/pass shop/parse-line)      ;; run parse-line on the contents; pour its result and logs into this bucket
+(-> (b/grab ann)                  ;; a new bucket holding Ann
+    (b/pass signup/check-email)   ;; run check-email on the contents; pour its result and logs into this bucket
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ```
 

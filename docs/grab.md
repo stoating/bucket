@@ -5,8 +5,8 @@ how a step returns its result.
 
 ## What this page calls
 
-- `legacy/parse-line`: existing code. It turns `"apple:4"` into
-  `{:sku "apple" :qty 4}` and throws on a bad quantity.
+- `legacy/check-email`: existing code. It returns the user when they have
+  an email, and throws when they don't.
 - `b/grab`: the function this page is about.
 - `log/info`: adds an `:info` line to a bucket's logs.
 - `b/print`: prints the whole bucket, every key (see [`print`](print.md)).
@@ -28,8 +28,9 @@ how a step returns its result.
 2. the `:value` you gave (the first argument is always the value, so
    `(b/grab :meta)` holds the keyword `:meta`);
 3. `:logs` and `:errors`, empty unless given. An error may be a string, an
-   exception or a map; each becomes an entry like `{:message "..."}`. Any
-   error at all marks the bucket failed;
+   exception or a map; each becomes an entry like
+   `{:kind :reported :message "..."}`. Any error at all marks the bucket
+   failed;
 4. `:meta`, a map for your own data (default `{}`), and `:name` only when
    you give one.
 
@@ -43,23 +44,23 @@ value in the monad, with nothing else. The generic version is `monad/pure`
 on the bare Bucket instance:
 
 ```clojure
-(-> (monad/pure bucket-monad/instance {:sku "apple" :qty 4})  ;; pure: a new bucket holding the map
-    (b/print :out :stdout))                                   ;; print every key of the bucket
+(-> (monad/pure bucket-monad/instance ann)  ;; pure: a new bucket holding Ann
+    (b/print :out :stdout))                 ;; print every key of the bucket
 ;; prints:
 ;;   === Bucket ===
 ;;   {:id "...",
 ;;    :meta {},
-;;    :value {:sku "apple", :qty 4},
+;;    :value {:name "Ann", :email "ann@example.com", :age 34},
 ;;    :logs [],
 ;;    :errors []}
 
-(-> (b/grab {:sku "apple" :qty 4})  ;; grab: a new bucket holding the map
-    (b/print :out :stdout))         ;; print every key of the bucket
+(-> (b/grab ann)             ;; grab: a new bucket holding Ann
+    (b/print :out :stdout))  ;; print every key of the bucket
 ;; prints:
 ;;   === Bucket ===
 ;;   {:id "...",
 ;;    :meta {},
-;;    :value {:sku "apple", :qty 4},
+;;    :value {:name "Ann", :email "ann@example.com", :age 34},
 ;;    :logs [],
 ;;    :errors []}
 ```
@@ -74,8 +75,8 @@ The two make the same bucket. Bucket ideas that are not part of pure:
 ## Before: the legacy code
 
 ```clojure
-(legacy/parse-line "apple:4")
-;; => {:sku "apple", :qty 4}
+(legacy/check-email ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 The result is just a map. Nothing records where it came from or what
@@ -87,25 +88,25 @@ Grab the result at the point where new code starts using it, and give it a
 name and some meta to travel with it:
 
 ```clojure
-(-> (legacy/parse-line "apple:4")                    ;; the legacy result, a plain map
-    (b/grab :name "line-1" :meta {:source :legacy})  ;; a new bucket holding it, with a name and meta
+(-> (legacy/check-email ann)                         ;; the legacy result, a plain map
+    (b/grab :name "signup" :meta {:source :legacy})  ;; a new bucket holding it, with a name and meta
     (b/print :out :stdout))                          ;; print every key of the bucket
 ;; prints:
 ;;   === Bucket ===
 ;;   {:id "...",
 ;;    :meta {:source :legacy},
-;;    :value {:sku "apple", :qty 4},
+;;    :value {:name "Ann", :email "ann@example.com", :age 34},
 ;;    :logs [],
 ;;    :errors [],
-;;    :name "line-1"}
+;;    :name "signup"}
 ```
 
 `grab` doesn't protect the call inside it: the legacy function runs before
 `grab` does, so its exception escapes:
 
 ```clojure
-(b/grab (legacy/parse-line "apple:four"))  ;; parse-line throws before grab is called
-;; throws: ExceptionInfo: bad quantity in "apple:four"
+(b/grab (legacy/check-email bob))  ;; check-email throws before grab is called
+;; throws: ExceptionInfo: no email for Bob
 ```
 
 To turn a throw into an error, call the legacy function through
@@ -114,29 +115,29 @@ To turn a throw into an error, call the legacy function through
 ## In code written for bucket
 
 A step returns its result with `grab`: the value with a log line when it
-worked, `nil` with an error when it didn't. This is how `shop/price` is
-written:
+worked, `nil` with an error when it didn't. This is how `signup/check-email`
+is written. Here is one more check in the same style:
 
 ```clojure
-(defn reserve-stock [{:keys [sku qty] :as item}]
-  (if (<= qty 10)
-    (-> (b/grab (assoc item :reserved true))                   ;; worked: a new bucket holding the item
-        (log/info (str "reserved " qty " x " sku)))            ;; with a log line saying what was done
-    (b/grab nil :errors [(str "only 10 " sku " in stock")])))  ;; didn't: a new failed bucket, value nil
+(defn check-name [{:keys [name] :as user}]
+  (if (seq name)
+    (-> (b/grab user)                                ;; worked: a new bucket holding the user
+        (log/info (str "name ok for " name)))        ;; with a log line saying what was checked
+    (b/grab nil :errors ["the user has no name"])))  ;; didn't: a new failed bucket, value nil
 
-(-> (reserve-stock {:sku "apple" :qty 4})  ;; the step's bucket
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
-;; => {:sku "apple", :qty 4, :reserved true}
+(-> (check-name ann)              ;; the step's bucket
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :reserved 4 x apple
+;;   ... INFO    :name ok for Ann
 ;;   === Bucket Value ===
-;;   {:sku "apple", :qty 4, :reserved true}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 
-(-> (reserve-stock {:sku "apple" :qty 40})  ;; the step's bucket, failed
-    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+(-> (check-name {:email "nobody@example.com" :age 20})  ;; the step's bucket, failed
+    (spouts/spill :out :stdout))                        ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (reported): only 10 apple in stock
+;;   error 1/1 (reported): the user has no name
 ;;   === Bucket Value ===
 ;;   nil
 ```

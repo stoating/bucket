@@ -2,17 +2,17 @@
 
 A legacy file doesn't have to move to bucket all at once, or all the same
 way. This page takes one existing namespace and gives each function the
-wrapper that fits it: the steps of an order become traced bucket steps,
-and a plain lookup becomes a function returning an Either (a value, or why
+wrapper that fits it: the steps of a sign-up become traced bucket steps,
+and a plain check becomes a function returning an Either (a value, or why
 there isn't one). The file itself isn't changed, so the code already
 calling it keeps working.
 
 ## What this page calls
 
-- `legacy.shop` (aliased `legacy`): the existing file. `parse-line` turns
-  `"pear:2"` into `{:sku "pear" :qty 2}`, `unit-price` looks a price up,
-  `line-total` prices a parsed line (printing as it goes), and
-  `order-total` does all of it for an order. They throw on bad input.
+- `legacy.signup` (aliased `legacy`): the existing file. `check-email` and
+  `check-age` return the user or throw, `create-account` activates the
+  user (printing as it goes), and `register` and `register-all` do all of
+  it for one user or many.
 - `wrap-ns`: every function of a namespace, as traced bucket steps (see
   [`wrap-ns`](wrap-ns.md)).
 - `instrument/instrument-ns`: every function of a namespace, made to
@@ -30,27 +30,27 @@ calling it keeps working.
 ## Before: the legacy file
 
 ```clojure
-(legacy/unit-price "pear")
-;; => 0.75
+(legacy/check-email ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 
-(legacy/unit-price "kiwi")
-;; throws: ExceptionInfo: no price for kiwi
+(legacy/check-email bob)
+;; throws: ExceptionInfo: no email for Bob
 
-(-> "pear:2"
-    legacy/parse-line
-    legacy/line-total)
-;; => 1.5
+(-> ann
+    legacy/check-age
+    legacy/create-account)
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 2 x pear
+;;   creating account for Ann
 ```
 
 ## Choosing what goes where
 
 | Function | Becomes | Why |
 |---|---|---|
-| `parse-line`, `line-total` | bucket steps (`wrap-ns`) | they are the steps of an order: we want every call traced, its printed output kept, and a failure to stop the steps after it |
-| `unit-price` | Either (`instrument-ns`) | a pure lookup, called on its own to check prices: the answer is a price or a reason, and a trace would be noise |
-| `order-total` | left as it is | it calls the others itself; existing callers keep using it |
+| `check-age`, `create-account` | bucket steps (`wrap-ns`) | they are the steps of a sign-up: we want every call traced, its printed output kept, and a failure to stop the steps after it |
+| `check-email` | Either (`instrument-ns`) | a pure check, also called on its own to validate a form: the answer is the user or a reason, and a trace would be noise |
+| `register`, `register-all` | left as they are | they call the others themselves; existing callers keep using them |
 
 ## The bucket functions
 
@@ -58,26 +58,26 @@ calling it keeps working.
 bucket steps:
 
 ```clojure
-(def order-steps (-> (wrap-ns 'legacy.shop)                     ;; every function of legacy.shop, as a traced step
-                     (select-keys [:parse-line :line-total])))  ;; keep the two order steps
+(def signup-steps (-> (wrap-ns 'legacy.signup)                      ;; every function of legacy.signup, as a traced step
+                      (select-keys [:check-age :create-account])))  ;; keep the two sign-up steps
 
-(-> (b/grab "pear:2")                   ;; a new bucket holding "pear:2"
-    (b/pass (:parse-line order-steps))  ;; run parse-line on the contents, traced; pour its result and trace in
-    (b/pass (:line-total order-steps))  ;; run line-total on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
-;; => 1.5
+(-> (b/grab ann)                             ;; a new bucket holding Ann
+    (b/pass (:check-age signup-steps))       ;; run check-age on the contents, traced; pour its result and trace in
+    (b/pass (:create-account signup-steps))  ;; run create-account on the contents, traced; pour its result and trace in
+    (spouts/spill :out :stdout))             ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:2"]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "pear", :qty 2}]
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 1.5
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... INFO    :--> legacy.signup/create-account
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/create-account
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
 ## The Either functions
@@ -97,29 +97,30 @@ into `[:left reason]`:
     (throw-error [_ failure] [:left (if (instance? Throwable failure) (ex-message failure) failure)])
     (catch-error [_ result handler] (if (= :left (first result)) (handler (second result)) result))))
 
-(def lookups (-> (instrument/instrument-ns either 'legacy.shop)  ;; every function of legacy.shop, returning an Either
-                 (select-keys [:unit-price])))                   ;; keep the lookup
+(def checks (-> (instrument/instrument-ns either 'legacy.signup)  ;; every function of legacy.signup, returning an Either
+                (select-keys [:check-email])))                    ;; keep the check
 
-(map (:unit-price lookups) ["apple" "kiwi"])
-;; => ([:right 0.5] [:left "no price for kiwi"])
+(map (:check-email checks) [ann bob])
+;; => ([:right {:name "Ann", :email "ann@example.com", :age 34}]
+;;     [:left "no email for Bob"])
 ```
 
-No exception, no logs: a price or the reason there isn't one. Either's
+No exception, no logs: the user or the reason there isn't one. Either's
 own operations work on the result, and skip a failure:
 
 ```clojure
-(monad/fmap either (fn [unit] (* 2 unit)) ((:unit-price lookups) "pear"))
-;; => [:right 1.5]
+(monad/fmap either :email ((:check-email checks) ann))
+;; => [:right "ann@example.com"]
 
-(monad/fmap either (fn [unit] (* 2 unit)) ((:unit-price lookups) "kiwi"))
-;; => [:left "no price for kiwi"]
+(monad/fmap either :email ((:check-email checks) bob))
+;; => [:left "no email for Bob"]
 ```
 
 ## Other ways to instrument a file
 
 `instrument-ns` returns an ordinary map: its keys are the functions' names
-as keywords, its values the instrumented functions, so `(:unit-price
-lookups)` is the instrumented `unit-price`. Nothing is added to the
+as keywords, its values the instrumented functions, so `(:check-email
+checks)` is the instrumented `check-email`. Nothing is added to the
 namespace.
 The monad you pass decides what the functions return, so the same file can
 be instrumented in other ways.
@@ -128,10 +129,10 @@ be instrumented in other ways.
 single function:
 
 ```clojure
-(def price-of (instrument/instrument either legacy/unit-price))  ;; unit-price, returning an Either
+(def email-check (instrument/instrument either legacy/check-email))  ;; check-email, returning an Either
 
-(price-of "plum")
-;; => [:right 1.25]
+(email-check dee)
+;; => [:right {:name "Dee", :email "dee@example.com", :age 52}]
 ```
 
 **As buckets, bare.** The Bucket monad (`bucket-monad/instance`) goes
@@ -139,24 +140,24 @@ where `either` went. Each function returns a bucket holding its result, or
 failed with its exception, with no logs:
 
 ```clojure
-(def bucket-lookups (-> (instrument/instrument-ns bucket-monad/instance 'legacy.shop)  ;; every function of legacy.shop, returning a bucket
-                        (select-keys [:unit-price])))                                  ;; keep the lookup
+(def bucket-checks (-> (instrument/instrument-ns bucket-monad/instance 'legacy.signup)  ;; every function of legacy.signup, returning a bucket
+                       (select-keys [:check-email])))                                   ;; keep the check
 
-(-> ((:unit-price bucket-lookups) "pear")  ;; call unit-price: a new bucket holding the price
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
-;; => 0.75
+(-> ((:check-email bucket-checks) ann)  ;; call check-email: a new bucket holding the user
+    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   === Bucket Value ===
-;;   0.75
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 
-(-> ((:unit-price bucket-lookups) "kiwi")  ;; call unit-price: it throws; a new bucket with the error
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+(-> ((:check-email bucket-checks) bob)  ;; call check-email: it throws; a new bucket with the error
+    (spouts/spill :out :stdout))        ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -168,20 +169,20 @@ that carries a log (`monad.writer/MonadWriter`): the Bucket monad does,
 Either doesn't. The lines are plain, one per event of the call:
 
 ```clojure
-(def traced-lookups (-> (instrument/instrument-ns bucket-monad/instance 'legacy.shop instrument/traced)  ;; every function, returning a traced bucket
-                        (select-keys [:line-total])))                                                    ;; keep line-total
+(def traced-steps (-> (instrument/instrument-ns bucket-monad/instance 'legacy.signup instrument/traced)  ;; every function, returning a traced bucket
+                      (select-keys [:create-account])))                                                  ;; keep create-account
 
-(-> ((:line-total traced-lookups) {:sku "pear" :qty 2})  ;; call line-total: a new bucket, one log entry per event
-    (spouts/spill :out :stdout))                         ;; print the bucket; return its value
-;; => 1.5
+(-> ((:create-account traced-steps) ann)  ;; call create-account: a new bucket, one log entry per event
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :args: [{:sku "pear", :qty 2}]
-;;   ... INFO    :pricing 2 x pear
-;;   ... INFO    :returning: 1.5
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/create-account
+;;   ... INFO    :args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :creating account for Ann
+;;   ... INFO    :returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/create-account
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
 **As bucket steps, with `wrap-ns`**, as in [The bucket
@@ -192,28 +193,28 @@ nest the calls made inside, redact secrets, and call through the var. The
 bare version passes a bucket argument to the legacy code as it is:
 
 ```clojure
-(-> ((:unit-price bucket-lookups) (b/grab "pear"))  ;; the bucket itself reaches unit-price: no price for it
-    b/failed?)                                      ;; did it fail?
+(-> ((:check-email bucket-checks) (b/grab ann))  ;; the bucket itself reaches check-email: it has no :email
+    b/failed?)                                   ;; did it fail?
 ;; => true
 
-(-> ((:unit-price (wrap-ns 'legacy.shop)) (b/grab "pear"))  ;; wrap-ns uses the bucket's contents, "pear"
+(-> ((:check-email (wrap-ns 'legacy.signup)) (b/grab ann))  ;; wrap-ns uses the bucket's contents, Ann
     (spouts/spill :out :stdout))                            ;; print the bucket; return its value
-;; => 0.75
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/unit-price
-;;   ... INFO    :    args: ["pear"]
-;;   ... INFO    :    returning: 0.75
-;;   ... INFO    :<-- legacy.shop/unit-price
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-email
 ;;   === Bucket Value ===
-;;   0.75
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 ## Using them together
 
-The two halves meet where a bucket step needs the lookup. A small
-function turns an Either into a bucket: a `:right` value is grabbed, a
-`:left` reason becomes the bucket's error. With it, the lookup becomes a
-step that checks the price before anything is priced:
+The two halves meet where a bucket step needs the check. A small function
+turns an Either into a bucket: a `:right` value is grabbed, a `:left`
+reason becomes the bucket's error. With it, the check becomes the first
+step of a sign-up:
 
 ```clojure
 (defn either->bucket [[side detail]]
@@ -221,45 +222,43 @@ step that checks the price before anything is priced:
     (b/grab detail)
     (b/grab nil :errors [detail])))
 
-(defn check-price
-  "Step: the parsed line, if its sku has a price."
-  [line]
-  (let [unit-price (:unit-price lookups)]
-    (->> (unit-price (:sku line))           ;; look the price up: an Either
-         (monad/fmap either (fn [_] line))  ;; Either's fmap: on a price, hold the line instead
-         either->bucket)))                  ;; as a bucket: the line, or the reason as the error
+(defn check-email
+  "Step: the user, if they have an email."
+  [user]
+  (let [email-check (:check-email checks)]
+    (-> (email-check user)  ;; check the email: an Either
+        either->bucket)))   ;; as a bucket: the user, or the reason as the error
 
-(-> (b/grab "kiwi:2")                   ;; a new bucket holding "kiwi:2"
-    (b/pass (:parse-line order-steps))  ;; run parse-line on the contents, traced; pour its result and trace in
-    (b/pass check-price)                ;; run check-price on the contents: no price; its error is poured in
-    (b/pass (:line-total order-steps))  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+(-> (b/grab bob)                             ;; a new bucket holding Bob
+    (b/pass check-email)                     ;; run check-email on the contents: no email; its error is poured in
+    (b/pass (:check-age signup-steps))       ;; failed: skipped, with a warning
+    (b/pass (:create-account signup-steps))  ;; failed: skipped, with a warning
+    (spouts/spill :out :stdout))             ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["kiwi:2"]
-;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... WARNING :skipped pass legacy.shop/line-total: the bucket has 1 error
-;;   error 1/1 (reported): no price for kiwi
+;;   ... WARNING :skipped pass legacy.signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass legacy.signup/create-account: the bucket has 1 error
+;;   error 1/1 (reported): no email for Bob
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
-`line-total` never ran, so nothing was priced or printed: the bucket says
-why in one error, after the trace of what did run.
+`create-account` never ran, so no account was created and nothing was
+printed: the bucket says why in one error, after the steps that were
+skipped.
 
 ## The legacy file still works
 
-Nothing above changed `legacy.shop`. Its functions still call each other
+Nothing above changed `legacy.signup`. Its functions still call each other
 with plain values, and existing callers get what they always got:
 
 ```clojure
-(legacy/order-total ["apple:4" "pear:2"])
-;; => 3.5
+(legacy/register-all [ann dee])
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x pear
+;;   creating account for Ann
+;;   creating account for Dee
 ```
 
 ## See also

@@ -5,10 +5,11 @@
 
 ## What this page calls
 
-- `legacy/parse-line`: existing code. It turns `"apple:4"` into
-  `{:sku "apple" :qty 4}` and throws on a bad quantity.
+- `legacy/register`: existing code. It checks a user and creates their
+  account, printing what it does, and throws when a check fails.
 - `wrap`: turns a legacy function into a step (see [`wrap`](wrap.md)).
-- `shop/checkout`: a step written for bucket that parses and prices a line.
+- `signup/register`: a step written for bucket that checks a user and
+  creates their account.
 - `b/gather-with`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
@@ -36,85 +37,113 @@ same options as `gather`.
 a list, then sequence. The generic version is `monad/map-m`:
 
 ```clojure
-(let [lines ["apple:4" "kiwi:2" "fig:1"]]                      ;; kiwi and fig have no price
-  (-> (monad/map-m bucket-monad/instance shop/checkout lines)  ;; mapM: checkout each line, then sequence
-      (spouts/spill :out :stdout)))                            ;; print the bucket; return its value
+(let [users [ann bob cy]]                                        ;; Bob has no email, Cy is under 18
+  (-> (monad/map-m bucket-monad/instance signup/register users)  ;; mapM: register each user, then sequence
+      (spouts/spill :out :stdout)))                              ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (reported): no price for kiwi
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (b/gather-with shop/checkout ["apple:4" "kiwi:2" "fig:1"])  ;; checkout each line; a new bucket holding the vector of values
-    (spouts/spill :out :stdout))                                ;; print the bucket; return its value
-;; => [{:sku "apple", :qty 4, :total 2.0} nil nil]
+(-> (b/gather-with signup/register [ann bob cy])  ;; register each user; a new bucket holding the vector of values
+    (spouts/spill :out :stdout))                  ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     nil
+;;     nil]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed kiwi:2
-;;   ... INFO    :parsed fig:1
-;;   error 1/2 (reported): no price for kiwi
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   ... INFO    :email ok for Cy
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/2 (reported): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
-;;   error 2/2 (reported): no price for fig
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
+;;   error 2/2 (reported): ExceptionInfo: Cy is under 18
 ;;     from bucket: ...
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
-;;   [{:sku "apple", :qty 4, :total 2.0} nil nil]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    nil
+;;    nil]
 ```
 
 Bucket ideas that are not part of mapM:
 - **Every item is looked at.** The generic version stops at the first
-  failure (the fig is never reported); `gather-with` reports both, tagged
-  with the bucket they came from, and keeps the apple's result.
+  failure (Cy is never reported); `gather-with` reports both, tagged with
+  the bucket they came from, and keeps Ann's result.
 - **Each call is protected**: a step that throws fails its own item, not
   the whole batch.
 - **Options** choose how logs, meta and errors combine.
 
 ## Before: the legacy code
 
-Parsing a batch with the legacy code stops at the first bad line:
+Registering a batch with the legacy code stops at the first bad user:
 
 ```clojure
-(mapv legacy/parse-line ["apple:4" "pear:two" "plum:x"])
-;; throws: ExceptionInfo: bad quantity in "pear:two"
+(mapv legacy/register [ann bob cy])
+;; throws: ExceptionInfo: no email for Bob
+;; prints:
+;;   creating account for Ann
 ```
 
 ## After: with `gather-with`
 
 A wrapped legacy function is a step, so the batch runs to the end and
-reports every bad line, with each call traced:
+reports every bad user, with each call traced:
 
 ```clojure
-(-> (b/gather-with (wrap legacy/parse-line) ["apple:4" "pear:two" "plum:x"])  ;; parse each line, traced; one bucket for all
-    (spouts/spill :out :stdout))                                              ;; print the bucket; return its value
-;; => [{:sku "apple", :qty 4} nil nil]
+(-> (b/gather-with (wrap legacy/register) [ann bob cy])  ;; register each user, traced; one bucket for all
+    (spouts/spill :out :stdout))                         ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     nil
+;;     nil]
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["apple:4"]
-;;   ... INFO    :    returning: {:sku "apple", :qty 4}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:two"]
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["plum:x"]
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/2 (thrown): ExceptionInfo: bad quantity in "pear:two"
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/register
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Bob", :age 40}]
+;;   ... INFO    :<-- legacy.signup/register
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :<-- legacy.signup/register
+;;   error 1/2 (thrown): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
-;;     ex-data: {:line "pear:two"}
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
-;;   error 2/2 (thrown): ExceptionInfo: bad quantity in "plum:x"
+;;   error 2/2 (thrown): ExceptionInfo: Cy is under 18
 ;;     from bucket: ...
-;;     ex-data: {:line "plum:x"}
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "plum:x"
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
-;;   [{:sku "apple", :qty 4} nil nil]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    nil
+;;    nil]
 ```
 
 ## In code written for bucket
@@ -123,30 +152,40 @@ With a step written for bucket, one bucket holds the whole batch: every
 item's log lines in order, and the vector of results:
 
 ```clojure
-(-> (b/gather-with shop/checkout ["apple:4" "pear:2"])  ;; checkout each line; a new bucket holding the vector of values
-    (spouts/spill :out :stdout))                        ;; print the bucket; return its value
-;; => [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
+(-> (b/gather-with signup/register [ann dee])  ;; register each user; a new bucket holding the vector of values
+    (spouts/spill :out :stdout))               ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
 ;;   === Bucket Value ===
-;;   [{:sku "apple", :qty 4, :total 2.0} {:sku "pear", :qty 2, :total 1.5}]
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
 `:errors :take-first` reports only the first failure, when the rest would
 be noise:
 
 ```clojure
-(-> (b/gather-with shop/checkout ["kiwi:2" "fig:1"] :errors :take-first)  ;; both fail; keep only the first error
-    (spouts/spill :out :stdout))                                          ;; print the bucket; return its value
+(-> (b/gather-with signup/register [bob cy] :errors :take-first)  ;; both fail; keep only the first error
+    (spouts/spill :out :stdout))                                  ;; print the bucket; return its value
 ;; => [nil nil]
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   ... INFO    :parsed fig:1
-;;   error 1/1 (reported): no price for kiwi
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   ... INFO    :email ok for Cy
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   [nil nil]
 ```
@@ -157,14 +196,20 @@ effects there either. The result carries that failure's errors, the logs
 before it and a nil value:
 
 ```clojure
-(-> (b/gather-with shop/checkout ["apple:4" "kiwi:2" "pear:2"] :fail-fast? true)  ;; stop at kiwi; pear is never checked out
-    (spouts/spill :out :stdout))                                                  ;; print the bucket; return its value
+(-> (b/gather-with signup/register [ann bob dee] :fail-fast? true)  ;; stop at Bob; Dee is never registered
+    (spouts/spill :out :stdout))                                    ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (reported): no price for kiwi
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```

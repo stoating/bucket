@@ -34,9 +34,10 @@
     [bucket.wrap :refer [wrap wrap-ns]]
     [monad.instrument :as instrument]
     [clojure.string :as str]
-    [legacy.shop :as legacy]
+    [legacy.signup :as legacy]
     [monad]
-    [shop]])
+    [signup]
+    [users :refer [ann bob cy dee]]])
 
 (def block-pattern #"(?s)```clojure( no-run)?\n(.*?)```")
 

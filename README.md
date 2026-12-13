@@ -1,14 +1,22 @@
 # Bucket
 
-Errors as values for Clojure, with a record of what happened attached.
+Errors and logs as values for Clojure: every bucket carries a value
+together with its own logs, errors and metadata.
 
-Bucket can trace existing code without changing it, so you can see what a
-legacy function did, with which arguments, before you touch it. When you do
-change it, bucket gives it a deeper structure: a bucket is a plain map that
-carries a value along with its logs, its errors and any metadata you add.
-Each step of a pipeline adds to the bucket. Once a step fails, the steps
-after it are skipped, and each skip is logged. At the end you **spill** the
-bucket: you get the value, and the logs and errors are printed or saved.
+A bucket is a plain map. Its value travels with the log of how it was made,
+the errors if something failed, and any metadata you attach, such as a
+request id, a user or a job name. Each step of a pipeline adds to the
+bucket. Once a step fails, the steps after it are skipped, and each skip is
+logged. Nothing is thrown at you: failures are data you can look at,
+combine and recover from.
+
+At the end you **spill** the bucket: you get the value, and its logs and
+errors go where you need them. Print them to the console, write them to
+files, or both, as readable text or as JSON lines, Elastic Common Schema or
+OpenTelemetry for your monitoring.
+
+Bucket can also trace existing code without changing it, so you can see
+what a legacy function did, with which arguments, before you touch it.
 
 Underneath, a bucket is a monad: an error monad and a writer monad in one.
 Failures short-circuit the steps after them, and logs and metadata pile up

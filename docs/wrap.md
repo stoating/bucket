@@ -6,9 +6,9 @@ what it returned, or the exception it threw.
 
 ## What this page calls
 
-- `legacy/order-total` and `legacy/parse-line`: existing code. They take
-  and return plain values, print as they go, and throw on bad input.
-- `shop/checkout`, `shop/add-shipping`: a step and a plain function
+- `legacy/register-all` and `legacy/check-email`: existing code. They take
+  and return users, print as they go, and throw when a check fails.
+- `signup/register`, `signup/greeting`: a step and a plain function
   written for bucket.
 - `wrap`: the function this page is about.
 - `secret/mark`: marks a value as secret.
@@ -60,38 +60,37 @@ call: `-->`, `args:`, each printed line, `returning:` and `<--`.
 `wrap` is `instrument/traced` on the Bucket monad:
 
 ```clojure
-(def traced-order-total (instrument/traced bucket-monad/instance legacy/order-total))  ;; traced: order-total, returning buckets
+(def traced-register-all (instrument/traced bucket-monad/instance legacy/register-all))  ;; traced: register-all, returning buckets
 
-(-> (traced-order-total ["apple:4" "kiwi:2"])  ;; call order-total: a new bucket, one log entry per event
-    (spouts/spill :out :stdout))               ;; print the bucket; return its value
+(-> (traced-register-all [ann bob])  ;; call register-all: a new bucket, one log entry per event
+    (spouts/spill :out :stdout))     ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :pricing 4 x apple
-;;   ... INFO    :pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :args: [[{:name "Ann", :email "ann@example.com", :age 34} {:name "Bob", :age 40}]]
+;;   ... INFO    :creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])  ;; the same call through wrap
-    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
+(-> (wrap legacy/register-all [ann bob])  ;; the same call through wrap
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -114,17 +113,17 @@ The same events, the same error. Bucket ideas that are not part of
 ## Before: the legacy code
 
 ```clojure
-(legacy/order-total ["apple:4" "pear:2"])
-;; => 3.5
+(legacy/register-all [ann dee])
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x pear
+;;   creating account for Ann
+;;   creating account for Dee
 
-(legacy/order-total ["apple:4" "kiwi:2"])
-;; throws: ExceptionInfo: no price for kiwi
+(legacy/register-all [ann bob])
+;; throws: ExceptionInfo: no email for Bob
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x kiwi
+;;   creating account for Ann
 ```
 
 ## After: with `wrap`
@@ -132,32 +131,36 @@ The same events, the same error. Bucket ideas that are not part of
 The same calls, unchanged, wrapped:
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
-    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
-;; => 3.5
+(-> (wrap legacy/register-all [ann dee])  ;; call register-all: a new bucket with the result and trace
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "pear:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 3.5
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    creating account for Dee
+;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;                                {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
-;;   3.5
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 
-(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])  ;; order-total throws: a new bucket with the trace and the error
-    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
+(-> (wrap legacy/register-all [ann bob])  ;; register-all throws: a new bucket with the trace and the error
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -186,35 +189,35 @@ named in `:secret-keys`, are logged as `<redacted>`:
 ;;   === Bucket Value ===
 ;;   {:charged 2.0, :last4 "4242"}
 
-(-> (wrap {:secret-keys #{:card}} identity {:user "ann" :card "4242 4242 4242 4242"})  ;; :card is redacted in the logs
+(-> (wrap {:secret-keys #{:card}} identity {:user "Ann" :card "4242 4242 4242 4242"})  ;; :card is redacted in the logs
     (spouts/spill :out :stdout))                                                       ;; print the bucket; return its value
-;; => {:user "ann", :card "4242 4242 4242 4242"}
+;; => {:user "Ann", :card "4242 4242 4242 4242"}
 ;; prints:
 ;;   ... INFO    :--> clojure.core/identity
-;;   ... INFO    :    args: [{:user "ann", :card <redacted>}]
-;;   ... INFO    :    returning: {:user "ann", :card <redacted>}
+;;   ... INFO    :    args: [{:user "Ann", :card <redacted>}]
+;;   ... INFO    :    returning: {:user "Ann", :card <redacted>}
 ;;   ... INFO    :<-- clojure.core/identity
 ;;   === Bucket Value ===
-;;   {:user "ann", :card "4242 4242 4242 4242"}
+;;   {:user "Ann", :card "4242 4242 4242 4242"}
 ```
 
 `(wrap f)` makes a reusable, safe version of a legacy function, which is
 also a step for [`pass`](pass.md):
 
 ```clojure
-(def parse-line (wrap legacy/parse-line))  ;; parse-line, returning a traced bucket
+(def check-email (wrap legacy/check-email))  ;; check-email, returning a traced bucket
 
-(-> (parse-line "pear:two")       ;; it throws: a new bucket with the trace and the error
+(-> (check-email bob)             ;; it throws: a new bucket with the trace and the error
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:two"]
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
-;;     ex-data: {:line "pear:two"}
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Bob", :age 40}]
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -226,20 +229,21 @@ Wrapping a plain function makes it a step, with its call traced next to
 the logs of the steps around it:
 
 ```clojure
-(-> (b/grab "pear:2")                  ;; a new bucket holding "pear:2"
-    (b/pass shop/checkout)             ;; run checkout on the contents; pour its result and logs into this bucket
-    (b/pass (wrap shop/add-shipping))  ;; run add-shipping on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))       ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2, :total 6.49}
+(-> (b/grab ann)                     ;; a new bucket holding Ann
+    (b/pass signup/register)         ;; run register on the contents; pour its result and logs into this bucket
+    (b/pass (wrap signup/greeting))  ;; run greeting on the contents, traced; pour its result and trace in
+    (spouts/spill :out :stdout))     ;; print the bucket; return its value
+;; => "Welcome, Ann!"
 ;; prints:
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
-;;   ... INFO    :--> shop/add-shipping
-;;   ... INFO    :    args: [{:sku "pear", :qty 2, :total 1.5}]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2, :total 6.49}
-;;   ... INFO    :<-- shop/add-shipping
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... INFO    :--> signup/greeting
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}]
+;;   ... INFO    :    returning: "Welcome, Ann!"
+;;   ... INFO    :<-- signup/greeting
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :total 6.49}
+;;   "Welcome, Ann!"
 ```
 
 ## See also

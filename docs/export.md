@@ -9,8 +9,8 @@ traced as OpenTelemetry spans. `bucket.export` gives the same data as maps.
 
 ## What this page calls
 
-- `legacy/parse-line`, `legacy/order-total`: existing code. They take and
-  return plain values, print as they go, and throw on bad input.
+- `legacy/check-email`, `legacy/register-all`: existing code. They take
+  and return users, print as they go, and throw when a check fails.
 - `wrap`: calls a function and returns a bucket with the call traced.
 - `b/with-funnels`, `b/fill`: trace the calls a function makes into a
   namespace (see [`with-funnels`](with-funnels.md)).
@@ -66,8 +66,8 @@ bucket doesn't have.
 ## Before: the legacy code
 
 ```clojure
-(legacy/parse-line "pear:two")
-;; throws: ExceptionInfo: bad quantity in "pear:two"
+(legacy/check-email bob)
+;; throws: ExceptionInfo: no email for Bob
 ```
 
 ## After: with `:format`
@@ -75,60 +75,65 @@ bucket doesn't have.
 Plain JSON lines, one per log entry and error:
 
 ```clojure
-(-> (wrap legacy/parse-line "pear:two")  ;; call parse-line: it throws; a failed bucket with the trace
-    (spouts/spill :out :stdout           ;; print the logs and errors as JSON lines; return the value
+(-> (wrap legacy/check-email bob)  ;; call check-email: it throws; a failed bucket with the trace
+    (spouts/spill :out :stdout     ;; print the logs and errors as JSON lines; return the value
                   :value-out :none
                   :format :json-lines))
 ;; => nil
 ;; prints:
-;;   {"time":"...","level":"info","message":"--> legacy.shop/parse-line","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"enter","function":"legacy.shop/parse-line"}}
-;;   {"time":"...","level":"info","message":"args: [\"pear:two\"]","depth":1,"bucket_id":"...","trace_id":"...","span_id":"..."}
-;;   {"time":"...","level":"info","message":"<-- legacy.shop/parse-line","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"exit","function":"legacy.shop/parse-line","error":"ExceptionInfo: bad quantity in \"pear:two\""}}
-;;   {"time":"...","level":"error","message":"ExceptionInfo: bad quantity in \"pear:two\"","bucket_id":"...","trace_id":"...","span_id":"...","error":{"kind":"thrown","type":"clojure.lang.ExceptionInfo","message":"bad quantity in \"pear:two\"","stack_trace":"clojure.lang.ExceptionInfo: bad quantity in \"pear:two\"\n{:line \"pear:two\"}...","ex_data":"{:line \"pear:two\"}"}}
+;;   {"time":"...","level":"info","message":"--> legacy.signup/check-email","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"enter","function":"legacy.signup/check-email"}}
+;;   {"time":"...","level":"info","message":"args: [{:name \"Bob\", :age 40}]","depth":1,"bucket_id":"...","trace_id":"...","span_id":"..."}
+;;   {"time":"...","level":"info","message":"<-- legacy.signup/check-email","depth":0,"bucket_id":"...","trace_id":"...","span_id":"...","call":{"event":"exit","function":"legacy.signup/check-email","error":"ExceptionInfo: no email for Bob"}}
+;;   {"time":"...","level":"error","message":"ExceptionInfo: no email for Bob","bucket_id":"...","trace_id":"...","span_id":"...","error":{"kind":"thrown","type":"clojure.lang.ExceptionInfo","message":"no email for Bob","stack_trace":"clojure.lang.ExceptionInfo: no email for Bob\n{:name \"Bob\"}...","ex_data":"{:name \"Bob\"}"}}
 ```
 
 The same as ECS documents, for Elasticsearch and Kibana:
 
 ```clojure
-(-> (wrap legacy/parse-line "pear:two")  ;; call parse-line: it throws; a failed bucket with the trace
-    (spouts/spill :out :stdout           ;; print the logs and errors as ECS JSON lines; return the value
+(-> (wrap legacy/check-email bob)  ;; call check-email: it throws; a failed bucket with the trace
+    (spouts/spill :out :stdout     ;; print the logs and errors as ECS JSON lines; return the value
                   :value-out :none
                   :format :ecs))
 ;; => nil
 ;; prints:
-;;   {"@timestamp":"...","log.level":"info","message":"--> legacy.shop/parse-line","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":0,"bucket.call.event":"enter","bucket.call.function":"legacy.shop/parse-line"}
-;;   {"@timestamp":"...","log.level":"info","message":"args: [\"pear:two\"]","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":1}
-;;   {"@timestamp":"...","log.level":"info","message":"<-- legacy.shop/parse-line","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":0,"bucket.call.event":"exit","bucket.call.function":"legacy.shop/parse-line","bucket.call.error":"ExceptionInfo: bad quantity in \"pear:two\""}
-;;   {"@timestamp":"...","log.level":"error","message":"ExceptionInfo: bad quantity in \"pear:two\"","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","error.type":"clojure.lang.ExceptionInfo","error.message":"bad quantity in \"pear:two\"","error.stack_trace":"clojure.lang.ExceptionInfo: bad quantity in \"pear:two\"\n{:line \"pear:two\"}...","bucket.id":"...","bucket.error.ex_data":"{:line \"pear:two\"}"}
+;;   {"@timestamp":"...","log.level":"info","message":"--> legacy.signup/check-email","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":0,"bucket.call.event":"enter","bucket.call.function":"legacy.signup/check-email"}
+;;   {"@timestamp":"...","log.level":"info","message":"args: [{:name \"Bob\", :age 40}]","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":1}
+;;   {"@timestamp":"...","log.level":"info","message":"<-- legacy.signup/check-email","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","bucket.id":"...","bucket.depth":0,"bucket.call.event":"exit","bucket.call.function":"legacy.signup/check-email","bucket.call.error":"ExceptionInfo: no email for Bob"}
+;;   {"@timestamp":"...","log.level":"error","message":"ExceptionInfo: no email for Bob","ecs.version":"8.11.0","log.logger":"bucket","trace.id":"...","span.id":"...","error.type":"clojure.lang.ExceptionInfo","error.message":"no email for Bob","error.stack_trace":"clojure.lang.ExceptionInfo: no email for Bob\n{:name \"Bob\"}...","bucket.id":"...","bucket.error.kind":"thrown","bucket.error.ex_data":"{:name \"Bob\"}"}
 ```
 
 ## After: with `:trace-out`
 
 The call as OpenTelemetry spans: the bucket is the root span, the call to
-`parse-line` its child, and the lines logged inside the call that child's
+`check-email` its child, and the lines logged inside the call that child's
 events.
 
 ```clojure
-(-> (wrap legacy/parse-line "pear:2")              ;; call parse-line: a new bucket with the result and trace
+(-> (wrap legacy/check-email ann)                  ;; call check-email: a new bucket with the result and trace
     (spouts/spill :out :none :trace-out :stdout))  ;; print only the traces; return the value
-;; => {:sku "pear", :qty 2}
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   {"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"unknown_service"}}]},"scopeSpans":[{"scope":{"name":"bucket"},"spans":[{"traceId":"...","spanId":"...","name":"bucket","kind":1,"startTimeUnixNano":"...","endTimeUnixNano":"...","attributes":[{"key":"bucket.id","value":{"stringValue":"..."}}],"events":[],"status":{"code":0}},{"traceId":"...","spanId":"...","parentSpanId":"...","name":"legacy.shop/parse-line","kind":1,"startTimeUnixNano":"...","endTimeUnixNano":"...","attributes":[{"key":"code.function","value":{"stringValue":"legacy.shop/parse-line"}}],"events":[{"timeUnixNano":"...","name":"args: [\"pear:2\"]","attributes":[{"key":"log.level","value":{"stringValue":"info"}}]},{"timeUnixNano":"...","name":"returning: {:sku \"pear\", :qty 2}","attributes":[{"key":"log.level","value":{"stringValue":"info"}}]}],"status":{"code":0}}]}]}]}
+;;   {"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"unknown_service"}}]},"scopeSpans":[{"scope":{"name":"bucket"},"spans":[{"traceId":"...","spanId":"...","name":"bucket","kind":1,"startTimeUnixNano":"...","endTimeUnixNano":"...","attributes":[{"key":"bucket.id","value":{"stringValue":"..."}}],"events":[],"status":{"code":0}},{"traceId":"...","spanId":"...","parentSpanId":"...","name":"legacy.signup/check-email","kind":1,"startTimeUnixNano":"...","endTimeUnixNano":"...","attributes":[{"key":"code.function","value":{"stringValue":"legacy.signup/check-email"}}],"events":[{"timeUnixNano":"...","name":"args: [{:name \"Ann\", :email \"ann@example.com\", :age 34}]","attributes":[{"key":"log.level","value":{"stringValue":"info"}}]},{"timeUnixNano":"...","name":"returning: {:name \"Ann\", :email \"ann@example.com\", :age 34}","attributes":[{"key":"log.level","value":{"stringValue":"info"}}]}],"status":{"code":0}}]}]}]}
 ```
 
 Nested calls become nested spans. With funnels, [`fill`](fill.md) traces
-every call `order-total` makes into `legacy.shop`; each span's parent is
-the call it was made in:
+every call `register-all` makes into `legacy.signup`; each span's parent
+is the call it was made in:
 
 ```clojure
-(b/with-funnels ['legacy.shop]                                          ;; funnel legacy.shop while this runs
+(b/with-funnels ['legacy.signup]  ;; funnel legacy.signup while this runs
   (fn []
-    (let [order (b/fill {:name "order"} legacy/order-total ["plum:1"])  ;; call order-total: a new bucket named order, every funneled call traced
-          spans (-> (export/traces order)                               ;; its calls as an OTLP traces document
+    (let [signup (b/fill {:name "signup"} legacy/register-all [ann])  ;; call register-all: a new bucket named signup, every funneled call traced
+          spans (-> (export/traces signup)                            ;; its calls as an OTLP traces document
                     (get-in [:resourceSpans 0 :scopeSpans 0 :spans]))
           names (into {} (map (juxt :spanId :name)) spans)]
       (map (fn [span] [(:name span) (names (:parentSpanId span))]) spans))))
-;; => (["order" nil] ["legacy.shop/order-total" "order"] ["legacy.shop/parse-line" "legacy.shop/order-total"] ["legacy.shop/line-total" "legacy.shop/order-total"] ["legacy.shop/unit-price" "legacy.shop/line-total"])
+;; => (["signup" nil]
+;;     ["legacy.signup/register-all" "signup"]
+;;     ["legacy.signup/register" "legacy.signup/register-all"]
+;;     ["legacy.signup/check-email" "legacy.signup/register"]
+;;     ["legacy.signup/check-age" "legacy.signup/register"]
+;;     ["legacy.signup/create-account" "legacy.signup/register"])
 ```
 
 ## See also

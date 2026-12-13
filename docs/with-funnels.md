@@ -6,8 +6,10 @@ investigation, or one test, and leave everything as it was.
 
 ## What this page calls
 
-- `legacy/order-total`, `legacy/unit-price`: existing code. `order-total`
-  prices each line with `unit-price`, printing as it goes.
+- `legacy/register`, `legacy/register-all`, `legacy/check-age`: existing
+  code. `register` checks a user (with `check-age`, among others) and
+  creates their account, printing as it goes; `register-all` does it for
+  each user.
 - `b/with-funnels`: the function this page is about.
 - `b/fill`: calls a function and records the funneled calls it makes (see
   [`fill`](fill.md)).
@@ -31,53 +33,53 @@ investigation, or one test, and leave everything as it was.
 ## Before: the legacy code
 
 ```clojure
-(legacy/order-total ["plum:1"])
-;; => 1.25
+(legacy/register dee)
+;; => {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;; prints:
-;;   pricing 1 x plum
+;;   creating account for Dee
 ```
 
 ## After: with `with-funnels`
 
 ```clojure
-(b/with-funnels ['legacy.shop]                  ;; funnel legacy.shop while this runs
+(b/with-funnels ['legacy.signup]  ;; funnel legacy.signup while this runs
   (fn []
-    (-> (b/fill legacy/order-total ["plum:1"])  ;; call order-total: a new bucket with every funneled call
-        (spouts/spill :out :stdout))))          ;; print the bucket; return its value
-;; => 1.25
+    (-> (b/fill legacy/register dee)    ;; call register: a new bucket with every funneled call
+        (spouts/spill :out :stdout))))  ;; print the bucket; return its value
+;; => {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["plum:1"]]
-;;   ... INFO    :    --> legacy.shop/parse-line
-;;   ... INFO    :        args: ["plum:1"]
-;;   ... INFO    :        returning: {:sku "plum", :qty 1}
-;;   ... INFO    :    <-- legacy.shop/parse-line (legacy.shop/order-total)
-;;   ... INFO    :    --> legacy.shop/line-total
-;;   ... INFO    :        args: [{:sku "plum", :qty 1}]
-;;   ... INFO    :        pricing 1 x plum
-;;   ... INFO    :        --> legacy.shop/unit-price
-;;   ... INFO    :            args: ["plum"]
-;;   ... INFO    :            returning: 1.25
-;;   ... INFO    :        <-- legacy.shop/unit-price (legacy.shop/line-total)
-;;   ... INFO    :        returning: 1.25
-;;   ... INFO    :    <-- legacy.shop/line-total (legacy.shop/order-total)
-;;   ... INFO    :    returning: 1.25
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :    --> legacy.signup/check-email
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :    <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :    --> legacy.signup/check-age
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :    <-- legacy.signup/check-age (legacy.signup/register)
+;;   ... INFO    :    --> legacy.signup/create-account
+;;   ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :        creating account for Dee
+;;   ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :    <-- legacy.signup/create-account (legacy.signup/register)
+;;   ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;   ... INFO    :<-- legacy.signup/register
 ;;   === Bucket Value ===
-;;   1.25
+;;   {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ```
 
 Afterwards nothing is funneled, so a `fill` records only the value and the
 printed output:
 
 ```clojure
-(-> (b/fill legacy/order-total ["plum:1"])  ;; nothing funneled now: only the value and output
-    (spouts/spill :out :stdout))            ;; print the bucket; return its value
-;; => 1.25
+(-> (b/fill legacy/register dee)  ;; nothing funneled now: only the value and output
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;; prints:
-;;   ... INFO    :pricing 1 x plum
+;;   ... INFO    :creating account for Dee
 ;;   === Bucket Value ===
-;;   1.25
+;;   {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ```
 
 ## In code written for bucket
@@ -90,22 +92,24 @@ tests:
   (b/with-funnels targets            ;; funnel the targets while this runs
     (fn [] (apply b/fill f args))))  ;; call f: a new bucket with every funneled call
 
-(-> (traced [#'legacy/unit-price] legacy/order-total ["apple:4" "pear:2"])  ;; only unit-price is recorded
-    (spouts/spill :out :stdout))                                            ;; print the bucket; return its value
-;; => 3.5
+(-> (traced [#'legacy/check-age] legacy/register-all [ann dee])  ;; only check-age is recorded
+    (spouts/spill :out :stdout))                                 ;; print the bucket; return its value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :pricing 4 x apple
-;;   ... INFO    :--> legacy.shop/unit-price
-;;   ... INFO    :    args: ["apple"]
-;;   ... INFO    :    returning: 0.5
-;;   ... INFO    :<-- legacy.shop/unit-price
-;;   ... INFO    :pricing 2 x pear
-;;   ... INFO    :--> legacy.shop/unit-price
-;;   ... INFO    :    args: ["pear"]
-;;   ... INFO    :    returning: 0.75
-;;   ... INFO    :<-- legacy.shop/unit-price
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... INFO    :creating account for Ann
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52}
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... INFO    :creating account for Dee
 ;;   === Bucket Value ===
-;;   3.5
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
 ## See also

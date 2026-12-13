@@ -6,11 +6,11 @@ bucket would be too much to print or send.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines and throws for a fruit it has no price for.
+- `legacy/register-all`: existing code. It registers every user and
+  returns them, and throws at the first user without an email or under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
-- `b/gather-with`, `shop/checkout`: run a step over a batch, into one
+- `b/gather-with`, `signup/register`: run a step over a batch, into one
   bucket (see [`gather-with`](gather-with.md)).
 - `reserve/summarize`: the function this page is about.
 
@@ -29,33 +29,34 @@ It builds a map from the bucket:
 ## Before: the legacy code
 
 ```clojure
-(legacy/order-total ["apple:4" "pear:2"])
-;; => 3.5
+(legacy/register-all [ann dee])
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x pear
+;;   creating account for Ann
+;;   creating account for Dee
 ```
 
 ## After: with `summarize`
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
-    reserve/summarize)                              ;; describe it in a small map
-;; => {:id "...", :meta {}, :log-count 6, :error-count 0, :value-type :number}
+(-> (wrap legacy/register-all [ann dee])  ;; call register-all: a new bucket with the result and trace
+    reserve/summarize)                    ;; describe it in a small map
+;; => {:id "...", :meta {}, :log-count 6, :error-count 0, :value-type :vector}
 
-(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])  ;; call order-total: a failed bucket with the trace
-    reserve/summarize)                              ;; describe it in a small map
-;; => {:id "...", :meta {}, :log-count 5, :error-count 1, :value-type :nil}
+(-> (wrap legacy/register-all [ann bob])  ;; call register-all: a failed bucket with the trace
+    reserve/summarize)                    ;; describe it in a small map
+;; => {:id "...", :meta {}, :log-count 4, :error-count 1, :value-type :nil}
 ```
 
 The logs counted are the `-->`, `args:`, printed and `<--` lines of the
 trace. A one-line status for a whole batch:
 
 ```clojure
-(let [batch (b/gather-with shop/checkout ["apple:4" "kiwi:2" "fig:1"])  ;; one bucket for the batch
-      {:keys [log-count error-count]} (reserve/summarize batch)]        ;; its counts
+(let [batch (b/gather-with signup/register [ann bob cy])          ;; one bucket for the batch
+      {:keys [log-count error-count]} (reserve/summarize batch)]  ;; its counts
   (str "nightly: " log-count " logs, " error-count " errors"))
-;; => "nightly: 4 logs, 2 errors"
+;; => "nightly: 7 logs, 2 errors"
 ```
 
 ## See also

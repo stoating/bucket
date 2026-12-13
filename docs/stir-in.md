@@ -5,10 +5,13 @@ function knows nothing about buckets: it takes a value and returns a value.
 
 ## What this page calls
 
-- `legacy/parse-line` and `legacy/line-total`: existing code. They take and
-  return plain values, print as they go, and throw on bad input.
-- `shop/checkout`: a step written for bucket that parses and prices a line.
-- `shop/add-shipping`: a plain function that adds 4.99 to a line's total.
+- `legacy/check-email`, `legacy/check-age` and `legacy/create-account`:
+  existing code. They take and return a user, print as they go, and throw
+  when a check fails.
+- `signup/register`: a step written for bucket that checks a user and
+  creates their account.
+- `signup/greeting`: a plain function that returns the welcome message for
+  a user.
 - `b/grab`: puts the first value in a bucket (see [`grab`](grab.md)).
 - `b/stir-in`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
@@ -22,7 +25,7 @@ function knows nothing about buckets: it takes a value and returns a value.
 
 1. **Did the bucket already fail?** Then `f` is not called. The bucket is
    returned with a `:warning` log line naming `f`:
-   `skipped stir-in legacy.shop/line-total: the bucket has 1 error`.
+   `skipped stir-in legacy.signup/check-age: the bucket has 1 error`.
 2. **Run `f` on the contents**, with a safety net: if it throws, the
    exception becomes the bucket's error and the value becomes `nil`.
 3. **Put the result back in** as the new value. Logs, meta, id and name
@@ -44,42 +47,42 @@ pure: `(bind m mv (fn [x] (pure m (f x))))`. The generic version is
 `monad/fmap`, which takes the instance first and the bucket last:
 
 ```clojure
-(let [fruit (b/grab "pear")                                             ;; a new bucket holding "pear"
-      shouted (monad/fmap bucket-monad/instance str/upper-case fruit)]  ;; fmap: run upper-case on the contents; put the result back in
-  (spouts/spill shouted :out :stdout))                                  ;; print the bucket; return its value
-;; => "PEAR"
+(let [user (b/grab "Ann")                                              ;; a new bucket holding "Ann"
+      shouted (monad/fmap bucket-monad/instance str/upper-case user)]  ;; fmap: run upper-case on the contents; put the result back in
+  (spouts/spill shouted :out :stdout))                                 ;; print the bucket; return its value
+;; => "ANN"
 ;; prints:
 ;;   === Bucket Value ===
-;;   "PEAR"
+;;   "ANN"
 
-(-> (b/grab "pear")               ;; a new bucket holding "pear"
+(-> (b/grab "Ann")                ;; a new bucket holding "Ann"
     (b/stir-in str/upper-case)    ;; run upper-case on the contents; put the result back in
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => "PEAR"
+;; => "ANN"
 ;; prints:
 ;;   === Bucket Value ===
-;;   "PEAR"
+;;   "ANN"
 ```
 
 The same on a success. On a failed bucket:
 
 ```clojure
-(let [no-fruit (b/grab nil :errors ["no fruit"])                           ;; a new failed bucket
-      shouted (monad/fmap bucket-monad/instance str/upper-case no-fruit)]  ;; failed: skipped, bucket unchanged
-  (spouts/spill shouted :out :stdout))                                     ;; print the bucket; return its value
+(let [no-user (b/grab nil :errors ["no user"])                            ;; a new failed bucket
+      shouted (monad/fmap bucket-monad/instance str/upper-case no-user)]  ;; failed: skipped, bucket unchanged
+  (spouts/spill shouted :out :stdout))                                    ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (reported): no fruit
+;;   error 1/1 (reported): no user
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (b/grab nil :errors ["no fruit"])  ;; a new failed bucket
-    (b/stir-in str/upper-case)         ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))       ;; print the bucket; return its value
+(-> (b/grab nil :errors ["no user"])  ;; a new failed bucket
+    (b/stir-in str/upper-case)        ;; failed: skipped, with a warning
+    (spouts/spill :out :stdout))      ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped stir-in clojure.string/upper-case: the bucket has 1 error
-;;   error 1/1 (reported): no fruit
+;;   error 1/1 (reported): no user
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -96,15 +99,19 @@ Bucket ideas that are not part of fmap:
 ## Before: the legacy code
 
 ```clojure
-(legacy/line-total (legacy/parse-line "apple:4"))
-;; => 2.0
+(-> ann
+    legacy/check-email
+    legacy/check-age
+    legacy/create-account)
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 4 x apple
+;;   creating account for Ann
 
-(legacy/line-total (legacy/parse-line "kiwi:2"))
-;; throws: ExceptionInfo: no price for kiwi
-;; prints:
-;;   pricing 2 x kiwi
+(-> bob
+    legacy/check-email
+    legacy/check-age
+    legacy/create-account)
+;; throws: ExceptionInfo: no email for Bob
 ```
 
 ## After: with `stir-in`
@@ -113,41 +120,42 @@ Bucket ideas that are not part of fmap:
 no tracing, just the safety net:
 
 ```clojure
-(-> (b/grab "apple:4")             ;; a new bucket holding "apple:4"
-    (b/stir-in legacy/parse-line)  ;; run parse-line on the contents; put the result back in
-    (b/stir-in legacy/line-total)  ;; run line-total on the contents (it prints to the console); put the result back in
-    (spouts/spill :out :stdout))   ;; print the bucket; return its value
-;; => 2.0
+(-> (b/grab ann)                       ;; a new bucket holding Ann
+    (b/stir-in legacy/check-email)     ;; run check-email on the contents; put the result back in
+    (b/stir-in legacy/check-age)       ;; run check-age on the contents; put the result back in
+    (b/stir-in legacy/create-account)  ;; run create-account on the contents (it prints to the console); put the result back in
+    (spouts/spill :out :stdout))       ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 4 x apple
+;;   creating account for Ann
 ;;   === Bucket Value ===
-;;   2.0
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
-`pricing 4 x apple` was printed by the legacy code as it ran. It is not in
-the bucket's logs, which are empty. When the legacy code throws:
+`creating account for Ann` was printed by the legacy code as it ran. It is
+not in the bucket's logs, which are empty. When the legacy code throws:
 
 ```clojure
-(-> (b/grab "kiwi:2")              ;; a new bucket holding "kiwi:2"
-    (b/stir-in legacy/parse-line)  ;; run parse-line on the contents; put the result back in
-    (b/stir-in legacy/line-total)  ;; run line-total on the contents: it throws; the exception becomes the error
-    (b/stir-in shop/add-shipping)  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))   ;; print the bucket; return its value
+(-> (b/grab bob)                       ;; a new bucket holding Bob
+    (b/stir-in legacy/check-email)     ;; run check-email on the contents: it throws; the exception becomes the error
+    (b/stir-in legacy/check-age)       ;; failed: skipped, with a warning
+    (b/stir-in legacy/create-account)  ;; failed: skipped, with a warning
+    (spouts/spill :out :stdout))       ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   pricing 2 x kiwi
-;;   ... WARNING :skipped stir-in shop/add-shipping: the bucket has 1 error
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... WARNING :skipped stir-in legacy.signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped stir-in legacy.signup/create-account: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
-The exception became the error, and the function after it was skipped
-with a warning.
+The exception became the error, and the functions after it were skipped,
+each with a warning.
 
 ## In code written for bucket
 
@@ -155,16 +163,17 @@ Not every function needs to return a bucket. Keep small transformations
 plain and stir them in between steps:
 
 ```clojure
-(-> (b/grab "pear:2")              ;; a new bucket holding "pear:2"
-    (b/pass shop/checkout)         ;; run checkout (a step) on the contents; pour its result and logs in
-    (b/stir-in shop/add-shipping)  ;; run add-shipping (a plain function) on the contents; put the result back in
-    (spouts/spill :out :stdout))   ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2, :total 6.49}
+(-> (b/grab ann)                  ;; a new bucket holding Ann
+    (b/pass signup/register)      ;; run register (a step) on the contents; pour its result and logs in
+    (b/stir-in signup/greeting)   ;; run greeting (a plain function) on the contents; put the result back in
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+;; => "Welcome, Ann!"
 ;; prints:
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :total 6.49}
+;;   "Welcome, Ann!"
 ```
 
 ## See also

@@ -89,6 +89,7 @@ bucket, and consolidating a non-bucket, become `:misuse` errors:
 ;; prints:
 ;;   error 1/1 (thrown): ArithmeticException: Divide by zero
 ;;     stacktrace:
+;;   java.lang.ArithmeticException: Divide by zero
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil

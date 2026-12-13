@@ -6,11 +6,11 @@ took and whether anything was skipped.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines, printing each line it prices.
+- `legacy/register`: existing code. It checks a user and creates their
+  account, printing what it does.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
-- `shop/checkout`, `shop/add-shipping`: a step and a plain function
+- `signup/register`, `signup/greeting`: a step and a plain function
   written for bucket.
 - `reserve/log-metrics`: the function this page is about.
 
@@ -33,31 +33,38 @@ It reads the `:logs` vector and returns:
 How long did this take? The legacy code doesn't say:
 
 ```clojure
-(legacy/order-total ["apple:4" "pear:2"])
-;; => 3.5
+(legacy/register ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x pear
+;;   creating account for Ann
 ```
 
 ## After: with `log-metrics`
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
-    reserve/log-metrics)                            ;; count and time its logs
-;; => {:total-logs 6, :log-levels {:info 6}, :first-timestamp ..., :last-timestamp ..., :time-span ...}
+(-> (wrap legacy/register ann)  ;; call register: a new bucket with the result and trace
+    reserve/log-metrics)        ;; count and time its logs
+;; => {:total-logs 5,
+;;     :log-levels {:info 5},
+;;     :first-timestamp ...,
+;;     :last-timestamp ...,
+;;     :time-span ...}
 ```
 
-The six entries are the trace of the call; the time span is how long it
+The five entries are the trace of the call; the time span is how long it
 ran. A skipped step shows up as a warning, which makes a quick alert for a
 batch run:
 
 ```clojure
-(-> (b/grab "kiwi:2")              ;; a new bucket holding "kiwi:2"
-    (b/pass shop/checkout)         ;; run checkout on the contents: it fails; its error is poured in
-    (b/stir-in shop/add-shipping)  ;; failed: skipped, with a warning
-    reserve/log-metrics)           ;; count and time its logs
-;; => {:total-logs 2, :log-levels {:info 1, :warning 1}, :first-timestamp ..., :last-timestamp ..., :time-span ...}
+(-> (b/grab bob)                 ;; a new bucket holding Bob
+    (b/pass signup/register)     ;; run register on the contents: it fails; its error and skips are poured in
+    (b/stir-in signup/greeting)  ;; failed: skipped, with a warning
+    reserve/log-metrics)         ;; count and time its logs
+;; => {:total-logs 3,
+;;     :log-levels {:warning 3},
+;;     :first-timestamp ...,
+;;     :last-timestamp ...,
+;;     :time-span ...}
 ```
 
 ## See also

@@ -7,9 +7,10 @@ itself is left alone, so the code already using it keeps working.
 
 ## What this page calls
 
-- `legacy/parse-line`, `legacy/line-total`, `legacy/order-total`: existing
-  code. They take and return plain values, print as they go, and throw on
-  bad input. `order-total` calls the other two.
+- `legacy/check-email`, `legacy/check-age`, `legacy/create-account`,
+  `legacy/register` and `legacy/register-all`: existing code. They take and
+  return users, print as they go, and throw when a check fails.
+  `register` calls the first three, and `register-all` calls `register`.
 - `wrap-ns`: the function this page is about.
 - `b/grab`, `b/pass`: put a value in a bucket, and run a step on its
   contents (see [`pass`](pass.md)).
@@ -27,14 +28,14 @@ itself is left alone, so the code already using it keeps working.
    plain function. Macros, multimethods and values are left out. The
    namespace must already be loaded.
 2. **Wrap each one** with [`wrap`](wrap.md), named after its var
-   (`legacy.shop/parse-line`). The step calls through the var, so a
+   (`legacy.signup/check-email`). The step calls through the var, so a
    function that is redefined, or [funneled](funnel.md), later is the one
    that runs.
 3. **Return a map** from each function's name, as a keyword
-   (`:parse-line`), to its step, sorted by name.
+   (`:check-email`), to its step, sorted by name.
 
 Nothing in the namespace changes. Its functions keep calling each other
-with plain values: `order-total` still gets a map back from `parse-line`,
+with plain values: `register` still gets a user back from `check-email`,
 not a bucket. Only code that takes a step from the map gets buckets.
 
 ## The monad underneath
@@ -46,21 +47,21 @@ instance and a way to make one function monadic. Given `instrument/traced`
 and the Bucket monad, it makes the same steps:
 
 ```clojure
-(def traced-shop (instrument/instrument-ns bucket-monad/instance 'legacy.shop instrument/traced))  ;; traced: each function of legacy.shop
+(def traced-signup (instrument/instrument-ns bucket-monad/instance 'legacy.signup instrument/traced))  ;; traced: each function of legacy.signup
 
-(keys traced-shop)
-;; => (:line-total :order-total :parse-line :unit-price)
+(keys traced-signup)
+;; => (:check-age :check-email :create-account :register :register-all)
 
-(-> ((:parse-line traced-shop) "pear:2")  ;; call parse-line: a new bucket, one log entry per event
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2}
+(-> ((:check-email traced-signup) ann)  ;; call check-email: a new bucket, one log entry per event
+    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :args: ["pear:2"]
-;;   ... INFO    :returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-email
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 Bucket ideas that are not part of `instrument-ns`: the steps are
@@ -71,17 +72,15 @@ the var.
 ## Before: the legacy code
 
 ```clojure
-(-> "pear:2"
-    legacy/parse-line
-    legacy/line-total)
-;; => 1.5
-;; prints:
-;;   pricing 2 x pear
+(-> ann
+    legacy/check-email
+    legacy/check-age)
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 
-(-> "pear:two"
-    legacy/parse-line
-    legacy/line-total)
-;; throws: ExceptionInfo: bad quantity in "pear:two"
+(-> bob
+    legacy/check-email
+    legacy/check-age)
+;; throws: ExceptionInfo: no email for Bob
 ```
 
 ## After: with `wrap-ns`
@@ -89,43 +88,42 @@ the var.
 Wrap the namespace once, then use its steps in a bucket chain:
 
 ```clojure
-(def legacy-steps (wrap-ns 'legacy.shop))  ;; every function of legacy.shop, as a step
+(def legacy-steps (wrap-ns 'legacy.signup))  ;; every function of legacy.signup, as a step
 
 (keys legacy-steps)
-;; => (:line-total :order-total :parse-line :unit-price)
+;; => (:check-age :check-email :create-account :register :register-all)
 
-(-> (b/grab "pear:2")                    ;; a new bucket holding "pear:2"
-    (b/pass (:parse-line legacy-steps))  ;; run parse-line on the contents, traced; pour its result and trace in
-    (b/pass (:line-total legacy-steps))  ;; run line-total on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))         ;; print the bucket; return its value
-;; => 1.5
+(-> (b/grab ann)                          ;; a new bucket holding Ann
+    (b/pass (:check-email legacy-steps))  ;; run check-email on the contents, traced; pour its result and trace in
+    (b/pass (:check-age legacy-steps))    ;; run check-age on the contents, traced; pour its result and trace in
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:2"]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "pear", :qty 2}]
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 1.5
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-age
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 
-(-> (b/grab "pear:two")                  ;; a new bucket holding "pear:two"
-    (b/pass (:parse-line legacy-steps))  ;; run parse-line on the contents: it throws; the exception is poured in as the error
-    (b/pass (:line-total legacy-steps))  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))         ;; print the bucket; return its value
+(-> (b/grab bob)                          ;; a new bucket holding Bob
+    (b/pass (:check-email legacy-steps))  ;; run check-email on the contents: it throws; the exception is poured in as the error
+    (b/pass (:check-age legacy-steps))    ;; failed: skipped, with a warning
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:two"]
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... WARNING :skipped pass legacy.shop/line-total: the bucket has 1 error
-;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
-;;     ex-data: {:line "pear:two"}
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Bob", :age 40}]
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... WARNING :skipped pass legacy.signup/check-age: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -134,31 +132,31 @@ Wrap the namespace once, then use its steps in a bucket chain:
 The legacy code calling itself is unchanged:
 
 ```clojure
-(legacy/order-total ["pear:2"])
-;; => 1.5
+(legacy/register ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 2 x pear
+;;   creating account for Ann
 ```
 
 Options apply to every step. For a shorter trace, leave out the arguments
 and return values:
 
 ```clojure
-(def quiet-steps (wrap-ns {:log-args? false :log-return? false} 'legacy.shop))  ;; the same steps, logging less
+(def quiet-steps (wrap-ns {:log-args? false :log-return? false} 'legacy.signup))  ;; the same steps, logging less
 
-(-> (b/grab "pear:2")                   ;; a new bucket holding "pear:2"
-    (b/pass (:parse-line quiet-steps))  ;; run parse-line on the contents, traced; pour its result and trace in
-    (b/pass (:line-total quiet-steps))  ;; run line-total on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
-;; => 1.5
+(-> (b/grab ann)                            ;; a new bucket holding Ann
+    (b/pass (:check-email quiet-steps))     ;; run check-email on the contents, traced; pour its result and trace in
+    (b/pass (:create-account quiet-steps))  ;; run create-account on the contents, traced; pour its result and trace in
+    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... INFO    :--> legacy.signup/create-account
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/create-account
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
 ## See also

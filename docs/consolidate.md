@@ -5,8 +5,8 @@ bucket.
 
 ## What this page calls
 
-- `legacy/parse-line`: existing code. It turns `"pear:2"` into
-  `{:sku "pear" :qty 2}` and throws on a bad quantity.
+- `legacy/check-email`: existing code. It returns the user when they have
+  an email, and throws when they don't.
 - `wrap`: turns a legacy function into one that returns a bucket (see
   [`wrap`](wrap.md)).
 - `b/grab`, `b/stir-in`: put a value in a bucket, apply a function to it
@@ -37,27 +37,27 @@ bucket.
 `(bind m mmv identity)`. The generic version is `monad/join`:
 
 ```clojure
-(let [nested (b/grab (b/grab "pear"))]           ;; a bucket whose value is a bucket holding "pear"
+(let [nested (b/grab (b/grab "Ann"))]            ;; a bucket whose value is a bucket holding "Ann"
   (-> (monad/join bucket-monad/instance nested)  ;; join: the inner bucket's value, in the outer bucket
       (spouts/spill :out :stdout)))              ;; print the bucket; return its value
-;; => "pear"
+;; => "Ann"
 ;; prints:
 ;;   === Bucket Value ===
-;;   "pear"
+;;   "Ann"
 
-(-> (b/grab (b/grab "pear"))      ;; a bucket whose value is a bucket holding "pear"
+(-> (b/grab (b/grab "Ann"))       ;; a bucket whose value is a bucket holding "Ann"
     (b/consolidate)               ;; pour the inner bucket into this one
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => "pear"
+;; => "Ann"
 ;; prints:
 ;;   === Bucket Value ===
-;;   "pear"
+;;   "Ann"
 ```
 
 The same on a bucket of a bucket. On a value that isn't a bucket:
 
 ```clojure
-(let [flat (b/grab "pear")]                    ;; a bucket holding a string, not a bucket
+(let [flat (b/grab "Ann")]                     ;; a bucket holding a string, not a bucket
   (-> (monad/join bucket-monad/instance flat)  ;; join: fails
       (spouts/spill :out :stdout)))            ;; print the bucket; return its value
 ;; => nil
@@ -66,7 +66,7 @@ The same on a bucket of a bucket. On a value that isn't a bucket:
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (b/grab "pear")               ;; a bucket holding a string, not a bucket
+(-> (b/grab "Ann")                ;; a bucket holding a string, not a bucket
     (b/consolidate)               ;; fails, saying why
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
@@ -85,8 +85,8 @@ Bucket ideas that are not part of join:
 ## Before: the legacy code
 
 ```clojure
-(legacy/parse-line "pear:2")
-;; => {:sku "pear", :qty 2}
+(legacy/check-email ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 ## After: with `consolidate`
@@ -96,33 +96,35 @@ a bucket is applied with [`stir-in`](stir-in.md), which puts whatever the
 function returns in as the value:
 
 ```clojure
-(-> (b/grab "pear:2")                     ;; a new bucket holding "pear:2"
-    (b/stir-in (wrap legacy/parse-line))  ;; run the wrapped parse-line on the contents; put its whole bucket back in as the value
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+(-> (b/grab ann)                           ;; a new bucket holding Ann
+    (b/stir-in (wrap legacy/check-email))  ;; run the wrapped check-email on the contents; put its whole bucket back in as the value
+    (spouts/spill :out :stdout))           ;; print the bucket; return its value
 ;; prints:
 ;;   === Bucket Value ===
 ;;   {:id "...",
 ;;    :meta {},
-;;    :value {:sku "pear", :qty 2},
+;;    :value {:name "Ann", :email "ann@example.com", :age 34},
 ;;    :logs
 ;;    [{:depth 0,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "--> legacy.shop/parse-line",
-;;      :call {:event :enter, :fn "legacy.shop/parse-line"}}
+;;      :value "--> legacy.signup/check-email",
+;;      :call {:event :enter, :fn "legacy.signup/check-email"}}
 ;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "args: [\"pear:2\"]"}
+;;      :value
+;;      "args: [{:name \"Ann\", :email \"ann@example.com\", :age 34}]"}
 ;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "returning: {:sku \"pear\", :qty 2}"}
+;;      :value
+;;      "returning: {:name \"Ann\", :email \"ann@example.com\", :age 34}"}
 ;;     {:depth 0,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "<-- legacy.shop/parse-line",
-;;      :call {:event :exit, :fn "legacy.shop/parse-line"}}],
+;;      :value "<-- legacy.signup/check-email",
+;;      :call {:event :exit, :fn "legacy.signup/check-email"}}],
 ;;    :errors []}
 ```
 
@@ -131,37 +133,37 @@ logs and all. `consolidate` brings the inner bucket's logs and value up
 into the outer bucket:
 
 ```clojure
-(-> (b/grab "pear:2")                     ;; a new bucket holding "pear:2"
-    (b/stir-in (wrap legacy/parse-line))  ;; run the wrapped parse-line on the contents; put its whole bucket back in as the value
-    b/consolidate                         ;; pour the inner bucket (value and logs) into this one
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2}
+(-> (b/grab ann)                           ;; a new bucket holding Ann
+    (b/stir-in (wrap legacy/check-email))  ;; run the wrapped check-email on the contents; put its whole bucket back in as the value
+    b/consolidate                          ;; pour the inner bucket (value and logs) into this one
+    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:2"]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-email
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 [`pass`](pass.md) does both in one go: it is `stir-in` followed by
 `consolidate`. A failure inside comes up the same way:
 
 ```clojure
-(-> (b/grab "pear:two")                   ;; a new bucket holding "pear:two"
-    (b/stir-in (wrap legacy/parse-line))  ;; run the wrapped parse-line on the contents; put its whole bucket back in as the value
-    b/consolidate                         ;; pour the inner bucket (error and logs) into this one
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+(-> (b/grab bob)                           ;; a new bucket holding Bob
+    (b/stir-in (wrap legacy/check-email))  ;; run the wrapped check-email on the contents; put its whole bucket back in as the value
+    b/consolidate                          ;; pour the inner bucket (error and logs) into this one
+    (spouts/spill :out :stdout))           ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:two"]
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
-;;     ex-data: {:line "pear:two"}
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Bob", :age 40}]
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil

@@ -6,12 +6,12 @@ carry on with.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines, printing each line it prices, and throws for a fruit it has no
-  price for.
+- `legacy/register-all`: existing code. It registers every user, printing
+  each account it creates, and throws at the first user without an email
+  or under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
-- `shop/parse-line`, `shop/price`: steps written for bucket.
+- `signup/check-email`, `signup/create-account`: steps written for bucket.
 - `b/recover`: the function this page is about.
 - `error/reported?`: true for an error entry your code reported (its
   `:kind` is `:reported`), as opposed to a thrown exception or a misuse of
@@ -52,65 +52,65 @@ The legacy way to recover is `try`/`catch`. It works, but it hides what
 happened:
 
 ```clojure
-(defn total-or-zero [lines]
+(defn register-or-none [users]
   (try
-    (legacy/order-total lines)
+    (legacy/register-all users)
     (catch Exception _
-      0)))
+      [])))
 
-(total-or-zero ["apple:4" "kiwi:2"])
-;; => 0
+(register-or-none [ann bob])
+;; => []
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x kiwi
+;;   creating account for Ann
 ```
 
-The caller gets `0` and can't tell a free order from a broken one.
+The caller gets `[]` and can't tell an empty batch from a broken one, or
+that Ann's account was created before the batch failed.
 
 ## After: with `recover`
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])  ;; call order-total: a failed bucket with the trace
-    (b/recover (fn [_errors] (b/grab 0)))           ;; failed: pour the handler's bucket (0) in instead; log what it recovered from
-    (spouts/spill :out :stdout))                    ;; print the bucket; return its value
-;; => 0
+(-> (wrap legacy/register-all [ann bob])    ;; call register-all: a failed bucket with the trace
+    (b/recover (fn [_errors] (b/grab [])))  ;; failed: pour the handler's bucket ([]) in instead; log what it recovered from
+    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+;; => []
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   ... INFO    :recovered from 1 error: ExceptionInfo: no price for kiwi
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   ... INFO    :recovered from 1 error: ExceptionInfo: no email for Bob
 ;;   === Bucket Value ===
-;;   0
+;;   []
 ```
 
-The value is the same `0`, but the bucket still tells the story: the trace
-up to the exception, then the line saying what was recovered from.
+The value is the same `[]`, but the bucket still tells the story: the
+trace up to the exception, then the line saying what was recovered from.
 
 Recovering from everything hides failures you didn't expect. `:when`
 picks the errors to recover from; any other error leaves the bucket failed:
 
 ```clojure
-(defn missing-price? [error]
-  (str/starts-with? (:message error) "no price"))
+(defn under-age? [error]
+  (str/ends-with? (:message error) "is under 18"))
 
-(defn price-or-zero [lines]
-  (-> (wrap legacy/order-total lines)       ;; call order-total: a new bucket with the result and trace
-      (b/recover (fn [_errors] (b/grab 0))  ;; failed with a missing price: pour 0 in instead
-                 :when missing-price?)))    ;; any other error: the bucket stays failed
+(defn register-adults-or-none [users]
+  (-> (wrap legacy/register-all users)       ;; call register-all: a new bucket with the result and trace
+      (b/recover (fn [_errors] (b/grab []))  ;; failed on a user under 18: pour [] in instead
+                 :when under-age?)))         ;; any other error: the bucket stays failed
 
-(-> (price-or-zero ["pear:two"])  ;; a bad quantity, not a missing price
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+(-> (register-adults-or-none [bob])  ;; a missing email, not a user under 18
+    (spouts/spill :out :stdout))     ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["pear:two"]]
-;;   ... INFO    :<-- legacy.shop/order-total
-;;   error 1/1 (thrown): ExceptionInfo: bad quantity in "pear:two"
-;;     ex-data: {:line "pear:two"}
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Bob", :age 40}]]
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: bad quantity in "pear:two"
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -121,51 +121,52 @@ picks the errors to recover from; any other error leaves the bucket failed:
 Fall back to a second source and keep going:
 
 ```clojure
-(def cached-prices {"kiwi" 0.40})
+(def old-directory {"Bob" "bob@old.example.com"})
 
-(defn price-from-cache [{:keys [sku qty] :as item}]
-  (if-let [unit (cached-prices sku)]
-    (-> (b/grab (assoc item :total (* unit qty)))                    ;; a new bucket holding the priced item
-        (log/info (str "priced " qty " x " sku " from the cache")))  ;; with a log line
-    (b/grab nil :errors [(str "no cached price for " sku)])))        ;; a new failed bucket
+(defn email-from-directory [{:keys [name] :as user}]
+  (if-let [email (old-directory name)]
+    (-> (b/grab (assoc user :email email))                                       ;; a new bucket holding the user, with the email
+        (log/info (str "found the email for " name " in the old directory")))    ;; with a log line
+    (b/grab nil :errors [(str "no email for " name " in the old directory")])))  ;; a new failed bucket
 
-(defn price-with-fallback [item]
-  (b/recover (shop/price item)                        ;; price it the usual way
-             (fn [_errors] (price-from-cache item))   ;; if that failed, from the cache
-             :when error/reported?))                  ;; but only when price reported the failure
+(defn check-email-with-fallback [user]
+  (b/recover (signup/check-email user)                   ;; check it the usual way
+             (fn [_errors] (email-from-directory user))  ;; if that failed, look in the old directory
+             :when error/reported?))                     ;; but only when check-email reported the failure
 
-(-> (b/grab "kiwi:2")             ;; a new bucket holding "kiwi:2"
-    (b/pass shop/parse-line)      ;; run parse-line on the contents; pour its result and logs into this bucket
-    (b/pass price-with-fallback)  ;; run price-with-fallback on the contents (no price, so the cache); pour its result and logs in
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => {:sku "kiwi", :qty 2, :total 0.8}
+(-> (b/grab bob)                        ;; a new bucket holding Bob
+    (b/pass check-email-with-fallback)  ;; run check-email-with-fallback on the contents (no email, so the directory); pour its result and logs in
+    (b/pass signup/create-account)      ;; run create-account on the contents; pour its result and logs in
+    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+;; => {:name "Bob", :age 40, :email "bob@old.example.com", :active? true}
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   ... INFO    :recovered from 1 error: no price for kiwi
-;;   ... INFO    :priced 2 x kiwi from the cache
+;;   ... INFO    :recovered from 1 error: ExceptionInfo: no email for Bob
+;;   ... INFO    :found the email for Bob in the old directory
+;;   ... INFO    :created account for Bob
 ;;   === Bucket Value ===
-;;   {:sku "kiwi", :qty 2, :total 0.8}
+;;   {:name "Bob", :age 40, :email "bob@old.example.com", :active? true}
 ```
 
-`shop/price` reports a missing price as an error, so its entry's `:kind` is
-`:reported` and the cache is tried. Had `price` thrown instead (a bug, a
-database down), the error would be `:thrown`, and `:when error/reported?`
-would leave it a failure instead of quietly pricing from the cache:
+`signup/check-email` reports a missing email as an error, so its entry's
+`:kind` is `:reported` and the directory is tried. Had the check thrown
+instead (a bug, a server down), the error would be `:thrown`, and
+`:when error/reported?` would leave it a failure instead of quietly
+carrying on with an old address:
 
 ```clojure
-(defn broken-price [_item]
-  (throw (ex-info "price database down" {})))
+(defn broken-check [_user]
+  (throw (ex-info "mail server down" {})))
 
-(-> (b/grab {:sku "kiwi" :qty 2})                     ;; a new bucket holding the item
-    (b/pass broken-price)                             ;; the step throws: this bucket fails with a :thrown error
-    (b/recover (fn [_errors] (b/grab :from-cache))    ;; not a reported failure, so the handler isn't called
-               :when error/reported?)                 ;; the same bucket, still failed
-    (spouts/spill :out :stdout))                      ;; print the bucket; return its value
+(-> (b/grab bob)                                          ;; a new bucket holding Bob
+    (b/pass broken-check)                                 ;; the step throws: this bucket fails with a :thrown error
+    (b/recover (fn [_errors] (email-from-directory bob))  ;; not a reported failure, so the handler isn't called
+               :when error/reported?)                     ;; the same bucket, still failed
+    (spouts/spill :out :stdout))                          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (thrown): ExceptionInfo: price database down
+;;   error 1/1 (thrown): ExceptionInfo: mail server down
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: price database down
+;;   clojure.lang.ExceptionInfo: mail server down
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil

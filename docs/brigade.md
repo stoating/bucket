@@ -6,10 +6,11 @@ or run it over a batch.
 
 ## What this page calls
 
-- `legacy/parse-line` and `legacy/line-total`: existing code. They take and
-  return plain values, print as they go, and throw on bad input.
-- `shop/parse-line` and `shop/price`: the same two steps written for
-  bucket, logging what they did.
+- `legacy/check-email`, `legacy/check-age` and `legacy/create-account`:
+  existing code. They take and return a user, print as they go, and throw
+  when a check fails.
+- `signup/check-email`, `signup/check-age` and `signup/create-account`: the
+  same steps written for bucket, logging what they did.
 - `wrap`: turns a legacy function into a step (see [`wrap`](wrap.md)).
 - `b/brigade`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
@@ -40,25 +41,25 @@ brigade is itself a step, so it can go in another brigade.
 version is `monad/>=>`, which composes two steps:
 
 ```clojure
-(let [price-line (monad/>=> bucket-monad/instance shop/parse-line shop/price)]  ;; >=>: one step, parse-line then price
-  (-> (price-line "pear:2")                                                     ;; run it on "pear:2": a new bucket
-      (spouts/spill :out :stdout)))                                             ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2, :total 1.5}
+(let [check (monad/>=> bucket-monad/instance signup/check-email signup/check-age)]  ;; >=>: one step, check-email then check-age
+  (-> (check ann)                                                                   ;; run it on Ann: a new bucket
+      (spouts/spill :out :stdout)))                                                 ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :total 1.5}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 
-(let [price-line (b/brigade shop/parse-line shop/price)]  ;; brigade: one step, parse-line then price
-  (-> (price-line "pear:2")                               ;; run it on "pear:2": a new bucket
-      (spouts/spill :out :stdout)))                       ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2, :total 1.5}
+(let [check (b/brigade signup/check-email signup/check-age)]  ;; brigade: one step, check-email then check-age
+  (-> (check ann)                                             ;; run it on Ann: a new bucket
+      (spouts/spill :out :stdout)))                           ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :total 1.5}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 The same result. Bucket ideas that are not part of `>=>`:
@@ -68,21 +69,21 @@ The same result. Bucket ideas that are not part of `>=>`:
   step:
 
 ```clojure
-(defn broken-step [_line]
-  (throw (ex-info "scale offline" {})))
+(defn broken-step [_user]
+  (throw (ex-info "mail server offline" {})))
 
-((monad/>=> bucket-monad/instance broken-step shop/price) "pear:2")  ;; the first step throws, and so does this
-;; throws: ExceptionInfo: scale offline
+((monad/>=> bucket-monad/instance broken-step signup/create-account) ann)  ;; the first step throws, and so does this
+;; throws: ExceptionInfo: mail server offline
 
-(let [price-line (b/brigade broken-step shop/price)]  ;; the same steps, as a brigade
-  (-> (price-line "pear:2")                           ;; the first step throws: its exception becomes the error
-      (spouts/spill :out :stdout)))                   ;; print the bucket; return its value
+(let [check (b/brigade broken-step signup/create-account)]  ;; the same steps, as a brigade
+  (-> (check ann)                                           ;; the first step throws: its exception becomes the error
+      (spouts/spill :out :stdout)))                         ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... WARNING :skipped pass shop/price: the bucket has 1 error
-;;   error 1/1 (thrown): ExceptionInfo: scale offline
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: mail server offline
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: scale offline
+;;   clojure.lang.ExceptionInfo: mail server offline
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -92,22 +93,26 @@ The same result. Bucket ideas that are not part of `>=>`:
   the brigade is built**:
 
 ```clojure
-(b/brigade shop/parse-line "price")  ;; a string is not a step: throws now, not when run
+(b/brigade signup/check-email "check-age")  ;; a string is not a step: throws now, not when run
 ;; throws: ExceptionInfo: brigade: step 2 is not a function (java.lang.String); a step takes a value and returns a bucket
 ```
 
 ## Before: the legacy code
 
 ```clojure
-(legacy/line-total (legacy/parse-line "pear:2"))
-;; => 1.5
+(-> ann
+    legacy/check-email
+    legacy/check-age
+    legacy/create-account)
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 2 x pear
+;;   creating account for Ann
 
-(legacy/line-total (legacy/parse-line "kiwi:2"))
-;; throws: ExceptionInfo: no price for kiwi
-;; prints:
-;;   pricing 2 x kiwi
+(-> cy
+    legacy/check-email
+    legacy/check-age
+    legacy/create-account)
+;; throws: ExceptionInfo: Cy is under 18
 ```
 
 ## After: with `brigade`
@@ -116,42 +121,47 @@ Wrap the legacy functions as steps and line them up. Each wrapped call is
 traced in the logs:
 
 ```clojure
-(def price-legacy-line
-  (b/brigade (wrap legacy/parse-line)    ;; step 1: parse-line, traced
-             (wrap legacy/line-total)))  ;; step 2: line-total, traced
+(def register-legacy
+  (b/brigade (wrap legacy/check-email)       ;; step 1: check-email, traced
+             (wrap legacy/check-age)         ;; step 2: check-age, traced
+             (wrap legacy/create-account)))  ;; step 3: create-account, traced
 
-(-> (price-legacy-line "pear:2")  ;; run both steps: one bucket, both traces
+(-> (register-legacy ann)         ;; run the three steps: one bucket, three traces
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => 1.5
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:2"]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "pear", :qty 2}]
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 1.5
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... INFO    :--> legacy.signup/create-account
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/create-account
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 
-(-> (price-legacy-line "kiwi:2")  ;; line-total throws: the exception becomes the error
+(-> (register-legacy cy)          ;; check-age throws: the exception becomes the error
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["kiwi:2"]
-;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "kiwi", :qty 2}]
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/line-total
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :    returning: {:name "Cy", :email "cy@example.com", :age 15}
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... WARNING :skipped pass legacy.signup/create-account: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
@@ -159,33 +169,48 @@ traced in the logs:
 
 ## In code written for bucket
 
-`shop/checkout` is `(b/brigade shop/parse-line shop/price)`. Brigades nest,
-so a bigger process can build on it:
+`signup/register` is
+`(b/brigade signup/check-email signup/check-age signup/create-account)`.
+Brigades nest, so a bigger process can build on it:
 
 ```clojure
-(defn ship [item]
-  (-> (b/grab (assoc item :shipped true))        ;; a new bucket holding the shipped item
-      (log/info (str "shipped " (:sku item)))))  ;; with a log line
+(defn send-welcome [user]
+  (-> (b/grab (assoc user :welcomed? true))                ;; a new bucket holding the welcomed user
+      (log/info (str "sent welcome to " (:email user)))))  ;; with a log line
 
-(def fulfil (b/brigade shop/checkout ship))  ;; a brigade inside a brigade
+(def onboard (b/brigade signup/register send-welcome))  ;; a brigade inside a brigade
 
-(-> (fulfil "apple:4")            ;; parse, price, ship: one bucket
+(-> (onboard dee)                 ;; check, create, welcome: one bucket
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => {:sku "apple", :qty 4, :total 2.0, :shipped true}
+;; => {:name "Dee",
+;;     :email "dee@example.com",
+;;     :age 52,
+;;     :active? true,
+;;     :welcomed? true}
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :shipped apple
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
+;;   ... INFO    :sent welcome to dee@example.com
 ;;   === Bucket Value ===
-;;   {:sku "apple", :qty 4, :total 2.0, :shipped true}
+;;   {:name "Dee",
+;;    :email "dee@example.com",
+;;    :age 52,
+;;    :active? true,
+;;    :welcomed? true}
 
-(-> (fulfil "kiwi:2")             ;; price fails: ship is skipped, with a warning
+(-> (onboard bob)                 ;; check-email fails: every later step is skipped, with a warning
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   ... WARNING :skipped pass docs.page.brigade/ship: the bucket has 1 error
-;;   error 1/1 (reported): no price for kiwi
+;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   ... WARNING :skipped pass docs.page.brigade/send-welcome: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```

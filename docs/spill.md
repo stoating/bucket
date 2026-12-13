@@ -5,9 +5,9 @@ returns the value, so the rest of the program can use it.
 
 ## What this page calls
 
-- `legacy/order-total`: existing code. It returns the total of order
-  lines, printing each line it prices, and throws for a fruit it has no
-  price for.
+- `legacy/register-all`: existing code. It registers every user, printing
+  each account it creates, and throws at the first user without an email
+  or under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `spouts/spill`: the function this page is about.
@@ -58,11 +58,12 @@ scattered over the console, without times, and is gone once it scrolls
 away:
 
 ```clojure
-(legacy/order-total ["apple:4" "pear:2"])
-;; => 3.5
+(legacy/register-all [ann dee])
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   pricing 4 x apple
-;;   pricing 2 x pear
+;;   creating account for Ann
+;;   creating account for Dee
 ```
 
 ## After: with `spill`
@@ -71,35 +72,43 @@ Spill the bucket of a wrapped call to stdout: the trace, then the value,
 which is also returned:
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
-    (spouts/spill :out :stdout))                    ;; print logs, errors and value; return the value
-;; => 3.5
+(-> (wrap legacy/register-all [ann dee])  ;; call register-all: a new bucket with the result and trace
+    (spouts/spill :out :stdout))          ;; print logs, errors and value; return the value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "pear:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 3.5
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    creating account for Dee
+;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;                                {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
-;;   3.5
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
 `:spacing` sets the spaces per nesting level:
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "pear:2"])  ;; call order-total: a new bucket with the result and trace
-    (spouts/spill :out :stdout :spacing 2))         ;; print with 2 spaces per level; return the value
-;; => 3.5
+(-> (wrap legacy/register-all [ann dee])     ;; call register-all: a new bucket with the result and trace
+    (spouts/spill :out :stdout :spacing 2))  ;; print with 2 spaces per level; return the value
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :  args: [["apple:4" "pear:2"]]
-;;   ... INFO    :  pricing 4 x apple
-;;   ... INFO    :  pricing 2 x pear
-;;   ... INFO    :  returning: 3.5
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :  args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                          {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :  creating account for Ann
+;;   ... INFO    :  creating account for Dee
+;;   ... INFO    :  returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;                              {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
-;;   3.5
+;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
 In a script, write the same to files instead. With `:out :file`, the
@@ -107,7 +116,7 @@ logs go to `<name>.log`, the errors to `<name>.err` and the value to
 `<name>-value.edn`; only the value's path is printed:
 
 ```clojure
-(-> (wrap legacy/order-total ["apple:4" "kiwi:2"])                                ;; call order-total: a failed bucket with the trace
+(-> (wrap legacy/register-all [ann bob])                                          ;; call register-all: a failed bucket with the trace
     (spouts/spill :out :file :dir "out/docs" :name "nightly" :timestamp? false))  ;; write each part to a file; return the value
 ;; => nil
 ;; prints:
@@ -115,34 +124,34 @@ logs go to `<name>.log`, the errors to `<name>.err` and the value to
 
 (println (slurp "out/docs/nightly.log"))  ;; the logs, as spill wrote them
 ;; prints:
-;;   ... INFO    :--> legacy.shop/order-total
-;;   ... INFO    :    args: [["apple:4" "kiwi:2"]]
-;;   ... INFO    :    pricing 4 x apple
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/order-total
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
+;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register-all
 
 (println (slurp "out/docs/nightly.err"))  ;; the errors
 ;; prints:
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ```
 
 Ask for the other parts by name:
 
 ```clojure
-(-> (b/grab {:sku "pear"} :name "order-7" :meta {:channel "web"})     ;; a new bucket with a name and meta
+(-> (b/grab ann :name "signup-7" :meta {:channel "web"})              ;; a new bucket with a name and meta
     (spouts/spill :out :stdout :name-out :stdout :meta-out :stdout))  ;; print the name and meta too
-;; => {:sku "pear"}
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   === Bucket Name ===
-;;   "order-7"
+;;   "signup-7"
 ;;   === Bucket Metadata ===
 ;;   {:channel "web"}
 ;;   === Bucket Value ===
-;;   {:sku "pear"}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 `:require-value true` catches a chain that quietly produced `nil`:

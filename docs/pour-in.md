@@ -5,9 +5,9 @@ errors of both are kept, and the bucket being filled keeps its identity.
 
 ## What this page calls
 
-- `legacy/parse-line` and `legacy/unit-price`: existing code. One parses
-  `"pear:2"` into `{:sku "pear" :qty 2}`, the other looks up the price of
-  one fruit. Both throw on bad input.
+- `legacy/register-all`: existing code. It registers a batch of users and
+  returns them in a vector, printing each account it creates, and throws at
+  the first user without an email or under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `spouts/pour-in`: the function this page is about.
@@ -22,7 +22,7 @@ errors of both are kept, and the bucket being filled keeps its identity.
 ```
 
 The first argument is the bucket being filled, so in a `->` chain the
-threaded bucket is the one that continues: `(-> order (spouts/pour-in shipping))`.
+threaded bucket is the one that continues: `(-> batch (spouts/pour-in late-signups))`.
 
 1. **Identity**: the result keeps `to-bucket`'s id and name.
 2. **Logs**: `from-bucket`'s first, then `to-bucket`'s. Entries poured in
@@ -41,68 +41,77 @@ way to combine buckets; it makes a new one.
 
 ## Before: the legacy code
 
-Combining two legacy results is done by hand, and anything that goes
-wrong in one call stops everything:
+Combining two batches of legacy results is done by hand, and anything that
+goes wrong in one call stops everything:
 
 ```clojure
-(assoc (legacy/parse-line "pear:2") :unit (legacy/unit-price "pear"))
-;; => {:sku "pear", :qty 2, :unit 0.75}
+(into (legacy/register-all [ann]) (legacy/register-all [dee]))
+;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;; prints:
+;;   creating account for Ann
+;;   creating account for Dee
 
-(assoc (legacy/parse-line "kiwi:2") :unit (legacy/unit-price "kiwi"))
-;; throws: ExceptionInfo: no price for kiwi
+(into (legacy/register-all [ann]) (legacy/register-all [bob]))
+;; throws: ExceptionInfo: no email for Bob
+;; prints:
+;;   creating account for Ann
 ```
 
 ## After: with `pour-in`
 
-Wrap each call and pour the price into the parsed line. The `:type`
-function says where the price goes:
+Wrap each call and pour the second batch into the first. Both values are
+vectors, so the default `:type :auto` concatenates them, the poured-in
+batch first, as its logs are:
 
 ```clojure
-(defn add-unit-price [unit item]
-  (assoc item :unit unit))
-
-(-> (wrap legacy/parse-line (b/grab "pear:2" :name "line-1"))              ;; call parse-line on a bucket named line-1: line-1 continues, with the result and trace
-    (spouts/pour-in (wrap legacy/unit-price "pear") :type add-unit-price)  ;; pour a second call's bucket into line-1
-    (spouts/spill :out :stdout :name-out :stdout))                         ;; print line-1, its name first; return its value
-;; => {:sku "pear", :qty 2, :unit 0.75}
+(-> (wrap legacy/register-all (b/grab [ann] :name "batch-1"))  ;; call register-all on a bucket named batch-1: batch-1 continues, with the result and trace
+    (spouts/pour-in (wrap legacy/register-all [dee]))          ;; pour a second call's bucket into batch-1
+    (spouts/spill :out :stdout :name-out :stdout))             ;; print batch-1, its name first; return its value
+;; => [{:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;     {:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ;; prints:
 ;;   === Bucket Name ===
-;;   "line-1"
-;;   ... INFO    :--> legacy.shop/unit-price
-;;   ... INFO    :    args: ["pear"]
-;;   ... INFO    :    returning: 0.75
-;;   ... INFO    :<-- legacy.shop/unit-price
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:2"]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
+;;   "batch-1"
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    creating account for Dee
+;;   ... INFO    :    returning: [{:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :unit 0.75}
+;;   [{:name "Dee", :email "dee@example.com", :age 52, :active? true}
+;;    {:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ```
 
-The result is still `line-1`, and the logs hold both calls: the price
-lookup that was poured in, then the parsing. When one side fails:
+The result is still `batch-1`, and the logs hold both calls: the batch that
+was poured in, then batch-1's own. When one side fails:
 
 ```clojure
-(-> (wrap legacy/parse-line (b/grab "kiwi:2" :name "line-2"))              ;; call parse-line on a bucket named line-2: line-2 continues, with the result and trace
-    (spouts/pour-in (wrap legacy/unit-price "kiwi") :type add-unit-price)  ;; pour a second call's bucket into line-2
-    (spouts/spill :out :stdout :name-out :stdout))                         ;; print line-2, its name first; return its value
+(-> (wrap legacy/register-all (b/grab [ann] :name "batch-2"))  ;; call register-all on a bucket named batch-2: batch-2 continues, with the result and trace
+    (spouts/pour-in (wrap legacy/register-all [bob]))          ;; pour a second call's bucket, failed, into batch-2
+    (spouts/spill :out :stdout :name-out :stdout))             ;; print batch-2, its name first; return its value
 ;; => nil
 ;; prints:
 ;;   === Bucket Name ===
-;;   "line-2"
-;;   ... INFO    :--> legacy.shop/unit-price
-;;   ... INFO    :    args: ["kiwi"]
-;;   ... INFO    :<-- legacy.shop/unit-price
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["kiwi:2"]
-;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
+;;   "batch-2"
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Bob", :age 40}]]
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   ... INFO    :--> legacy.signup/register-all
+;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}]]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}]
+;;   ... INFO    :<-- legacy.signup/register-all
+;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
 ;;     from bucket: ...
-;;     ex-data: {:sku "kiwi"}
+;;     ex-data: {:name "Bob"}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil

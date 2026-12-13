@@ -6,10 +6,12 @@ everything the steps logged and every error, from one step to the next.
 
 ## What this page calls
 
-- `legacy/parse-line` and `legacy/line-total`: existing code. They take and
-  return plain values, print as they go, and throw on bad input.
-- `shop/parse-line` and `shop/price`: the same two steps written for
-  bucket. They return a bucket and log what they did.
+- `legacy/check-email`, `legacy/check-age` and `legacy/create-account`:
+  existing code. They take and return a user, print as they go, and throw
+  when a check fails.
+- `signup/check-email`, `signup/check-age` and `signup/create-account`: the
+  same steps written for bucket. They return a bucket and log what they
+  did.
 - `wrap`: turns a legacy function into a step (see [`wrap`](wrap.md)).
 - `b/grab`: puts the first value in a bucket (see [`grab`](grab.md)).
 - `b/pass`: the function this page is about.
@@ -28,7 +30,7 @@ everything the steps logged and every error, from one step to the next.
 
 1. **Did the bucket already fail?** If it has errors, `step` is not called.
    The bucket is returned as it is, plus a `:warning` log line that names
-   the step: `skipped pass shop/price: the bucket has 1 error`.
+   the step: `skipped pass signup/create-account: the bucket has 1 error`.
 2. **Run the step on the contents.** The step gets the bucket's value,
    never the bucket itself, and returns a small bucket of its own: its
    result, its log lines, its errors. A safety net catches a step that
@@ -48,18 +50,20 @@ bucket it returns, logs and errors too, into yours.
 Name a bucket and the name survives the whole chain:
 
 ```clojure
-(-> (b/grab "pear:2" :name "order-7")               ;; a new bucket named order-7, holding "pear:2"
-    (b/pass shop/parse-line)                        ;; run parse-line on the contents ("pear:2"); pour its result and logs into order-7
-    (b/pass shop/price)                             ;; run price on the contents; pour its result and logs into order-7
-    (spouts/spill :out :stdout :name-out :stdout))  ;; print order-7, its name first; return its value
-;; => {:sku "pear", :qty 2, :total 1.5}
+(-> (b/grab ann :name "signup-ann")                 ;; a new bucket named signup-ann, holding Ann
+    (b/pass signup/check-email)                     ;; run check-email on the contents (Ann); pour its result and logs into signup-ann
+    (b/pass signup/check-age)                       ;; run check-age on the contents; pour its result and logs into signup-ann
+    (b/pass signup/create-account)                  ;; run create-account on the contents; pour its result and logs into signup-ann
+    (spouts/spill :out :stdout :name-out :stdout))  ;; print signup-ann, its name first; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   === Bucket Name ===
-;;   "order-7"
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   "signup-ann"
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2, :total 1.5}
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
 So the output of a chain is the logs of every step in order, then any
@@ -81,69 +85,81 @@ instance first, then the monadic value and the step. With the bare Bucket
 instance, `bucket-monad/instance`, it runs on buckets:
 
 ```clojure
-(let [order (b/grab "pear:2")                                           ;; a new bucket holding "pear:2"
-      parsed (monad/bind bucket-monad/instance order shop/parse-line)]  ;; bind: run parse-line on the contents; pour its result and logs into order
-  (spouts/spill parsed :out :stdout))                                   ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2}
+(let [user (b/grab ann)                                                    ;; a new bucket holding Ann
+      checked (monad/bind bucket-monad/instance user signup/check-email)]  ;; bind: run check-email on the contents; pour its result and logs into user
+  (spouts/spill checked :out :stdout))                                     ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :parsed pear:2
+;;   ... INFO    :email ok for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 
-(-> (b/grab "pear:2")             ;; a new bucket holding "pear:2"
-    (b/pass shop/parse-line)      ;; run parse-line on the contents; pour its result and logs into this bucket
+(-> (b/grab ann)                  ;; a new bucket holding Ann
+    (b/pass signup/check-email)   ;; run check-email on the contents; pour its result and logs into this bucket
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2}
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :parsed pear:2
+;;   ... INFO    :email ok for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 On a success the two give the same bucket. The differences show up once
 something fails:
 
 ```clojure
-(let [order (b/grab "kiwi:2")                                             ;; a new bucket holding "kiwi:2"
-      parsed (monad/bind bucket-monad/instance order shop/parse-line)     ;; run parse-line on the contents; pour its result and logs in
-      priced (monad/bind bucket-monad/instance parsed shop/price)         ;; run price on the contents: it fails; its error is poured in
-      priced-again (monad/bind bucket-monad/instance priced shop/price)]  ;; failed: skipped, bucket unchanged
-  (spouts/spill priced-again :out :stdout))                               ;; print the bucket; return its value
+(let [user (b/grab cy)                                                               ;; a new bucket holding Cy
+      email-checked (monad/bind bucket-monad/instance user signup/check-email)       ;; run check-email on the contents; pour its result and logs in
+      age-checked (monad/bind bucket-monad/instance email-checked signup/check-age)  ;; run check-age on the contents: it fails; its error is poured in
+      created (monad/bind bucket-monad/instance age-checked signup/create-account)]  ;; failed: skipped, bucket unchanged
+  (spouts/spill created :out :stdout))                                               ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (reported): no price for kiwi
+;;   ... INFO    :email ok for Cy
+;;   error 1/1 (reported): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (b/grab "kiwi:2")             ;; a new bucket holding "kiwi:2"
-    (b/pass shop/parse-line)      ;; run parse-line on the contents; pour its result and logs in
-    (b/pass shop/price)           ;; run price on the contents: it fails; its error is poured in
-    (b/pass shop/price)           ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+(-> (b/grab cy)                     ;; a new bucket holding Cy
+    (b/pass signup/check-email)     ;; run check-email on the contents; pour its result and logs in
+    (b/pass signup/check-age)       ;; run check-age on the contents: it fails; its error is poured in
+    (b/pass signup/create-account)  ;; failed: skipped, with a warning
+    (spouts/spill :out :stdout))    ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   ... WARNING :skipped pass shop/price: the bucket has 1 error
-;;   error 1/1 (reported): no price for kiwi
+;;   ... INFO    :email ok for Cy
+;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
-The bind version skips the second `shop/price` silently; `pass` logs a
+The bind version skips `signup/create-account` silently; `pass` logs a
 warning for it. Pass `:log-skip? false` and `pass` is plain bind again: the
 same chain prints exactly what `monad/bind` printed, with no warning:
 
 ```clojure
-(-> (b/grab "kiwi:2")                     ;; a new bucket holding "kiwi:2"
-    (b/pass shop/parse-line)              ;; run parse-line on the contents; pour its result and logs in
-    (b/pass shop/price)                   ;; run price on the contents: it fails; its error is poured in
-    (b/pass shop/price :log-skip? false)  ;; failed: skipped, silently
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+(-> (b/grab cy)                                      ;; a new bucket holding Cy
+    (b/pass signup/check-email)                      ;; run check-email on the contents; pour its result and logs in
+    (b/pass signup/check-age)                        ;; run check-age on the contents: it fails; its error is poured in
+    (b/pass signup/create-account :log-skip? false)  ;; failed: skipped, silently
+    (spouts/spill :out :stdout))                     ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (reported): no price for kiwi
+;;   ... INFO    :email ok for Cy
+;;   error 1/1 (reported): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -151,8 +167,8 @@ same chain prints exactly what `monad/bind` printed, with no warning:
 A failed bucket then comes out of `pass` exactly as it went in:
 
 ```clojure
-(let [failed (shop/checkout "kiwi:2")]                     ;; a failed bucket
-  (= failed (b/pass failed shop/price :log-skip? false)))  ;; skipped silently: the same bucket back
+(let [failed (signup/register cy)]                                    ;; a failed bucket
+  (= failed (b/pass failed signup/create-account :log-skip? false)))  ;; skipped silently: the same bucket back
 ;; => true
 ```
 
@@ -170,24 +186,28 @@ Bucket ideas that are not part of bind itself:
 
 ## Before: the legacy code
 
-The legacy code prices a line in two calls. It prints along the way and
-returns a plain number:
+The legacy code signs a user up in three calls. It prints along the way and
+returns a plain map:
 
 ```clojure
-(legacy/line-total (legacy/parse-line "pear:2"))
-;; => 1.5
+(-> ann
+    legacy/check-email
+    legacy/check-age
+    legacy/create-account)
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 2 x pear
+;;   creating account for Ann
 ```
 
-With a fruit it has no price for, it throws. The caller sees one exception
-and nothing about what ran before it:
+With a user under 18, it throws. The caller sees one exception and nothing
+about what ran before it:
 
 ```clojure
-(legacy/line-total (legacy/parse-line "kiwi:2"))
-;; throws: ExceptionInfo: no price for kiwi
-;; prints:
-;;   pricing 2 x kiwi
+(-> cy
+    legacy/check-email
+    legacy/check-age
+    legacy/create-account)
+;; throws: ExceptionInfo: Cy is under 18
 ```
 
 ## After: with `pass`
@@ -196,55 +216,62 @@ Wrap each legacy function to make it a step, and pass the bucket through
 them. The legacy code itself doesn't change:
 
 ```clojure
-(-> (b/grab "pear:2")                  ;; a new bucket holding "pear:2"
-    (b/pass (wrap legacy/parse-line))  ;; run parse-line on the contents, traced; pour its result and trace in
-    (b/pass (wrap legacy/line-total))  ;; run line-total on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))       ;; print the bucket; return its value
-;; => 1.5
+(-> (b/grab ann)                           ;; a new bucket holding Ann
+    (b/pass (wrap legacy/check-email))     ;; run check-email on the contents, traced; pour its result and trace in
+    (b/pass (wrap legacy/check-age))       ;; run check-age on the contents, traced; pour its result and trace in
+    (b/pass (wrap legacy/create-account))  ;; run create-account on the contents, traced; pour its result and trace in
+    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["pear:2"]
-;;   ... INFO    :    returning: {:sku "pear", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "pear", :qty 2}]
-;;   ... INFO    :    pricing 2 x pear
-;;   ... INFO    :    returning: 1.5
-;;   ... INFO    :<-- legacy.shop/line-total
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... INFO    :--> legacy.signup/create-account
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- legacy.signup/create-account
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
 Each call is in the logs: the `-->` line when it starts, its arguments,
-what it printed, what it returned, and the `<--` line when it ends. Now
-the failing line:
+what it printed, what it returned, and the `<--` line when it ends. Now a
+user under 18:
 
 ```clojure
-(-> (b/grab "kiwi:2")                  ;; a new bucket holding "kiwi:2"
-    (b/pass (wrap legacy/parse-line))  ;; run parse-line on the contents, traced; pour its result and trace in
-    (b/pass (wrap legacy/line-total))  ;; run line-total on the contents: it throws; the exception is poured in as the error
-    (spouts/spill :out :stdout))       ;; print the bucket; return its value
+(-> (b/grab cy)                            ;; a new bucket holding Cy
+    (b/pass (wrap legacy/check-email))     ;; run check-email on the contents, traced; pour its result and trace in
+    (b/pass (wrap legacy/check-age))       ;; run check-age on the contents: it throws; the exception is poured in as the error
+    (b/pass (wrap legacy/create-account))  ;; failed: skipped, with a warning
+    (spouts/spill :out :stdout))           ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :--> legacy.shop/parse-line
-;;   ... INFO    :    args: ["kiwi:2"]
-;;   ... INFO    :    returning: {:sku "kiwi", :qty 2}
-;;   ... INFO    :<-- legacy.shop/parse-line
-;;   ... INFO    :--> legacy.shop/line-total
-;;   ... INFO    :    args: [{:sku "kiwi", :qty 2}]
-;;   ... INFO    :    pricing 2 x kiwi
-;;   ... INFO    :<-- legacy.shop/line-total
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :    returning: {:name "Cy", :email "cy@example.com", :age 15}
+;;   ... INFO    :<-- legacy.signup/check-email
+;;   ... INFO    :--> legacy.signup/check-age
+;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :<-- legacy.signup/check-age
+;;   ... WARNING :skipped pass legacy.signup/create-account: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
-Nothing was thrown. The bucket holds the trace up to the failure, and the
-exception is its error. The value is `nil` because the job didn't finish.
+Nothing was thrown. The bucket holds the trace up to the failure, the step
+that never ran, and the exception as its error. The value is `nil` because
+the job didn't finish.
 
 ## In code written for bucket
 
@@ -253,19 +280,23 @@ Steps written for bucket chain directly and log in their own words. With
 an audit line:
 
 ```clojure
-(defn audit [item]
-  (b/grab item :logs (log/log [] "audited")))  ;; a new bucket: the same item, one log line
+(defn audit [user]
+  (b/grab user :logs (log/log [] "audited")))  ;; a new bucket: the same user, one log line
 
-(-> (b/grab "kiwi:2")                     ;; a new bucket holding "kiwi:2"
-    (b/pass shop/parse-line)              ;; run parse-line on the contents; pour its result and logs in
-    (b/pass shop/price)                   ;; run price on the contents: it fails; its error is poured in
+(-> (b/grab cy)                           ;; a new bucket holding Cy
+    (b/pass signup/check-email)           ;; run check-email on the contents; pour its result and logs in
+    (b/pass signup/check-age)             ;; run check-age on the contents: it fails; its error is poured in
     (b/pass audit :on-failure :continue)  ;; failed, but run audit on the contents anyway; pour its logs in; the error stays
     (spouts/spill :out :stdout))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
+;;   ... INFO    :email ok for Cy
 ;;   ... INFO    :audited
-;;   error 1/1 (reported): no price for kiwi
+;;   error 1/1 (reported): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```

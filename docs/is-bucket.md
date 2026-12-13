@@ -6,8 +6,9 @@ don't.
 
 ## What this page calls
 
-- `legacy/parse-line`: existing code. It returns a plain map.
-- `shop/parse-line`: the same step written for bucket. It returns a bucket.
+- `legacy/check-email`: existing code. It returns the user, a plain map.
+- `signup/check-email`: the same check written for bucket. It returns a
+  bucket.
 - `b/bucket?`: the function this page is about.
 - `b/grab`: puts a value in a bucket (see [`grab`](grab.md)).
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
@@ -27,17 +28,17 @@ value.
 (b/bucket? (b/grab 1))  ;; grab makes a bucket
 ;; => true
 
-(b/bucket? {:sku "pear" :qty 2})  ;; a plain map isn't one
+(b/bucket? ann)  ;; a plain map isn't one
 ;; => false
 ```
 
 ## Before: the legacy code
 
 ```clojure
-(legacy/parse-line "pear:2")
-;; => {:sku "pear", :qty 2}
+(legacy/check-email ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 
-(b/bucket? (legacy/parse-line "pear:2"))  ;; the legacy result is a plain map
+(b/bucket? (legacy/check-email ann))  ;; the legacy result is a plain map
 ;; => false
 ```
 
@@ -53,22 +54,22 @@ deals with buckets:
     result                ;; yes: use it as it is
     (b/grab result)))     ;; no: a new bucket holding it
 
-(-> (legacy/parse-line "pear:2")  ;; a plain map
+(-> (legacy/check-email ann)      ;; a plain map
     (as-bucket)                   ;; grabbed into a new bucket
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2}
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 
-(-> (shop/parse-line "pear:2")    ;; a bucket, with a log line
+(-> (signup/check-email ann)      ;; a bucket, with a log line
     (as-bucket)                   ;; used as it is
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => {:sku "pear", :qty 2}
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
-;;   ... INFO    :parsed pear:2
+;;   ... INFO    :email ok for Ann
 ;;   === Bucket Value ===
-;;   {:sku "pear", :qty 2}
+;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 The new step's bucket keeps its log line; the legacy result starts a bucket
@@ -80,17 +81,17 @@ Inside a chain you rarely need `bucket?`: [`pass`](pass.md) already checks
 that a step returned a bucket, and records an error when it didn't:
 
 ```clojure
-(-> (b/grab {:sku "pear" :qty 2 :total 1.5})  ;; a new bucket holding a priced line
-    (b/pass shop/add-shipping)                ;; run add-shipping on the contents: it returns a map, not a bucket to pour in, so an error
-    (spouts/spill :out :stdout))              ;; print the bucket; return its value
+(-> (b/grab ann)                  ;; a new bucket holding Ann
+    (b/pass signup/greeting)      ;; run greeting on the contents: it returns a string, not a bucket to pour in, so an error
+    (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (misuse): pass: the step must return a bucket (use grab), but it returned clojure.lang.PersistentArrayMap
+;;   error 1/1 (misuse): pass: the step must return a bucket (use grab), but it returned java.lang.String
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
-`shop/add-shipping` is a plain function, so it belongs in
+`signup/greeting` is a plain function, so it belongs in
 [`stir-in`](stir-in.md), not `pass`.
 
 ## See also

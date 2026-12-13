@@ -252,8 +252,10 @@ construct, even if it is a few lines longer.
   monad underneath (only for monad operations: the `monad` op on
   `bucket-monad/instance` next to the bucket function, same input, then the
   bucket ideas that aren't part of the monad), Before: the legacy code (the
-  `legacy.shop` call as it is), After: with `<fn>` (the same work with the
-  function), optionally In code written for bucket (`shop`), and See also.
+  `legacy.signup` call as it is), After: with `<fn>` (the same work with
+  the function), optionally In code written for bucket (`signup`), and See
+  also. The example code (and the users `ann`, `bob`, `cy`, `dee`) is in
+  `docs/setup.clj`.
 - Show whole outputs, as a program would produce them: end examples with
   `(spouts/spill bucket :out :stdout)` and give its complete `;; prints:`
   block, rather than picking parts out of a bucket with `map`/`filter`.

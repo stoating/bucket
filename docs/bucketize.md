@@ -6,11 +6,11 @@ change.
 
 ## What this page calls
 
-- `legacy/line-total`: existing code. It prices a parsed line like
-  `{:sku "pear" :qty 2}`, prints what it prices, and throws for a fruit it
-  has no price for.
-- `shop/checkout`, `shop/parse-line`: steps written for bucket, logging
-  what they did.
+- `legacy/check-age` and `legacy/create-account`: existing code. They take
+  and return a user; `check-age` throws for a user under 18, and
+  `create-account` prints what it does.
+- `signup/register`, `signup/check-email`: steps written for bucket,
+  logging what they did.
 - `b/bucketize`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
@@ -53,65 +53,78 @@ it is `sequence-m` on the arguments, then `fmap`. The generic version is
 `monad/lift`:
 
 ```clojure
-(defn add-totals [& items]
-  (reduce + (map :total items)))
+(defn names [& users]
+  (mapv :name users))
 
-(def lifted-add-totals (monad/lift bucket-monad/instance add-totals))  ;; lift: add-totals, on buckets
-(def bucketized-add-totals (b/bucketize add-totals))                   ;; bucketize: the same, with bucket ideas
+(def lifted-names (monad/lift bucket-monad/instance names))  ;; lift: names, on buckets
+(def bucketized-names (b/bucketize names))                   ;; bucketize: the same, with bucket ideas
 
-(let [apples (shop/checkout "apple:4")  ;; a bucket: the apple line, priced
-      pears (shop/checkout "pear:2")]   ;; another: the pear line, priced
-  (-> (lifted-add-totals apples pears)  ;; add the two totals; a bucket with both buckets' logs
-      (spouts/spill :out :stdout)))     ;; print the bucket; return its value
-;; => 3.5
+(let [first-user (signup/register ann)       ;; a bucket: Ann, registered
+      second-user (signup/register dee)]     ;; another: Dee, registered
+  (-> (lifted-names first-user second-user)  ;; the two names; a bucket with both buckets' logs
+      (spouts/spill :out :stdout)))          ;; print the bucket; return its value
+;; => ["Ann" "Dee"]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
 ;;   === Bucket Value ===
-;;   3.5
+;;   ["Ann" "Dee"]
 
-(let [apples (shop/checkout "apple:4")      ;; a bucket: the apple line, priced
-      pears (shop/checkout "pear:2")]       ;; another: the pear line, priced
-  (-> (bucketized-add-totals apples pears)  ;; add the two totals; a bucket with both buckets' logs
-      (spouts/spill :out :stdout)))         ;; print the bucket; return its value
-;; => 3.5
+(let [first-user (signup/register ann)           ;; a bucket: Ann, registered
+      second-user (signup/register dee)]         ;; another: Dee, registered
+  (-> (bucketized-names first-user second-user)  ;; the two names; a bucket with both buckets' logs
+      (spouts/spill :out :stdout)))              ;; print the bucket; return its value
+;; => ["Ann" "Dee"]
 ;; prints:
-;;   ... INFO    :parsed apple:4
-;;   ... INFO    :priced 4 x apple
-;;   ... INFO    :parsed pear:2
-;;   ... INFO    :priced 2 x pear
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :created account for Ann
+;;   ... INFO    :email ok for Dee
+;;   ... INFO    :age ok for Dee
+;;   ... INFO    :created account for Dee
 ;;   === Bucket Value ===
-;;   3.5
+;;   ["Ann" "Dee"]
 ```
 
-The same total and logs. With two failed arguments:
+The same names and logs. With two failed arguments:
 
 ```clojure
-(let [kiwis (shop/checkout "kiwi:2")  ;; a failed bucket: no price for kiwi
-      figs (shop/checkout "fig:1")]   ;; another: no price for fig
-  (-> (lifted-add-totals kiwis figs)  ;; an argument failed: add-totals is not called
-      (spouts/spill :out :stdout)))   ;; print the bucket; return its value
+(let [first-user (signup/check-email bob)    ;; a failed bucket: no email for Bob
+      second-user (signup/check-age cy)]     ;; another: Cy is under 18
+  (-> (lifted-names first-user second-user)  ;; an argument failed: names is not called
+      (spouts/spill :out :stdout)))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (reported): no price for kiwi
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
-(let [kiwis (shop/checkout "kiwi:2")      ;; a failed bucket: no price for kiwi
-      figs (shop/checkout "fig:1")]       ;; another: no price for fig
-  (-> (bucketized-add-totals kiwis figs)  ;; an argument failed: add-totals is not called
-      (spouts/spill :out :stdout)))       ;; print the bucket; return its value
+(let [first-user (signup/check-email bob)        ;; a failed bucket: no email for Bob
+      second-user (signup/check-age cy)]         ;; another: Cy is under 18
+  (-> (bucketized-names first-user second-user)  ;; an argument failed: names is not called
+      (spouts/spill :out :stdout)))              ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... INFO    :parsed kiwi:2
-;;   ... INFO    :parsed fig:1
-;;   ... WARNING :skipped bucketize docs.page.bucketize/add-totals: the bucket has 2 errors
-;;   error 1/2 (reported): no price for kiwi
-;;   error 2/2 (reported): no price for fig
+;;   ... WARNING :skipped bucketize docs.page.bucketize/names: the bucket has 2 errors
+;;   error 1/2 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
+;;   error 2/2 (reported): ExceptionInfo: Cy is under 18
 ;;     from bucket: ...
+;;     ex-data: {:name "Cy", :age 15}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -119,7 +132,7 @@ The same total and logs. With two failed arguments:
 Bucket ideas that are not part of lift:
 - **Every argument is looked at.** The generic lift stops at the first
   failed argument and drops the rest, logs included. `bucketize` keeps all
-  errors and logs, so you see that the fig failed too.
+  errors and logs, so you see that Cy failed too.
 - **The result continues the first argument**: its id and name. The
   generic lift builds a new bucket.
 - **Plain values are welcome** as arguments, and the skip is logged.
@@ -127,63 +140,68 @@ Bucket ideas that are not part of lift:
 ## Before: the legacy code
 
 ```clojure
-(legacy/line-total {:sku "pear" :qty 2})
-;; => 1.5
+(legacy/create-account (legacy/check-age ann))
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 2 x pear
+;;   creating account for Ann
 
-(legacy/line-total {:sku "kiwi" :qty 2})
-;; throws: ExceptionInfo: no price for kiwi
-;; prints:
-;;   pricing 2 x kiwi
+(legacy/create-account (legacy/check-age cy))
+;; throws: ExceptionInfo: Cy is under 18
 ```
 
 ## After: with `bucketize`
 
-`bucketize` makes the legacy function safe to call on the result of a
-bucket step, without changing it:
+`bucketize` makes the legacy functions safe to call on the result of a
+bucket step, without changing them:
 
 ```clojure
-(def line-total (b/bucketize legacy/line-total))  ;; line-total, taking and returning buckets
+(def check-age (b/bucketize legacy/check-age))            ;; check-age, taking and returning buckets
+(def create-account (b/bucketize legacy/create-account))  ;; create-account, the same
 
-(-> (shop/parse-line "pear:2")    ;; a bucket from a step
-    (line-total)                  ;; the parsed line, priced; this bucket continues
+(-> (signup/check-email ann)      ;; a bucket from a step
+    (check-age)                   ;; Ann, checked; this bucket continues
+    (create-account)              ;; Ann's account, created; this bucket continues
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
-;; => 1.5
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
-;;   pricing 2 x pear
-;;   ... INFO    :parsed pear:2
+;;   creating account for Ann
+;;   ... INFO    :email ok for Ann
 ;;   === Bucket Value ===
-;;   1.5
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
 
-`pricing 2 x pear` went straight to the console: `bucketize` doesn't
-capture output. The `parsed pear:2` log came along from the argument. When
-the legacy code throws, or an argument already failed:
+`creating account for Ann` went straight to the console: `bucketize`
+doesn't capture output. The `email ok for Ann` log came along from the
+argument. When the legacy code throws, or an argument already failed:
 
 ```clojure
-(-> (shop/parse-line "kiwi:2")    ;; a bucket from a step
-    (line-total)                  ;; line-total throws: the exception becomes the error
+(-> (signup/check-email cy)       ;; a bucket from a step
+    (check-age)                   ;; check-age throws: the exception becomes the error
+    (create-account)              ;; the argument failed: create-account is not called
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   pricing 2 x kiwi
-;;   ... INFO    :parsed kiwi:2
-;;   error 1/1 (thrown): ExceptionInfo: no price for kiwi
-;;     ex-data: {:sku "kiwi"}
+;;   ... INFO    :email ok for Cy
+;;   ... WARNING :skipped bucketize legacy.signup/create-account: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: Cy is under 18
+;;     ex-data: {:name "Cy", :age 15}
 ;;     stacktrace:
-;;   clojure.lang.ExceptionInfo: no price for kiwi
+;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
-(-> (shop/parse-line "pear:two")  ;; a bucket from a step
-    (line-total)                  ;; the argument failed: line-total is not called
+(-> (signup/check-email bob)      ;; a failed bucket from a step
+    (check-age)                   ;; the argument failed: check-age is not called
     (spouts/spill :out :stdout))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   ... WARNING :skipped bucketize legacy.shop/line-total: the bucket has 1 error
-;;   error 1/1 (reported): bad quantity in "pear:two"
+;;   ... WARNING :skipped bucketize legacy.signup/check-age: the bucket has 1 error
+;;   error 1/1 (reported): ExceptionInfo: no email for Bob
+;;     ex-data: {:name "Bob"}
+;;     stacktrace:
+;;   clojure.lang.ExceptionInfo: no email for Bob
+;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 ```

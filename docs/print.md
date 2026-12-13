@@ -6,8 +6,8 @@ report.
 
 ## What this page calls
 
-- `legacy/parse-line`: existing code. It turns `"pear:2"` into
-  `{:sku "pear" :qty 2}`.
+- `legacy/check-email`: existing code. It returns the user when they have
+  an email.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `secret/mark`: marks a value as secret.
@@ -33,39 +33,41 @@ returns `nil`.
 ## Before: the legacy code
 
 ```clojure
-(legacy/parse-line "pear:2")
-;; => {:sku "pear", :qty 2}
+(legacy/check-email ann)
+;; => {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
 ## After: with `print`
 
 ```clojure
-(-> (wrap legacy/parse-line "pear:2")  ;; call parse-line: a new bucket with the result and trace
-    (b/print :out :stdout))            ;; print every key of the bucket
+(-> (wrap legacy/check-email ann)  ;; call check-email: a new bucket with the result and trace
+    (b/print :out :stdout))        ;; print every key of the bucket
 ;; prints:
 ;;   === Bucket ===
 ;;   {:id "...",
 ;;    :meta {},
-;;    :value {:sku "pear", :qty 2},
+;;    :value {:name "Ann", :email "ann@example.com", :age 34},
 ;;    :logs
 ;;    [{:depth 0,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "--> legacy.shop/parse-line",
-;;      :call {:event :enter, :fn "legacy.shop/parse-line"}}
+;;      :value "--> legacy.signup/check-email",
+;;      :call {:event :enter, :fn "legacy.signup/check-email"}}
 ;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "args: [\"pear:2\"]"}
+;;      :value
+;;      "args: [{:name \"Ann\", :email \"ann@example.com\", :age 34}]"}
 ;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "returning: {:sku \"pear\", :qty 2}"}
+;;      :value
+;;      "returning: {:name \"Ann\", :email \"ann@example.com\", :age 34}"}
 ;;     {:depth 0,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "<-- legacy.shop/parse-line",
-;;      :call {:event :exit, :fn "legacy.shop/parse-line"}}],
+;;      :value "<-- legacy.signup/check-email",
+;;      :call {:event :exit, :fn "legacy.signup/check-email"}}],
 ;;    :errors []}
 ```
 
@@ -79,13 +81,13 @@ the logs are printed: 4 per level, or `:spacing` of
 Secrets stay hidden in the printout:
 
 ```clojure
-(-> (b/grab {:user "ann" :card (secret/mark "4242 4242 4242 4242")})  ;; a bucket holding a secret
+(-> (b/grab {:user "Ann" :card (secret/mark "4242 4242 4242 4242")})  ;; a bucket holding a secret
     (b/print :out :stdout))                                           ;; print every key; the secret is redacted
 ;; prints:
 ;;   === Bucket ===
 ;;   {:id "...",
 ;;    :meta {},
-;;    :value {:user "ann", :card <redacted>},
+;;    :value {:user "Ann", :card <redacted>},
 ;;    :logs [],
 ;;    :errors []}
 ```
@@ -93,10 +95,10 @@ Secrets stay hidden in the printout:
 Written to a file instead:
 
 ```clojure
-(-> (b/grab {:sku "pear"} :name "order-7")                   ;; a new bucket named order-7
+(-> (b/grab ann :name "signup-7")                            ;; a new bucket named signup-7
     (b/print :out :file :dir "out/docs" :timestamp? false))  ;; write it to a file named after it
 ;; prints:
-;;   Bucket written to: out/docs/order-7-bucket.edn
+;;   Bucket written to: out/docs/signup-7-bucket.edn
 ```
 
 ## See also
