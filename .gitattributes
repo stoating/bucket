@@ -1,0 +1,4 @@
+# Text files are checked out with LF line endings everywhere, also by git for
+# Windows (core.autocrlf) when cloning for WSL: .envrc and the shell scripts
+# break on CRLF, and docs/check.clj compares printed output line by line.
+* text=auto eol=lf

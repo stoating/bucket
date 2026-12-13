@@ -36,6 +36,8 @@ count() { # count <extended-regex> <file>
 }
 
 has() { # has <extended-regex> <file...>  -> yes/no
+  # With no files, grep would read stdin and wait.
+  if [ $# -lt 2 ]; then echo no; return; fi
   if grep -qsE -- "$1" "${@:2}" 2>/dev/null; then echo yes; else echo no; fi
 }
 
@@ -61,7 +63,11 @@ echo "- test directories: ${test_dirs:-none found}"
 echo "- test framework: clojure.test $(has 'clojure\.test' $(find . -name '*_test.clj*' 2>/dev/null | head -50) ), kaocha $(has 'kaocha' "${build_files[@]:-/dev/null}" tests.edn), midje $(has 'midje' "${build_files[@]:-/dev/null}")"
 echo
 
-mapfile -t files < <(find . -type f \( -name '*.clj' -o -name '*.cljc' \) \
+# A read loop rather than mapfile, which needs bash 4: macOS ships bash 3.2.
+files=()
+while IFS= read -r file; do
+  files+=("$file")
+done < <(find . -type f \( -name '*.clj' -o -name '*.cljc' \) \
   -not -path '*/.git/*' -not -path '*/target/*' -not -path '*/.cpcache/*' \
   -not -path '*/node_modules/*' -not -path '*/.clj-kondo/*' -not -path '*/.lsp/*' \
   -not -name '*_test.clj' -not -name '*_test.cljc' -not -path './test/*' -not -path '*/test/*' \

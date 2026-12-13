@@ -32,7 +32,9 @@ in {
     # it would write one holding its own mcp.devenv.sh server).
     claude.code.mcpServers = { };
 
-    dotenv.enable = true;
+    # A .env file is optional and each developer's own (it's not committed):
+    # load it when there is one, without a hint when there isn't.
+    dotenv.enable = builtins.pathExists ./.env;
 
     # https://devenv.sh/basics/
     env.GREET = "bucket";

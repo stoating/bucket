@@ -403,7 +403,8 @@
                      (pr {:status "processing"})
                      (print "\nfirst part ")
                      (print "second part")
-                     (printf "\n%d items, %.1f%% done\n" 42 98.5)
+                     ;; %s, not %.1f: %f follows the JVM's locale (98,5 in German)
+                     (printf "\n%d items, %s%% done\n" 42 98.5)
                      :done)]
       (is (= ["Line 1" "{:status \"processing\"}" "first part second part" "42 items, 98.5% done"]
              (map :value (:logs ((wrap/wrap quiet printing))))))))
