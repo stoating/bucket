@@ -34,6 +34,16 @@ copilot plugin marketplace add stoating/clojure-bucket-skill
 copilot plugin install bucket@bucket
 ```
 
+### Codex CLI
+
+```
+codex plugin marketplace add stoating/clojure-bucket-skill
+codex plugin add bucket@bucket
+```
+
+Or pick it from `/plugins` inside Codex. Start a new session afterwards so
+the skill is loaded.
+
 ### Gemini CLI
 
 ```
@@ -46,13 +56,16 @@ your Gemini settings).
 ### Any agent that reads SKILL.md
 
 Copy `skills/bucket/` into the agent's skills directory (for example
-`~/.claude/skills/bucket` or `.github/skills/bucket`).
+`~/.claude/skills/bucket`, `~/.agents/skills/bucket` for Codex, or
+`.github/skills/bucket`).
 
 ## Layout
 
 ```
 .claude-plugin/plugin.json        plugin manifest (Claude Code, Copilot CLI)
 .claude-plugin/marketplace.json   this repository as a one-plugin marketplace
+.codex-plugin/plugin.json         plugin manifest (Codex CLI)
+.agents/plugins/marketplace.json  this repository as a one-plugin Codex marketplace
 gemini-extension.json             Gemini CLI extension manifest
 skills/bucket/
   SKILL.md                        the workflow, the model, the gotchas

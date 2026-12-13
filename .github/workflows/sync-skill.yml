@@ -1,6 +1,6 @@
 # Publish the bucket agent skill (plugin/) to its own repository,
-# stoating/clojure-bucket-skill, where Claude Code, Copilot CLI and Gemini CLI
-# install it from.
+# stoating/clojure-bucket-skill, where Claude Code, Copilot CLI, Codex CLI and
+# Gemini CLI install it from.
 #
 # The target repository is a mirror: every run replaces its contents with
 # plugin/ (minus the skill's evals) and this repository's LICENSE, and commits

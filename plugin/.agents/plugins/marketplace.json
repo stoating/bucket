@@ -1,0 +1,20 @@
+{
+  "name": "bucket",
+  "interface": {
+    "displayName": "Bucket"
+  },
+  "plugins": [
+    {
+      "name": "bucket",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    }
+  ]
+}

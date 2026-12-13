@@ -44,7 +44,7 @@ src/
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp); bb.edn runs them
-plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
+plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Codex, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
 ```
 
 Rules for the layout:
@@ -242,7 +242,10 @@ construct, even if it is a few lines longer.
 - The skill in `plugin/skills/bucket/` documents the public API for users'
   agents (`references/api.md` above all, plus the gotchas in `SKILL.md`).
   When a public name, option or default changes, update it too and bump
-  the commit it says it was written against.
+  the commit it says it was written against. Its version is written in
+  four manifests, one per agent: `.claude-plugin/plugin.json`,
+  `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json` and
+  `gemini-extension.json`. Bump them together.
 - A `docs/` page is a walkthrough for a newcomer, with the sections: What
   this page calls (every function the examples use, one line each), How it
   works (the internals step by step, and what the output will show), The

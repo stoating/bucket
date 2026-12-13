@@ -1,0 +1,27 @@
+{
+  "name": "bucket",
+  "version": "0.1.0",
+  "description": "Use the Bucket Clojure library: find where buckets help in a codebase, plan the adoption, add them, then test and monitor the result.",
+  "author": {
+    "name": "stoating"
+  },
+  "homepage": "https://github.com/stoating/clojure-bucket-skill",
+  "repository": "https://github.com/stoating/clojure-bucket-skill",
+  "license": "MIT",
+  "keywords": [
+    "clojure",
+    "bucket",
+    "monad",
+    "logging",
+    "error-handling",
+    "tracing",
+    "opentelemetry"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Bucket",
+    "shortDescription": "Use the Bucket Clojure library: errors as values, with logs and traces.",
+    "developerName": "stoating",
+    "category": "Coding"
+  }
+}

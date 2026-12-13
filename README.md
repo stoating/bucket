@@ -546,6 +546,10 @@ answers everyday API questions.
 copilot plugin marketplace add stoating/clojure-bucket-skill
 copilot plugin install bucket@bucket
 
+# Codex CLI
+codex plugin marketplace add stoating/clojure-bucket-skill
+codex plugin add bucket@bucket
+
 # Gemini CLI
 gemini extensions install https://github.com/stoating/clojure-bucket-skill
 ```
