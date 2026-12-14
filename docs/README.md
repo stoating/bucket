@@ -6,16 +6,18 @@ library:
 
 1. **What this page calls**: every function the examples use, in one line
    each.
-2. **How it works**: what the function does inside, step by step, and what
+2. **Signature and options**: how to call the function, and every option
+   it takes, with its default and what it does.
+3. **How it works**: what the function does inside, step by step, and what
    to expect in the output.
-3. **The monad underneath** (only for functions built on a monad operation:
+4. **The monad underneath** (only for functions built on a monad operation:
    `grab`, `pass`, `stir-in`, `consolidate`, `brigade`, `gather`,
    `gather-with`, `bucketize`, `wrap`, `wrap-ns`): the plain operation from
    [src/monad.clj](../src/monad.clj) next to the bucket version, on the same
    input, and what the bucket version adds that isn't part of the monad.
-4. **Before**: the legacy code called as it is, with everything it prints,
+5. **Before**: the legacy code called as it is, with everything it prints,
    returns or throws.
-5. **After**: the same work done with the function, and the full output of
+6. **After**: the same work done with the function, and the full output of
    the resulting bucket.
 
 ## The example code

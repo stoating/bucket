@@ -18,13 +18,28 @@ traced as OpenTelemetry spans. `bucket.export` gives the same data as maps.
   the value; `:format` and `:trace-out` are the options this page is about.
 - `export/logs`, `export/errors`, `export/traces`: the same data as maps.
 
-## How it works
+## Signature and options
 
 ```clojure no-run
-(spouts/spill b :format :json-lines)  ; logs and errors as JSON lines; also :ecs, :otel
-(spouts/spill b :trace-out :file)     ; also the calls, as OpenTelemetry spans
-(export/logs b :ecs)                  ; the data, as maps
+(spouts/spill bucket :format format & options)   ; logs and errors as structured lines
+(spouts/spill bucket :trace-out out & options)   ; also the calls, as OpenTelemetry spans
+(export/logs sink format)                        ; the log records, as data
+(export/errors sink format)                      ; the error records, as data
+(export/traces bucket)                           ; an OTLP traces document
 ```
+
+`sink` is a bucket or a vector of entries. The other options of `spill`
+are on its page ([`spill`](spill.md)). The formats:
+
+| Format | What `export/logs` and `export/errors` return | In `spill` output |
+|---|---|---|
+| `:json-lines` | a vector of maps, one per entry | one JSON object per line |
+| `:ecs` | a vector of maps in Elastic Common Schema | one JSON object per line |
+| `:otel` | one OpenTelemetry (OTLP) document, or nil for no entries | one JSON line |
+
+Errors have no time of their own: they get the time of the export.
+
+## How it works
 
 1. **Records.** Every log entry becomes a record: its time, level, message
    and nesting depth, the bucket's id and name, and for the `-->` and `<--` lines

@@ -13,12 +13,22 @@ report.
 - `secret/mark`: marks a value as secret.
 - `b/print`: the function this page is about.
 
-## How `print` works
+## Signature and options
 
 ```clojure no-run
-(b/print bucket)
-(b/print bucket :out :both :dir "..." :name "..." :timestamp? true)
+(b/print bucket & options)   ; prints the whole bucket, secrets redacted
 ```
+
+Options come after the bucket, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:out` | `:both` | Where it goes: `:stdout`, `:file`, `:both` or `:none`. |
+| `:dir` | `out/<name>` | The directory for the file; `./bucket` for a bucket without a name. |
+| `:name` | the bucket's name, else its id | The base of the file name: the file is `<name>-bucket.edn`. |
+| `:timestamp?` | `true` | Start the file name with a timestamp. |
+
+## How `print` works
 
 1. **Hide secrets**: marked values and flagged keys become `<redacted>`.
 2. **Print the map** under `=== Bucket ===`, pretty-printed: `:id`,

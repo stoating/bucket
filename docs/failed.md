@@ -16,11 +16,15 @@ has any errors, whatever its value.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `failed?` works
+## Signature and options
 
 ```clojure no-run
-(b/failed? bucket)
+(b/failed? bucket)   ; => true when the bucket has errors
 ```
+
+No options.
+
+## How `failed?` works
 
 It checks one thing: is the bucket's `:errors` vector non-empty? The value
 plays no part. A failed bucket usually has the value `nil`, but a `nil`
@@ -92,10 +96,15 @@ bucket so the whole story is kept:
 Split a batch into what worked and what didn't:
 
 ```clojure
-(let [results (map signup/register [ann bob cy dee])                            ;; one bucket per user
-      {worked false broken true} (group-by b/failed? results)]                  ;; split by failed?
-  {:registered (map (comp :name spouts/drain-value) worked)                     ;; the names of those that worked
-   :errors (mapcat (comp (partial map :message) spouts/drain-errors) broken)})  ;; the errors of the rest
+(let [results (map signup/register [ann bob cy dee])  ;; one bucket per user
+      worked (remove b/failed? results)               ;; the buckets that worked
+      broken (filter b/failed? results)]              ;; and those that failed
+  {:registered (->> worked
+                    (map spouts/drain-value)          ;; their values: the users
+                    (map :name))
+   :errors (->> broken
+                (mapcat spouts/drain-errors)          ;; all their error entries
+                (map :message))})
 ;; => {:registered ("Ann" "Dee"), :errors ("no email for Bob" "Cy is under 18")}
 ```
 

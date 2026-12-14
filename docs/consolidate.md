@@ -15,12 +15,19 @@ bucket.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `consolidate` works
+## Signature and options
 
 ```clojure no-run
-(b/consolidate bucket)
-(b/consolidate bucket :meta :merge)
+(b/consolidate bucket & options)   ; => a bucket; bucket's value must be a bucket
 ```
+
+Options come after the bucket, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:meta` | `:merge` | How the outer and inner metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+
+## How `consolidate` works
 
 1. **Did the outer bucket fail?** Then it is returned as it is.
 2. **Is the value a bucket?** If not, the result fails with an error

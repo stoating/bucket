@@ -17,12 +17,22 @@ others.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `gather` works
+## Signature and options
 
 ```clojure no-run
-(b/gather buckets)
-(b/gather buckets :logs :concat :meta :merge :errors :collect)
+(b/gather buckets & options)   ; => one bucket holding the vector of their values
 ```
+
+Options come after the buckets, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:logs` | `:concat` | How the logs combine: `:concat` (in bucket order), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function. |
+| `:meta` | `:merge` | How the metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:errors` | `:collect` | How the errors combine: `:collect` (all of them), `:take-first`, or a function. |
+| `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's sequence: stop at the first failed bucket, whose errors the result carries, with the logs before it and a nil value. Can't be combined with `:logs`, `:meta` or `:errors`. |
+
+## How `gather` works
 
 1. **Check the inputs**: each must be a bucket, or `gather` throws.
 2. **Make a new bucket** with a fresh id and no name. Its value is the

@@ -14,11 +14,15 @@ don't.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `bucket?` works
+## Signature and options
 
 ```clojure no-run
-(b/bucket? x)
+(b/bucket? x)   ; => true for a bucket: a map with :id, :logs and :errors
 ```
+
+No options.
+
+## How `bucket?` works
 
 A bucket is a plain map, so `bucket?` checks its shape: a map with an
 `:id`, a `:logs` vector and an `:errors` vector. It doesn't look at the

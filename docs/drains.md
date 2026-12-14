@@ -15,7 +15,7 @@ about buckets.
 - the drains: the functions this page is about.
 - `clojure.pprint/pprint`: prints a drained part in full.
 
-## How the drains work
+## Signature and options
 
 ```clojure no-run
 (spouts/drain-value bucket)      ; :value
@@ -26,6 +26,10 @@ about buckets.
 (spouts/drain-name bucket)       ; :name, or nil
 (spouts/drain-timestamp bucket)  ; creation time from the id, epoch millis
 ```
+
+The drains take only the bucket, and no options.
+
+## How the drains work
 
 Each one reads a key of the bucket map; `drain-timestamp` decodes the time
 stored in the id. They exist so that code says what it takes out of a
@@ -96,16 +100,22 @@ Legacy callers expect a vector of users, or an exception:
 
 New code registers the users with buckets and gives the legacy callers
 what they expect: drain the value on success, turn the errors into an
-exception on failure:
+exception on failure (`sign-up-failure` builds it):
 
 ```clojure
+(defn sign-up-failure
+  "The exception legacy callers expect: every error's message in one line."
+  [failed]
+  (let [errors (spouts/drain-errors failed)                          ;; the error entries
+        messages (map :message errors)]
+    (ex-info (str "sign-up failed: " (str/join ", " messages))
+             {:errors errors})))
+
 (defn register-for-legacy-callers [users]
-  (let [registered (b/gather-with signup/register users)                 ;; one bucket for the whole batch
-        messages (map :message (spouts/drain-errors registered))]        ;; the messages of its errors
-    (if (b/failed? registered)                                           ;; any errors?
-      (throw (ex-info (str "sign-up failed: " (str/join ", " messages))  ;; yes: the exception legacy callers expect
-                      {:errors (spouts/drain-errors registered)}))
-      (spouts/drain-value registered))))  ;; no: the users, a plain vector
+  (let [registered (b/gather-with signup/register users)]  ;; one bucket for the whole batch
+    (if (b/failed? registered)                             ;; any errors?
+      (throw (sign-up-failure registered))                 ;; yes: throw, as legacy callers expect
+      (spouts/drain-value registered))))                   ;; no: the users, a plain vector
 
 (register-for-legacy-callers [ann dee])
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}

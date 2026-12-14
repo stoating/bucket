@@ -18,14 +18,30 @@ code being traced doesn't change at all.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `fill` works
+## Signature and options
 
 ```clojure no-run
-(b/fill f arg ...)
-(b/fill {:name "nightly"} f arg ...)   ; options first
-(b/fill (fn [] ...))                   ; a block of code
-(partial b/fill f)                     ; a step
+(b/fill f & args)             ; call f with args now, recording what it did
+(b/fill options f & args)     ; the same, with an options map first
+(b/fill (fn [] ...))          ; a block of code
+(partial b/fill f)            ; a step, for pass, brigade or gather-with
 ```
+
+The options map comes first, so the arguments can come last:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:name` | none | The name of the new bucket. |
+| `:meta` | `{}` | The meta of the new bucket (a map). |
+| `:log-return?` | `true` | Log the `returning:` line of each recorded call. |
+| `:capture-stdout?` | `true` | Record what the code prints as log lines. |
+| `:check-secrets?` | `true` | Redact logged values that look like passwords, keys or tokens. |
+| `:secret-keys` | `#{}` | Map keys whose values are always logged as `<redacted>`, at any depth. |
+| `:log-limits` | `{}` | Size limits for the logged arguments and return values, over the defaults: a map of some of `:max-items` 25, `:max-depth` 6, `:max-string` 200, `:max-lines` 40, `:max-chars` 4000 (`nil` turns one off), or `false` for no limits. |
+| `:args-limits` | `{}` | The same, for the `args:` lines only. |
+| `:return-limits` | `{}` | The same, for the `returning:` lines only. |
+
+## How `fill` works
 
 1. **Start a trace** for this call only, and capture what is printed.
 2. **Call `(f arg ...)`.** Each time a funneled function is called inside,

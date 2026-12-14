@@ -14,11 +14,15 @@ took and whether anything was skipped.
   written for bucket.
 - `reserve/log-metrics`: the function this page is about.
 
-## How `log-metrics` works
+## Signature and options
 
 ```clojure no-run
-(reserve/log-metrics bucket)
+(reserve/log-metrics bucket)   ; => {:total-logs :log-levels :first-timestamp :last-timestamp :time-span}
 ```
+
+No options.
+
+## How `log-metrics` works
 
 It reads the `:logs` vector and returns:
 - `:total-logs`: the number of entries;

@@ -16,11 +16,17 @@ investigation, or one test, and leave everything as it was.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `with-funnels` works
+## Signature and options
 
 ```clojure no-run
-(b/with-funnels [targets ...] (fn [] ...))
+(b/with-funnels targets thunk)   ; => what thunk returns
 ```
+
+`targets` is a vector of vars and namespaces, as for
+[`funnel!`](funnel.md); `thunk` is a function of no arguments. No
+options.
+
+## How `with-funnels` works
 
 1. **Funnel the targets** (vars or namespaces, as for
    [`funnel!`](funnel.md)), remembering which were newly funneled.

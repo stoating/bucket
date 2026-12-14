@@ -13,28 +13,40 @@ returns the value, so the rest of the program can use it.
 - `spouts/spill`: the function this page is about.
 - `slurp`, `println`: read the files `spill` wrote, and show them.
 
-## How `spill` works
+## Signature and options
 
 ```clojure no-run
-(spouts/spill bucket)
-(spouts/spill bucket :out :stdout)
-(spouts/spill bucket :out :file :error-out :both :dir "out/run" :name "nightly")
+(spouts/spill bucket & options)   ; prints the parts asked for; => the bucket's value
 ```
 
-`spill` prints the parts of the bucket in this order: id, name, logs,
-meta, errors, value, whole bucket. Each part goes to `:none`, `:stdout`,
-`:file` or `:both`:
+Options come after the bucket, in pairs. Each output option takes
+`:stdout`, `:file`, `:both` or `:none`:
 
-| Option | Default | Choices / meaning |
+| Option | Default | What it does |
 |---|---|---|
-| `:out` | `:both` | where value, logs and errors go |
-| `:value-out` `:log-out` `:error-out` | `:out` | override `:out` for one part |
-| `:meta-out` `:id-out` `:name-out` `:bucket-out` | `:none` | turn on the other parts |
-| `:exit` | `:continue` | on errors: `:continue`, or `:success` / `:fail` to end the process |
-| `:dir` | per part | directory for every file |
-| `:name` | bucket name, else id | base file name |
-| `:timestamp?` | `true` | prefix file names with a timestamp |
-| `:require-value` | `false` | throw when the value is `nil` |
+| `:out` | `:both` | Where the value, logs and errors go, unless their own option says otherwise. It never turns on the meta, id, name, whole bucket or traces. |
+| `:value-out` | `:out` | Where the value goes. |
+| `:log-out` | `:out` | Where the logs go. |
+| `:error-out` | `:out` | Where the errors go; printed only when there are any. |
+| `:meta-out` | `:none` | Where the meta goes. |
+| `:id-out` | `:none` | Where the id goes. |
+| `:name-out` | `:none` | Where the name goes. |
+| `:bucket-out` | `:none` | Where the whole bucket goes. |
+| `:trace-out` | `:none` | Where the calls `wrap` and `fill` recorded go, as an OpenTelemetry traces document (see [Exporting](export.md)). |
+| `:format` | `:text` | How logs and errors are written: `:text`, or `:json-lines`, `:ecs` or `:otel` (see [Exporting](export.md)). Structured files get the `.jsonl` extension. |
+| `:spacing` | `4` | Spaces per nesting level in text log lines. |
+| `:exit` | `:continue` | When the bucket has errors: `:continue`, or `:success` / `:fail`, which end the process with status 0 / 1. Only for scripts. |
+| `:dir` | `out/<name>/` | The directory for every file; for a bucket without a name, `./value`, `./logs`, `./errors` and so on. |
+| `:name` | the bucket's name, else its id | The base of the file names. |
+| `:timestamp?` | `true` | Start the file names with a timestamp. |
+| `:require-value` | `false` | Throw when the value is nil. |
+
+## How `spill` works
+
+`spill` prints the parts of the bucket in this order: id, name, logs,
+meta, errors, value, whole bucket, traces. Each part goes where its
+output option says (see the options above), then `spill` returns the
+value.
 
 What each part looks like on stdout:
 - **logs**: one line per entry, `<time> - <LEVEL> :<text>`, indented to
@@ -42,7 +54,7 @@ What each part looks like on stdout:
   call's body is one level deeper than its `-->` line), and each level is
   printed as 4 spaces, or `:spacing` spaces;
 - **errors**: only when there are any, as `error i/n (<kind>): <message>`
-  (the kind is `reported`, `thrown` or `misuse`, see
+  (the kind is `reported`, `thrown`, `invalid` or `misuse`, see
   [error entries](the-bucket.md#error-entries)), then where it came from,
   its data, and for an exception its stack trace;
 - **value**: under `=== Bucket Value ===`, pretty-printed;

@@ -17,12 +17,17 @@ itself is left alone, so the code already using it keeps working.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `wrap-ns` works
+## Signature and options
 
 ```clojure no-run
-(wrap-ns 'my.ns)          ; {:f (wrap #'my.ns/f), :g (wrap #'my.ns/g), ...}
-(wrap-ns opts 'my.ns)     ; options as for wrap, used for every function
+(wrap-ns ns-sym)            ; => {:f (wrap #'my.ns/f), :g (wrap #'my.ns/g), ...}
+(wrap-ns options ns-sym)    ; the same, with options for every function
 ```
+
+The namespace must be loaded; it doesn't change. The options are those of
+[`wrap`](wrap.md), used for every function.
+
+## How `wrap-ns` works
 
 1. **Find the functions**: the public vars of the namespace that hold a
    plain function. Macros, multimethods and values are left out. The

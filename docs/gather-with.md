@@ -14,12 +14,23 @@
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `gather-with` works
+## Signature and options
 
 ```clojure no-run
-(b/gather-with step items)
-(b/gather-with step items :logs :concat :meta :merge :errors :collect)
+(b/gather-with step items & options)   ; => one bucket holding the vector of the steps' values
 ```
+
+`step` takes a plain value and returns a bucket. Options come after the
+items, in pairs; they are those of [`gather`](gather.md):
+
+| Option | Default | What it does |
+|---|---|---|
+| `:logs` | `:concat` | How the logs combine: `:concat` (in item order), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function. |
+| `:meta` | `:merge` | How the metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:errors` | `:collect` | How the errors combine: `:collect` (all of them), `:take-first`, or a function. |
+| `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's map-m: the step isn't called on the items after the first failure. Can't be combined with `:logs`, `:meta` or `:errors`. |
+
+## How `gather-with` works
 
 1. **Call the step on each item**, with the same safety net as
    [`pass`](pass.md): an exception or a non-bucket return becomes that

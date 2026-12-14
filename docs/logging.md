@@ -12,25 +12,47 @@ shows the level helpers, nesting, and `log/filter`.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
+## Signature and options
+
+```clojure no-run
+(log/log sink message & options)       ; => sink, with an entry appended
+(log/info sink message & options)      ; also log/debug, log/warning, log/error, log/critical
+(log/filter sink & criteria)           ; => sink, keeping the entries that match
+```
+
+`sink` is a bucket or a vector of log entries, and the message always
+comes second. The options of `log/log` (the level helpers take the same,
+except `:level`):
+
+| Option | Default | What it does |
+|---|---|---|
+| `:level` | `:info` | The entry's level: `:debug`, `:info`, `:warning`, `:error` or `:critical`. |
+| `:depth` | the last entry's | The nesting level. You rarely set it: an entry takes the depth of the one before it, and `wrap` and `fill` nest the lines of each call for you. |
+| `:check-secrets?` | `false` | Replace the whole message with `* log redacted *` when it looks like a password, key or token. |
+| `:call` | none | Marks the entry as the start or end of a traced call. `wrap` and `fill` set it; your own entries don't need it. |
+
 ## How it works
 
 The level helpers (`log/debug`, `log/info`, `log/warning`, `log/error`,
 `log/critical`) append an entry to a bucket, or to a plain vector of log
-entries. The message always comes second, and options such as `:depth`
-follow it in pairs. Nested entries print indented.
+entries. The message always comes second, and options follow it in
+pairs.
 
 ```clojure
-(-> (b/grab 42)                                    ;; a new bucket holding 42
-    (log/info "loaded the answer")                 ;; the same bucket, with an info entry
-    (log/warning "it is a little large" :depth 1)  ;; and a warning, nested one level
-    (spouts/spill :out :stdout))                   ;; print the bucket; return its value
+(-> (b/grab 42)                           ;; a new bucket holding 42
+    (log/info "loaded the answer")        ;; the same bucket, with an info entry
+    (log/warning "it is a little large")  ;; and a warning
+    (spouts/spill :out :stdout))          ;; print the bucket; return its value
 ;; => 42
 ;; prints:
 ;;   ... INFO    :loaded the answer
-;;   ... WARNING :    it is a little large
+;;   ... WARNING :it is a little large
 ;;   === Bucket Value ===
 ;;   42
 ```
+
+You don't set the nesting yourself: the lines `wrap` and `fill` record
+inside a call are nested under its `-->` line, and print indented.
 
 `log/error` adds a line at level error. It does **not** fail the bucket:
 use [`fail`](fail.md) or `:errors` for that.
@@ -42,17 +64,14 @@ use [`fail`](fail.md) or `:errors` for that.
 ;; => false
 ```
 
-`log/log` takes the level as an option, `:info` by default. Without
-`:depth`, an entry takes the depth of the one before it:
+`log/log` takes the level as an option, `:info` by default:
 
 ```clojure
 (-> []
     (log/log "processing started")
     (log/log "be careful" :level :warning)
-    (log/log "sub-step" :depth 1)
-    (log/log "another sub-step")
-    (->> (map (juxt :level :depth :value))))
-;; => ([:info 0 "processing started"] [:warning 0 "be careful"] [:info 1 "sub-step"] [:info 1 "another sub-step"])
+    (->> (map (juxt :level :value))))
+;; => ([:info "processing started"] [:warning "be careful"])
 ```
 
 `:check-secrets? true` replaces a message that looks like it holds a

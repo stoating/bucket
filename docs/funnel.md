@@ -15,14 +15,20 @@ same return values, same exceptions. Outside `fill`, nothing is recorded.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `funnel!` works
+## Signature and options
 
 ```clojure no-run
-(b/funnel! 'my.ns)              ; every function of a namespace
-(b/funnel! #'my.ns/f #'my.ns/g) ; some vars
-(b/unfunnel! 'my.ns)            ; undo for these targets
-(b/unfunnel!)                   ; undo everything
+(b/funnel! & targets)     ; funnel vars and namespaces; => the vars newly funneled
+(b/unfunnel! & targets)   ; undo it for these targets; => the vars restored
+(b/unfunnel!)             ; undo it for every funneled var
 ```
+
+No options. Each target is a var (`#'my.ns/f`) or a namespace (a symbol
+such as `'my.ns`, meaning all its functions). Naming something that can't
+be funneled (a macro, a multimethod, a protocol method, a value, bucket's
+own namespaces or `clojure.*`) throws; inside a namespace it's skipped.
+
+## How `funnel!` works
 
 1. **Find the vars**: a namespace means all its plain functions; macros,
    multimethods and protocol methods are skipped. Bucket's own namespaces

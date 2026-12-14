@@ -287,7 +287,10 @@ construct, even if it is a few lines longer.
   Purely internal changes (refactors, tests, internals with no visible
   effect) leave the skill alone.
 - A `docs/` page is a walkthrough for a newcomer, with the sections: What
-  this page calls (every function the examples use, one line each), How it
+  this page calls (every function the examples use, one line each),
+  Signature and options (a `no-run` block with the call forms, then a table
+  of every option: its default and what it does; "No options." when it
+  takes none), How it
   works (the internals step by step, and what the output will show), The
   monad underneath (only for monad operations: the `monad` op on
   `bucket-monad/instance` next to the bucket function, same input, then the

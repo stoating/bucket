@@ -19,12 +19,22 @@ everything the steps logged and every error, from one step to the next.
   the value. Every example ends with it, so you see all that the bucket
   holds.
 
-## How `pass` works
+## Signature and options
 
 ```clojure no-run
-(b/pass bucket step)
-(b/pass bucket step :meta :merge :on-failure :skip :log-skip? true)
+(b/pass bucket step & options)   ; => the bucket, continued with step's result
 ```
+
+`step` takes the value and returns a bucket. Options come after it, in
+pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:meta` | `:merge` | How the bucket's meta and the step's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:on-failure` | `:skip` | What to do when the bucket already failed. `:skip` doesn't call the step; `:continue` calls it on the current value anyway, keeping the errors; `[:continue-if pred]` continues only when `(pred errors)` is truthy. |
+| `:log-skip?` | `true` | Log a `:warning` when the step is skipped. |
+
+## How `pass` works
 
 `(b/pass bucket step)` does this:
 

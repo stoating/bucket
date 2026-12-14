@@ -14,11 +14,15 @@ bucket would be too much to print or send.
   bucket (see [`gather-with`](gather-with.md)).
 - `reserve/summarize`: the function this page is about.
 
-## How `summarize` works
+## Signature and options
 
 ```clojure no-run
-(reserve/summarize bucket)
+(reserve/summarize bucket)   ; => {:id :name :meta :value-type :log-count :error-count}
 ```
+
+No options.
+
+## How `summarize` works
 
 It builds a map from the bucket:
 - `:id`, `:meta`, and `:name` when the bucket has one;

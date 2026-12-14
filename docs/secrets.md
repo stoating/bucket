@@ -14,6 +14,17 @@ flag the key it sits under.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
+## Signature and options
+
+```clojure no-run
+(secret/mark value)            ; => value, marked: prints as <redacted>; deref it to get the value
+(secret/flag-keys! & ks)       ; flag keys everywhere; => every flagged key
+(secret/unflag-keys! & ks)     ; remove flags
+(binding [secret/*secret-keys* #{...}] ...)   ; flag keys for a scope
+```
+
+No options.
+
 ## Marking a value
 
 A marked value prints as `<redacted>` everywhere: with `pr`, `str`,

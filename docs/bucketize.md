@@ -15,12 +15,24 @@ change.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `bucketize` works
+## Signature and options
 
 ```clojure no-run
-(b/bucketize f)
-(b/bucketize f :meta :merge :grab-args :auto :unmark-args :auto :fn-name "..." :log-skip? true)
+(b/bucketize f & options)   ; => a function of buckets or values, returning a bucket
 ```
+
+Options come after `f`, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:meta` | `:merge` | How the arguments' metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:log-skip?` | `true` | Log a `:warning` when `f` isn't called because an argument failed. |
+| `:grab-args` | `:auto` | How arguments become buckets. `:auto` grabs each argument that isn't a bucket; `:never` requires buckets (anything else throws); `:always` grabs every argument, so a bucket reaches `f` as a value. |
+| `:unmark-args` | `:auto` | `:auto` passes values marked with `secret/mark` to `f` unwrapped; `:never` passes them still marked, for functions that deref them. |
+| `:fn-name` | from `f` | The name shown in skip warnings, a non-blank string. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
+| `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's lift: a new bucket with only the first failed argument's errors, no skip warning, and `f`'s result as the value as it is. Can't be combined with `:meta` or `:log-skip?`. |
+
+## How `bucketize` works
 
 `(b/bucketize f)` returns a new function. Calling it with arguments does
 this:

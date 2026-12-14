@@ -85,9 +85,10 @@ Keep what worked and set the rest aside:
 
 ```clojure
 (let [results (map checkout lines)
-      {ok false bad true} (group-by b/failed? results)]
-  {:done   (map spouts/drain-value ok)
-   :failed (mapcat spouts/drain-errors bad)})
+      done (remove b/failed? results)
+      failed (filter b/failed? results)]
+  {:done (map spouts/drain-value done)
+   :failed (mapcat spouts/drain-errors failed)})
 ```
 
 `gather` does the same for buckets you already have. Pass

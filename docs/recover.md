@@ -19,13 +19,22 @@ carry on with.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `recover` works
+## Signature and options
 
 ```clojure no-run
-(b/recover bucket handler)
-(b/recover bucket handler :meta :merge)
-(b/recover bucket handler :when error/reported?)
+(b/recover bucket handler & options)   ; => the bucket, or handler's bucket in place of its failure
 ```
+
+`handler` takes the vector of errors and returns a bucket. A bucket
+without errors is returned unchanged. Options come after the handler, in
+pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:meta` | `:merge` | How the bucket's meta and the handler's bucket's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:when` | any error | A predicate on one error entry, such as `error/reported?`, `error/thrown?`, `error/invalid?` or `error/misuse?`. The handler is only called when it accepts every error; otherwise the bucket stays failed. |
+
+## How `recover` works
 
 1. **No errors?** The bucket is returned untouched; `handler` isn't called.
 2. **Check `:when`.** With `:when pred`, the handler is only called when

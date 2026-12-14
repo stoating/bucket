@@ -15,14 +15,37 @@ what it returned, or the exception it threw.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `wrap` works
+## Signature and options
 
 ```clojure no-run
-(wrap f a b ...)          ; call now
-(wrap opts f a b ...)     ; call now, with options
-(wrap f)                  ; a function of buckets/values returning a bucket
-(wrap opts f)
+(wrap f & args)             ; call f now, returning a bucket
+(wrap options f & args)     ; the same, with an options map first
+(wrap f)                    ; a function of buckets or values, returning a bucket
+(wrap options f)            ; the same, with options
 ```
+
+The options map comes first, so arguments are never taken for options; a
+zero-argument `f` is called as `((wrap f))`. The options:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:grab-args` | `:auto` | How arguments become buckets. `:auto` grabs each argument that isn't a bucket; `:never` requires buckets (anything else throws); `:always` grabs every argument, so a bucket reaches `f` as a value. |
+| `:meta` | `:merge` | How the arguments' metas and the returned bucket's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:log-skip?` | `true` | Log a `:warning` when `f` isn't called because an argument failed. |
+| `:fn-name` | from `f` | The name in the `-->` / `<--` lines and skip warnings. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
+| `:catch-error?` | `true` | Turn exceptions into errors. |
+| `:log-args?` | `true` | Log the `args:` line. |
+| `:log-return?` | `true` | Log the `returning:` line (not when the call failed). |
+| `:log-function?` | `true` | Log the `-->` / `<--` lines. |
+| `:redirect-stdout?` | `true` | Capture what `f` prints into the logs. |
+| `:log-limits` | `{}` | Size limits for the `args:` and `returning:` lines, over the defaults: a map of some of `:max-items` 25, `:max-depth` 6, `:max-string` 200, `:max-lines` 40, `:max-chars` 4000 (`nil` turns one off), or `false` for no limits. |
+| `:args-limits` | `{}` | The same, for the `args:` line only. |
+| `:return-limits` | `{}` | The same, for the `returning:` line only. |
+| `:check-secrets?` | `true` | Redact values in the `args:` and `returning:` lines that look like passwords, keys or tokens. |
+| `:secret-keys` | `#{}` | Map keys whose values are always logged as `<redacted>`, at any depth. |
+| `:unmark-args` | `:auto` | `:auto` passes values marked with `secret/mark` to `f` unwrapped; `:never` passes them still marked, for functions that deref them. |
+
+## How `wrap` works
 
 When the call happens:
 

@@ -13,11 +13,16 @@ the value to `nil`, keeping everything else.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `fail` works
+## Signature and options
 
 ```clojure no-run
-(b/fail bucket error ...)
+(b/fail bucket & errors)   ; => the bucket, failed, with value nil
 ```
+
+No options. Each error may be an exception, a message string, a map or
+nil; they are appended to the bucket's errors.
+
+## How `fail` works
 
 1. Each error is turned into an error entry: a string becomes
    `{:message "..."}`, an exception keeps the exception and its message, a

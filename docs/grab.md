@@ -13,13 +13,24 @@ how a step returns its result.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `grab` works
+## Signature and options
 
 ```clojure no-run
 (b/grab)                    ; an empty bucket, value nil
-(b/grab value)
-(b/grab value :logs [...] :errors [...] :meta {...} :name "...")
+(b/grab value & options)    ; a bucket holding value
 ```
+
+The first argument is always the value, so `(b/grab :meta)` holds `:meta`.
+Options come after the value, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:logs` | `[]` | The bucket's log entries. |
+| `:errors` | `[]` | The bucket's errors: each an exception, a message string, a map or nil. Any error makes the bucket failed. |
+| `:meta` | `{}` | The bucket's metadata, a map. |
+| `:name` | none | The bucket's name, a string. Without it the bucket has no `:name` key. |
+
+## How `grab` works
 
 `grab` builds a plain map:
 

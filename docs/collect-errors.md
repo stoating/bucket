@@ -15,11 +15,16 @@ they are.
 - `spouts/drain-id`: takes the id out of a bucket (see
   [`drain-*`](drains.md)).
 
-## How `collect-errors` works
+## Signature and options
 
 ```clojure no-run
 (reserve/collect-errors buckets)   ; => [{:message ... :bucket "<id>"} ...]
 ```
+
+No options. Each entry gets a `:bucket` key with the id of the bucket it
+came from, unless it already has one.
+
+## How `collect-errors` works
 
 1. Take each bucket's `:errors`, in order.
 2. Tag each entry with `:bucket`, the id of the bucket it came from
@@ -80,8 +85,10 @@ tag leads back to the user:
 ;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 
-(let [user-of (zipmap (map spouts/drain-id results) users)]                               ;; bucket id -> the user it registered
-  (mapv (fn [error] {:user (:name (user-of (:bucket error))) :message (:message error)})  ;; the user an error came from
+(let [user-of (zipmap (map spouts/drain-id results) users)]  ;; bucket id -> the user it registered
+  (mapv (fn [error]
+          {:user (:name (user-of (:bucket error)))             ;; the user the error came from
+           :message (:message error)})                         ;; and what went wrong
         (reserve/collect-errors results)))
 ;; => [{:user "Bob", :message "no email for Bob"}
 ;;     {:user "Cy", :message "Cy is under 18"}]

@@ -17,13 +17,21 @@ functions, malli, clojure.spec or any other validation library.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `check` works
+## Signature and options
 
 ```clojure no-run
-(b/check bucket valid?)
-(b/check bucket valid? :message "must be 18 or older")
-(b/check bucket valid? :explain explain-fn)
+(b/check bucket valid? & options)   ; => the bucket, or the bucket failed with an :invalid error
 ```
+
+`valid?` is any predicate on the value. Options come after it, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:message` | `"check failed: <name of valid?>"` | The `:message` of the error entry made when `valid?` rejects the value. |
+| `:explain` | none | A function of the value saying why it is invalid, such as `(m/explainer Schema)`; its result becomes the entry's `:data`. |
+| `:log-skip?` | `true` | Log a `:warning` when the check is skipped because the bucket already failed. |
+
+## How `check` works
 
 1. **Failed already?** The check is skipped and a `:warning` says so, like
    any step (`:log-skip? false` skips quietly).

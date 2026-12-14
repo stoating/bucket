@@ -14,12 +14,24 @@ errors of both are kept, and the bucket being filled keeps its identity.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value. Here it also prints the name, with `:name-out`.
 
-## How `pour-in` works
+## Signature and options
 
 ```clojure no-run
-(spouts/pour-in to-bucket from-bucket)
-(spouts/pour-in to-bucket from-bucket :type :auto :logs :concat :errors :collect :meta :merge :name "...")
+(spouts/pour-in to-bucket from-bucket & options)   ; => to-bucket, with from-bucket poured in
 ```
+
+The result keeps `to-bucket`'s id and name. Options come after the
+buckets, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:type` | `:auto` | How the two values combine. `:auto` chooses by type: a function is applied to the to-value, maps merge, sequences concatenate, sets union, nil gives the other value, anything else `[from to]`. `:stir-in` is `(from-value to-value)`, `:gather` is `[from-value to-value]`, `:drop` keeps the to-value, and a function is called as `(f from-value to-value)`. |
+| `:logs` | `:concat` | How the logs combine: `:concat` (from's logs, then to's, shared history once), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function. |
+| `:errors` | `:collect` | How the errors combine: `:collect` (both buckets'), `:take-first`, or a function. |
+| `:meta` | `:merge` | How the metas combine: `:merge` (to's meta wins), `:take-first`, `:take-last`, `[:take-if pred]`, a function of `[from-meta to-meta]`, or `:snapshot` (to's meta, with from's added under `:previous-buckets`). |
+| `:name` | `to-bucket`'s | The name of the result. |
+
+## How `pour-in` works
 
 The first argument is the bucket being filled, so in a `->` chain the
 threaded bucket is the one that continues: `(-> batch (spouts/pour-in late-signups))`.

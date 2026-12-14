@@ -13,12 +13,23 @@ attach it to a ticket, or send it to another service.
 - `secret/mark`: marks a value as secret.
 - `reserve/serialize-bucket`: the function this page is about.
 
-## How `serialize-bucket` works
+## Signature and options
 
 ```clojure no-run
-(reserve/serialize-bucket bucket)
-(reserve/serialize-bucket bucket :format :json :out :file :dir "..." :name "..." :timestamp? true)
+(reserve/serialize-bucket bucket & options)   ; => the serialized text
 ```
+
+Options come after the bucket, in pairs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:format` | `:edn` | `:edn` or `:json`. EDN keeps log times as epoch millis and exceptions as maps; JSON writes exceptions as their class name, message and stack trace text. |
+| `:out` | `:both` | Where it goes: `:stdout`, `:file`, `:both` or `:none`. |
+| `:dir` | `.` | The directory for the file. |
+| `:name` | `bucket` | The base of the file name. |
+| `:timestamp?` | `true` | Start the file name with a timestamp. |
+
+## How `serialize-bucket` works
 
 1. **Make it text-safe**: errors become plain maps (an exception becomes
    its class, message, data and stack trace), and secrets are redacted.

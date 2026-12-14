@@ -14,11 +14,17 @@ each tagged with the bucket it came from: one timeline for a batch.
 - `log/print`: prints log entries the way [`spill`](spill.md) does.
 - `log/filter`: keeps the log entries that match, here by level.
 
-## How `collect-logs` works
+## Signature and options
 
 ```clojure no-run
 (reserve/collect-logs buckets)   ; => [{:value ... :level ... :bucket "<id>"} ...]
 ```
+
+No options. Entries come in bucket order, keep every key, and get a
+`:bucket` key with the id of the bucket they came from, unless they
+already have one.
+
+## How `collect-logs` works
 
 1. Take each bucket's `:logs`, in bucket order.
 2. Tag each entry with `:bucket`, the id of the bucket it came from

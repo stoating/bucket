@@ -17,11 +17,15 @@ function knows nothing about buckets: it takes a value and returns a value.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `stir-in` works
+## Signature and options
 
 ```clojure no-run
-(b/stir-in bucket f)
+(b/stir-in bucket f)   ; => the bucket, its value replaced by (f value)
 ```
+
+`f` is a plain function of the value. No options.
+
+## How `stir-in` works
 
 1. **Did the bucket already fail?** Then `f` is not called. The bucket is
    returned with a `:warning` log line naming `f`:

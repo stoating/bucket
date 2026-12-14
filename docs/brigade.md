@@ -16,11 +16,16 @@ or run it over a batch.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
-## How `brigade` works
+## Signature and options
 
 ```clojure no-run
-(b/brigade step-1 step-2 ...)   ; => a step: value -> bucket
+(b/brigade step & more-steps)   ; => a step: value -> bucket
 ```
+
+Each step takes a plain value and returns a bucket. `brigade` takes no
+options, and throws right away when a step isn't a function.
+
+## How `brigade` works
 
 1. **When you build it**, each step is checked to be a function. A mistake
    throws right away, not later when the brigade runs.
