@@ -8,8 +8,9 @@ Bucket is a Clojure library: a beginner-friendly monad that carries a value
 together with logs, errors and metadata. The public vocabulary avoids monad
 jargon: `grab` (pure), `pass` (bind), `stir-in` (fmap), `consolidate` (join),
 `gather` (sequence), `gather-with` (map-m), `bucketize` (lift), `recover`
-(catchError), `brigade` (Kleisli composition), and `spill` / `pour-in` /
-`drain-*` for getting things out.
+(catchError), `brigade` (Kleisli composition), `check` (fail when a
+predicate rejects the value), and `spill` / `pour-in` / `drain-*` for
+getting things out.
 
 A Bucket is a plain map:
 
@@ -108,11 +109,20 @@ Rules for the layout:
   a bare `(catch Throwable ...)`.
 - Every error entry has a `:kind` (`bucket.error.entry`): `:reported` for
   whatever the user passes (exceptions included), `:thrown` only where
-  bucket catches an exception, `:misuse` for bucket's own "called wrongly"
-  errors. A new catch site records what it caught with
-  `type/caught-failure` / `type/fail-caught` (or `error-entry/thrown`), and
-  a new misuse error is made with `error-entry/misuse`, so
-  `recover`'s `:when` (and `error/reported?` etc.) can tell them apart.
+  bucket catches an exception, `:invalid` for a value that failed
+  validation (`check`, or a caught exception marked
+  `:bucket.error/invalid true`, see `error-entry/marked-invalid?`), `:misuse`
+  for bucket's own "called wrongly" errors. A new catch site records what
+  it caught with `type/caught-failure` / `type/fail-caught` (or
+  `error-entry/caught`, which picks `:thrown` or `:invalid`), and a new
+  misuse error is made with `error-entry/misuse`, so `recover`'s `:when`
+  (and `error/reported?` etc.) can tell them apart.
+- Bucket depends on and recognises no validation library. `check` takes
+  any predicate (a library's validator included), and the only exceptions
+  recorded as `:invalid` are those marked `:bucket.error/invalid true`.
+  Don't add recognition of malli, spec or other libraries' exceptions:
+  instrumentation failures are usually a caller's bug, and recording them
+  as `:invalid` would let `recover :when error/invalid?` hide them.
 - Misuse detectable up front throws immediately: unknown options (via
   `util.opts/check!`, which suggests "did you mean ...?"), invalid
   strategies, non-bucket arguments. Validate options of every public function.
@@ -238,14 +248,31 @@ construct, even if it is a few lines longer.
   var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the
   helper.
 - Keep docs in step with code: README (including its repository tree),
-  namespace docstrings, AGENTS.md and the pages in `docs/`.
-- The skill in `plugin/skills/bucket/` documents the public API for users'
-  agents (`references/api.md` above all, plus the gotchas in `SKILL.md`).
-  When a public name, option or default changes, update it too and bump
-  the commit it says it was written against. Its version is written in
-  four manifests, one per agent: `.claude-plugin/plugin.json`,
-  `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json` and
-  `gemini-extension.json`. Bump them together.
+  namespace docstrings, AGENTS.md, the pages in `docs/` and the skill.
+- The skill in `plugin/skills/bucket/` is how users' agents learn bucket,
+  and they trust it over reading the source. Every functional change to
+  the library updates it in the same pass, never later: a public function
+  added, renamed or removed; an option or default; an error kind; what
+  printed output looks like; any behaviour a user's code relies on
+  (skipping, what fails, what throws). Where to write it:
+  - `references/api.md`: the signature, options and defaults (above all)
+  - `SKILL.md`: the "You have / Use" table and the gotchas, when the change
+    affects how code is written
+  - `references/patterns.md` (and `instrumenting.md`, `operating.md`,
+    `planning.md`): any recipe the change alters
+  Then:
+  - update the "as of" month and the newest additions named in SKILL.md
+    ("Check the installed version") and at the top of `references/api.md`.
+    The skill names no commit sha: a change can't know the sha of the
+    commit it lands in, which left an old sha there for months.
+  - bump the skill's version in its four manifests, together:
+    `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
+    `.codex-plugin/plugin.json` and `gemini-extension.json` (minor for a new
+    or changed name or behaviour, patch for wording).
+  - check: grep the skill for every public name you added, renamed or
+    removed, so none is missing or stale.
+  Purely internal changes (refactors, tests, internals with no visible
+  effect) leave the skill alone.
 - A `docs/` page is a walkthrough for a newcomer, with the sections: What
   this page calls (every function the examples use, one line each), How it
   works (the internals step by step, and what the output will show), The
@@ -275,7 +302,7 @@ construct, even if it is a few lines longer.
   outright; don't keep deprecated aliases, shims or "old syntax" paths.
 - Changes to the public API (names, arguments, macros to functions) are
   fine when asked for, but say what breaks and update the README, the docs/
-  pages and tests in the same pass.
+  pages, the skill (see Docs and tests) and tests in the same pass.
 - Nothing is committed unless asked.
 
 ## Working on it

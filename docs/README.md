@@ -92,6 +92,8 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
 - [`bucketize`](bucketize.md): make a plain function take buckets
 - [`recover`](recover.md): handle a failure, or with `:when` only the
   ones you expect
+- [`check`](check.md): fail the bucket when its value doesn't pass a
+  predicate (plain, malli, clojure.spec, ...)
 
 **Many buckets**
 - [`gather`](gather.md): combine buckets, keeping every error

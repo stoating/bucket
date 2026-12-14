@@ -335,3 +335,29 @@
   (testing "a non-bucket argument throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 2 is not a bucket"
                           (@#'monad/lift-fail-fast + [(bucket/grab 1) 2])))))
+
+(deftest not-a-function-error
+  (let [error (@#'monad/not-a-function-error ":explain" "why")]
+    (is (= "check: :explain must be a function of the value, got java.lang.String" (ex-message error)))
+    (is (= {:fn "check"} (ex-data error)))))
+
+(deftest check-check-opts!
+  (let [check-check-opts! @#'monad/check-check-opts!]
+    (is (nil? (check-check-opts! pos? {:explain str :message "m" :log-skip? false})))
+    (is (nil? (check-check-opts! :email {})) "keywords and sets are predicates too")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"the predicate must be a function" (check-check-opts! 1 {})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":explain must be a function" (check-check-opts! pos? {:explain 1})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":message must be a string" (check-check-opts! pos? {:message 1})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown" (check-check-opts! pos? {:when pos?})))))
+
+(deftest rejection
+  (let [rejection @#'monad/rejection]
+    (is (= {:kind :invalid :message "check failed: clojure.core/pos?"} (rejection pos? -1 {})))
+    (is (= {:kind :invalid :message "negative"} (rejection pos? -1 {:message "negative"})))
+    (is (= {:kind :invalid :message "check failed: clojure.core/pos?" :data {:got -1}}
+           (rejection pos? -1 {:explain (fn [n] {:got n})})))))
+
+(deftest check-value
+  (let [check-value @#'monad/check-value]
+    (is (nil? (check-value pos? 1 {})))
+    (is (= :invalid (:kind (check-value pos? -1 {}))))))

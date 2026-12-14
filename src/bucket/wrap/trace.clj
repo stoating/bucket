@@ -460,7 +460,7 @@
                (cond-> {:value value
                         :logs @(:logs trace)
                         :meta (:meta opts {})
-                        :errors (if failure [(error-entry/thrown failure)] [])}
+                        :errors (if failure [(error-entry/caught failure)] [])}
                  (:name opts) (assoc :name (:name opts))))))
 
 (defn with-funnels

@@ -162,8 +162,11 @@ The handler gets the errors vector; `:when` gets one entry at a time and must
 accept every error for the handler to run. An `ex-info` error keeps the
 exception under `:exception`, so its data is at `(ex-data (:exception e))`. A
 map error is the map itself. Every entry has a `:kind`: `:reported` (your
-code put it there, `ex-info` included), `:thrown` (bucket caught it) or
-`:misuse` (bucket was called wrongly).
+code put it there, `ex-info` included), `:thrown` (bucket caught it),
+`:invalid` (a `b/check` failed, or an exception marked
+`:bucket.error/invalid true`)
+or `:misuse` (bucket was called wrongly). `:when error/invalid?` handles
+bad input without hiding bugs.
 
 ## 6. Scripts and scheduled jobs
 

@@ -18,6 +18,7 @@
    - gather-with - call a step on each item and gather (monad/map-m)
    - bucketize   - turn a plain function of N args into one on N Buckets (monad/lift)
    - recover     - replace a failure with the bucket a handler returns (catchError)
+   - check       - fail the bucket when its value doesn't pass a predicate
    - fail, failed?, bucket?
 
    The monad names refer to bucket.core.monad, which builds these on the
@@ -201,7 +202,8 @@
    is returned unchanged.
 
    Every error entry has a :kind: :reported (your code reported it),
-   :thrown (an exception was caught) or :misuse (bucket was called wrongly,
+   :thrown (an exception was caught), :invalid (a value failed `check`, or
+   an exception marked :bucket.error/invalid true was caught) or :misuse (bucket was called wrongly,
    say a step returned a plain value). With :when, `f` is only called when
    the predicate accepts every error; otherwise the bucket stays failed. Use
    it to recover from expected failures without hiding bugs.
@@ -212,7 +214,7 @@
    Options:
    - :meta  combine the bucket's meta with the returned bucket's (default :merge)
    - :when  a predicate on one error entry (default: recover from any error),
-            such as bucket.error/reported?, thrown? or misuse?
+            such as bucket.error/reported?, thrown?, invalid? or misuse?
 
    Example:
    ```clojure
@@ -223,6 +225,40 @@
   {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}
   [bucket f & args]
   (monad/recover bucket f (opts/keyword-args "recover" args)))
+
+(defn check
+  "Check the bucket's value with the predicate `valid?`. A value it accepts
+   leaves the bucket unchanged; any other fails the bucket (value nil) with
+   one error entry of :kind :invalid, which bucket.error/invalid? tests for.
+   A failed bucket skips the check. If `valid?` or :explain throws, the
+   bucket fails with that exception instead.
+
+   Any predicate works, so do malli and clojure.spec: pass
+   (m/validator Schema) or (partial s/valid? ::spec), with the matching
+   explainer as :explain.
+
+   Options:
+   - :explain    a function of the value saying why it is invalid, such as
+                 (m/explainer Schema) or (partial s/explain-data ::spec); its
+                 result becomes the entry's :data (default: none)
+   - :message    the entry's :message (default \"check failed: <name of valid?>\")
+   - :log-skip?  log a :warning when the check is skipped (default true; see
+                 bucket.core.step/*log-skips?*)
+
+   Example:
+   ```clojure
+   (-> (grab user)
+       (check adult? :message \"must be 18 or older\")
+       (pass save!))
+   ```
+
+   Schema:
+   ```clojure
+   [:=> [:cat Bucket ifn? [:* :any]] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}
+  [bucket valid? & args]
+  (monad/check bucket valid? (opts/keyword-args "check" args)))
 
 (defn brigade
   "Line steps up into one step, like a bucket brigade: the bucket is passed

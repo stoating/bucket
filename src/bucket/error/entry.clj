@@ -13,7 +13,10 @@
    - :reported  a failure your code reported: a message, a map, some data, or
                 an exception it put in :errors itself
    - :thrown    an exception thrown inside a step and caught by bucket; only
-                bucket makes these (see `thrown`)
+                bucket makes these (see `caught`)
+   - :invalid   a value that failed validation: a bucket/check that said no
+                (see `invalid`), or a caught exception whose ex-data (or a
+                cause's) has :bucket.error/invalid true (see `marked-invalid?`)
    - :misuse    bucket itself reports a mistake in how it was called, such as a
                 step returning a plain value instead of a bucket (see `misuse`)
 
@@ -42,12 +45,12 @@
 
 (def kinds
   "The kinds of error entry (see the namespace doc)."
-  #{:reported :thrown :misuse})
+  #{:reported :thrown :invalid :misuse})
 
 (defn- unknown-kind-error
   "The ex-info thrown for an entry whose :kind isn't one of `kinds`."
   [kind]
-  (ex-info (str "error entry: :kind must be one of :reported, :thrown or :misuse, got "
+  (ex-info (str "error entry: :kind must be one of :reported, :thrown, :invalid or :misuse, got "
                 (pr-str kind))
            {:kind kind}))
 
@@ -72,10 +75,48 @@
      (nil? x) {:kind :reported}
      :else {:kind :reported :data x})))
 
-(defn thrown
-  "The entry for `t`, an exception thrown inside a step that bucket caught."
+(def invalid-key
+  "The ex-data key that marks an exception as invalid data: code that throws
+   (ex-info msg {:bucket.error/invalid true ...}) is saying the value was bad."
+  :bucket.error/invalid)
+
+(defn- cause-chain
+  "`t` followed by its causes, outermost first."
   [t]
-  {:kind :thrown :exception t :message (ex-message t)})
+  (->> t
+       (iterate ex-cause)
+       (take-while some?)))
+
+(defn- marked?
+  "True when the ex-data of `t` itself has :bucket.error/invalid true."
+  [t]
+  (true? (get (ex-data t) invalid-key)))
+
+(defn marked-invalid?
+  "True when `t`, or one of its causes, is marked as invalid data (see
+   `invalid-key`): code that catches such an exception and rethrows it
+   wrapped is still reporting invalid data."
+  [t]
+  (->> t
+       cause-chain
+       (some marked?)
+       boolean))
+
+(defn caught
+  "The entry for `t`, an exception thrown inside a step that bucket caught:
+   :invalid when it is marked as invalid data (see `marked-invalid?`), else
+   :thrown."
+  [t]
+  {:kind (if (marked-invalid? t) :invalid :thrown)
+   :exception t
+   :message (ex-message t)})
+
+(defn invalid
+  "The entry for a value that failed a check: `message` says which, `data`
+   (when not nil) explains why."
+  [message data]
+  (cond-> {:kind :invalid :message message}
+    (some? data) (assoc :data data)))
 
 (defn misuse
   "The entry for a mistake in how bucket was called, which bucket reports
@@ -89,9 +130,14 @@
   (= :reported (:kind entry)))
 
 (defn thrown?
-  "True when `entry` is an exception bucket caught (see `thrown`)."
+  "True when `entry` is an exception bucket caught (see `caught`)."
   [entry]
   (= :thrown (:kind entry)))
+
+(defn invalid?
+  "True when `entry` is a value that failed validation (see `invalid`)."
+  [entry]
+  (= :invalid (:kind entry)))
 
 (defn misuse?
   "True when `entry` is bucket reporting a mistake in how it was called."

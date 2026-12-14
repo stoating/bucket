@@ -8,14 +8,14 @@
 
   ```clojure
   [:map
-   [:kind [:enum :reported :thrown :misuse]]
+   [:kind [:enum :reported :thrown :invalid :misuse]]
    [:exception {:optional true} [:fn (fn [e] (instance? Throwable e))]]
    [:message {:optional true} [:maybe :string]]
    [:data {:optional true} :any]
    [:bucket {:optional true} :string]]
   ```"
   [:map
-   [:kind [:enum :reported :thrown :misuse]]
+   [:kind [:enum :reported :thrown :invalid :misuse]]
    [:exception {:optional true} [:fn (fn [e] (instance? Throwable e))]]
    [:message {:optional true} [:maybe :string]]
    [:data {:optional true} :any]

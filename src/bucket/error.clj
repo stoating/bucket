@@ -3,8 +3,9 @@
 
    A bucket's :errors is a vector of entries (see bucket.error.entry); the
    bucket has failed when it is non-empty. Each entry's :kind says where it
-   came from: :reported, :thrown or :misuse. `reported?`, `thrown?` and
-   `misuse?` test one entry, for bucket/recover's :when."
+   came from: :reported, :thrown, :invalid or :misuse. `reported?`,
+   `thrown?`, `invalid?` and `misuse?` test one entry, for bucket/recover's
+   :when."
   (:require [util.opts :as opts]
             [bucket.error.entry :as entry]
             [bucket.error.print :as print]
@@ -67,6 +68,13 @@
    caught by bucket. Its :kind is :thrown."
   [entry]
   (entry/thrown? entry))
+
+(defn invalid?
+  "True when the error `entry` is a value that failed validation: a
+   bucket/check that said no, or a caught exception whose ex-data has
+   :bucket.error/invalid true. Its :kind is :invalid."
+  [entry]
+  (entry/invalid? entry))
 
 (defn misuse?
   "True when the error `entry` is bucket reporting a mistake in how it was

@@ -476,6 +476,7 @@ be ignored.
 | `gather-with` | run a step on many values and gather the results | `mapM` / `traverse` |
 | `bucketize` | turn a function of values into a function of buckets | `liftM` |
 | `recover` | handle a failure | `catchError` |
+| `check` | fail the bucket when its value doesn't pass a predicate | |
 | `spill`, `drain-*` | get things out | |
 | `pour-in` | pour one bucket into another | |
 | `wrap`, `fill` | call ordinary code and record the call | |
@@ -749,8 +750,10 @@ instead, such as a cached value or a default. The log keeps a record of what
 was recovered from, so the fallback doesn't hide the problem.
 
 Every error says where it came from in its `:kind`: `:reported` when your
-code put it in the bucket, `:thrown` when bucket caught an exception, and
-`:misuse` when bucket was called wrongly (a step that forgot to `grab`, say).
+code put it in the bucket, `:thrown` when bucket caught an exception,
+`:invalid` when a value failed validation (see
+[Checking values](#checking-values)), and `:misuse` when bucket was called
+wrongly (a step that forgot to `grab`, say).
 `:when` limits `recover` to the errors you expect, so a fallback for an
 outage doesn't also hide a bug.
 
@@ -776,6 +779,45 @@ Falling back to the free plan when the plans service is down:
 === Bucket Value ===
 {:plan :free}
 ```
+
+</details>
+
+### Checking values
+
+`check` tests the value with a predicate: a value that passes leaves the
+bucket as it was, one that doesn't fails it with an `:invalid` error. Any
+predicate works, so the rules can be plain functions or come from a
+validation library: malli, clojure.spec, or whatever you use, with its
+explainer as `:explain`. Bucket depends on none of them.
+
+`recover`'s `:when error/invalid?` then handles bad input without hiding
+bugs or outages. Code that reports bad input by throwing can say so with
+`:bucket.error/invalid true` in the exception's ex-data; any other caught
+exception, a validation library's included, stays `:thrown`.
+
+<details>
+<summary>Example</summary>
+
+```clojure
+(defn adult? [user]
+  (>= (:age user) 18))
+
+(-> (b/grab cy)
+    (b/check adult? :message "must be 18 or older")   ; Cy is 15: failed
+    (b/pass signup/create-account)                    ; skipped
+    (spouts/spill :out :stdout))
+;; => nil
+```
+
+```
+... WARNING :skipped pass signup/create-account: the bucket has 1 error
+error 1/1 (invalid): must be 18 or older
+
+=== Bucket Value ===
+nil
+```
+
+With malli: `(b/check bucket (m/validator User) :explain (m/explainer User))`.
 
 </details>
 
@@ -839,7 +881,8 @@ true.
   [`bucket?`](docs/is-bucket.md)
 - **Running steps**: [`pass`](docs/pass.md), [`stir-in`](docs/stir-in.md),
   [`brigade`](docs/brigade.md), [`consolidate`](docs/consolidate.md),
-  [`bucketize`](docs/bucketize.md), [`recover`](docs/recover.md)
+  [`bucketize`](docs/bucketize.md), [`recover`](docs/recover.md),
+  [`check`](docs/check.md)
 - **Many buckets**: [`gather`](docs/gather.md),
   [`gather-with`](docs/gather-with.md), [`pour-in`](docs/pour-in.md)
 - **Getting things out**: [`spill`](docs/spill.md),
@@ -905,7 +948,7 @@ bucket/
 │   ├── bucket.clj          the main API: grab, pass, stir-in, gather, recover, fill, ...
 │   ├── bucket/             each top-level file is the front door to the directory of the same name
 │   │   ├── core/           the Bucket type, running steps, the Monad instance, combining strategies
-│   │   ├── error.clj  error/     error entries, printing, handle
+│   │   ├── error.clj  error/     error entries and kinds, printing, handle
 │   │   ├── export.clj export/    JSON lines, ECS, OpenTelemetry logs and spans
 │   │   ├── log.clj    log/       log entries, filters, size limits, printing, secrets
 │   │   ├── meta.clj   meta/      meta printing

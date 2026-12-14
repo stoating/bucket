@@ -1,7 +1,8 @@
 # Bucket API reference
 
-Every public function, with its arguments and options. Written for bucket at
-commit `2b7570c` (December 2026). The library is pre-1.0: if the user's
+Every public function, with its arguments and options. Written for bucket as
+of December 2026 (newest additions: `b/check` and the `:invalid` error
+kind). The library is pre-1.0: if the user's
 installed version disagrees with this page, its docstrings win (see "Checking
 the installed version" in SKILL.md).
 
@@ -9,14 +10,14 @@ Contents
 - Namespaces and aliases
 - The data: bucket, log entry, error entry
 - `bucket`: grab, fail, failed?, bucket?, pass, stir-in, brigade, consolidate,
-  bucketize, recover, gather, gather-with, print, funnel!, unfunnel!, fill,
+  bucketize, recover, check, gather, gather-with, print, funnel!, unfunnel!, fill,
   with-funnels
 - `bucket.wrap`: wrap, wrap-ns
 - `bucket.log`: log, debug/info/warning/error/critical, filter, print
 - `bucket.spouts`: spill, drain-*, pour-in
 - `bucket.spouts.reserve`: serialize-bucket, summarize, log-metrics,
   collect-logs, collect-errors
-- `bucket.error`: handle, ?, reported?, thrown?, misuse?
+- `bucket.error`: handle, ?, reported?, thrown?, invalid?, misuse?
 - `bucket.export`: logs, errors, traces
 - `bucket.log.secret`, `bucket.log.limit`
 - `monad`, `monad.instrument`, `bucket.core.monad`: the generic layer
@@ -61,9 +62,11 @@ Error entry: what you pass, normalized to a map with a `:kind`. An exception
 `e` becomes `{:kind :reported :exception e :message (ex-message e)}`, a
 string becomes `{:kind :reported :message s}`, a map stays as it is (put a
 `:message` in it) with `:kind :reported` added when missing, `nil` becomes
-`{:kind :reported}`. Bucket makes the other two kinds itself: `:thrown` for
+`{:kind :reported}`. Bucket makes the other kinds itself: `:thrown` for
 an exception it caught inside a step (`pass`, `wrap`, `fill`, `bucketize`,
-...), `:misuse` when it was called wrongly (a step returned a non-bucket,
+...), `:invalid` for a value `check` rejected or a caught exception whose
+ex-data (or a cause's) has `:bucket.error/invalid true` (a validation
+library's own exceptions stay `:thrown`), `:misuse` when it was called wrongly (a step returned a non-bucket,
 `consolidate` on a non-bucket, a `recover` handler returned a non-bucket).
 Any kind fails the bucket. Entries from another bucket carry
 `:bucket "<id>"`.
@@ -127,6 +130,20 @@ accepts **every** error entry, else the bucket is returned unchanged, still
 failed. `(b/recover b fallback :when error/reported?)` handles expected
 failures without hiding exceptions or misuse. `:when` must be a function
 (a keyword like `:reported` is refused).
+
+### `(b/check bucket valid? & opts)`
+Calls `(valid? value)`. Truthy: the bucket is returned unchanged. Otherwise
+the bucket fails (value `nil`) with one entry `{:kind :invalid :message ...
+:data ...}`. A failed bucket skips the check (logged, like `pass`). If
+`valid?` or `:explain` throws, the bucket fails with that exception
+(`:thrown`). Options: `:message` string (default `"check failed: <name of
+valid?>"`), `:explain` fn of the value whose result becomes `:data`,
+`:log-skip?`. Any predicate works, so do schema libraries, with no bucket
+dependency on them: malli `(b/check b (m/validator User) :explain
+(m/explainer User))`, spec `(b/check b (partial s/valid? ::user) :explain
+(partial s/explain-data ::user))`. Not a schema stored on the bucket: check
+where the shape matters, and `recover ... :when error/invalid?` to handle
+bad input.
 
 ### `(b/gather buckets & opts)`  (sequence)
 A **new** bucket whose value is the vector of the inputs' values. Looks at
@@ -280,8 +297,8 @@ sequential → from's items then to's; set union; nil → the other; else
 - `(error/handle sink & opts)`: report errors of a bucket or error vector;
   `:out`, `:exit`, `:format`, file options. What `spill` uses for errors.
 - `(error/? sink)`: any errors?
-- `(error/reported? entry)`, `(error/thrown? entry)`, `(error/misuse? entry)`:
-  the entry's `:kind`; made for `recover`'s `:when`.
+- `(error/reported? entry)`, `(error/thrown? entry)`, `(error/invalid? entry)`,
+  `(error/misuse? entry)`: the entry's `:kind`; made for `recover`'s `:when`.
 
 ## `bucket.export`
 

@@ -5,6 +5,8 @@
             [bucket.error.print :as error-print]
             [bucket.wrap]
             [clojure.java.io :as io]
+            [clojure.spec.alpha :as s]
+            [clojure.spec.test.alpha :as stest]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [jsonista.core :as json]
@@ -30,7 +32,7 @@
       (is (= entry (error-entry/make entry)))))
   (testing "an unknown :kind throws, naming the kinds"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
-                          #"error entry: :kind must be one of :reported, :thrown or :misuse, got :oops"
+                          #"error entry: :kind must be one of :reported, :thrown, :invalid or :misuse, got :oops"
                           (error-entry/make {:kind :oops})))))
 
 (deftest with-kind
@@ -39,29 +41,70 @@
     (is (= {:kind :reported :exception :e} (with-kind {:exception :e})))
     (is (= {:kind :thrown :exception :e} (with-kind {:kind :thrown :exception :e})))
     (is (= {:kind :misuse} (with-kind {:kind :misuse})))
+    (is (= {:kind :invalid :message "m"} (with-kind {:kind :invalid :message "m"})))
     (is (thrown? clojure.lang.ExceptionInfo (with-kind {:kind :other})))))
 
 (deftest unknown-kind-error
   (is (= {:kind :x} (ex-data (@#'error-entry/unknown-kind-error :x)))))
 
-(deftest thrown-test
-  (let [ex (ex-info "boom" {})]
-    (is (= {:kind :thrown :exception ex :message "boom"} (error-entry/thrown ex)))))
+(deftest caught-test
+  (testing "a caught exception is :thrown"
+    (let [ex (ex-info "boom" {})]
+      (is (= {:kind :thrown :exception ex :message "boom"} (error-entry/caught ex)))))
+  (testing "unless it is marked as invalid data: then it is :invalid"
+    (let [ex (ex-info "no plan called platinum" {:bucket.error/invalid true :plan "platinum"})]
+      (is (= {:kind :invalid :exception ex :message "no plan called platinum"} (error-entry/caught ex)))))
+  (testing "a validation library's own exceptions aren't recognised: they are often a caller's bug"
+    (is (= :thrown (:kind (error-entry/caught (ex-info ":malli.core/invalid-input" {:type :malli.core/invalid-input})))))
+    (is (= :thrown (:kind (error-entry/caught (ex-info "did not conform" {:clojure.spec.alpha/problems []})))))))
+
+(deftest cause-chain
+  (let [cause-chain @#'error-entry/cause-chain
+        inner (ex-info "inner" {})
+        outer (ex-info "outer" {} inner)]
+    (is (= [outer inner] (cause-chain outer)))
+    (is (= [inner] (cause-chain inner)))))
+
+(deftest marked?
+  (let [marked? @#'error-entry/marked?]
+    (is (marked? (ex-info "x" {:bucket.error/invalid true})))
+    (is (not (marked? (ex-info "x" {:bucket.error/invalid "yes"}))) "only true marks it")
+    (is (not (marked? (ex-info "x" {}))))
+    (is (not (marked? (RuntimeException. "no ex-data"))))
+    (is (not (marked? (ex-info "outer" {} (ex-info "inner" {:bucket.error/invalid true}))))
+        "looks at the exception itself, not its causes")))
+
+(deftest marked-invalid?
+  (is (error-entry/marked-invalid? (ex-info "x" {error-entry/invalid-key true})))
+  (is (error-entry/marked-invalid? (ex-info "while saving" {} (ex-info "bad plan" {:bucket.error/invalid true})))
+      "a marked exception rethrown wrapped still counts")
+  (is (not (error-entry/marked-invalid? (ex-info "boom" {}))))
+  (is (not (error-entry/marked-invalid? (ArithmeticException. "Divide by zero")))))
+
+(deftest invalid-test
+  (is (= {:kind :invalid :message "too young"} (error-entry/invalid "too young" nil)))
+  (is (= {:kind :invalid :message "too young" :data {:age 15}} (error-entry/invalid "too young" {:age 15})))
+  (is (= {:kind :invalid :message "m" :data false} (error-entry/invalid "m" false))
+      "false is an explanation too; only nil means none"))
 
 (deftest misuse-test
   (is (= {:kind :misuse :message "wrong"} (error-entry/misuse "wrong"))))
 
 (deftest kind-predicates-test
   (let [reported (error-entry/make "no email")
-        thrown (error-entry/thrown (ex-info "boom" {}))
-        misuse (error-entry/misuse "not a bucket")]
-    (testing "bucket.error/reported?, thrown? and misuse? each accept one kind"
-      (is (= [true false false] (map error/reported? [reported thrown misuse])))
-      (is (= [false true false] (map error/thrown? [reported thrown misuse])))
-      (is (= [false false true] (map error/misuse? [reported thrown misuse]))))
+        thrown (error-entry/caught (ex-info "boom" {}))
+        invalid (error-entry/invalid "too young" nil)
+        misuse (error-entry/misuse "not a bucket")
+        entries [reported thrown invalid misuse]]
+    (testing "bucket.error/reported?, thrown?, invalid? and misuse? each accept one kind"
+      (is (= [true false false false] (map error/reported? entries)))
+      (is (= [false true false false] (map error/thrown? entries)))
+      (is (= [false false true false] (map error/invalid? entries)))
+      (is (= [false false false true] (map error/misuse? entries))))
     (testing "the same predicates in bucket.error.entry"
       (is (error-entry/reported? reported))
       (is (error-entry/thrown? thrown))
+      (is (error-entry/invalid? invalid))
       (is (error-entry/misuse? misuse)))))
 
 (deftest kinds-in-buckets-test
@@ -89,6 +132,35 @@
     (is (= [:thrown] (->> ((bucket/bucketize (fn [_] (throw (ex-info "boom" {})))) (bucket/grab 1))
                           :errors
                           (map :kind))))))
+
+(defn- spec-checked-age [age] age)
+(s/fdef spec-checked-age :args (s/cat :age int?))
+
+(deftest invalid-in-buckets-test
+  (testing "check marks a rejected value :invalid"
+    (is (= [:invalid] (->> (bucket/check (bucket/grab 15) (fn [age] (>= age 18)))
+                           :errors
+                           (map :kind)))))
+  (testing "a marked exception thrown inside a step or fill is :invalid"
+    (let [find-plan (fn [plan] (throw (ex-info (str "no plan called " plan) {:bucket.error/invalid true})))]
+      (is (= [:invalid] (->> (bucket/pass (bucket/grab "platinum") find-plan)
+                             :errors
+                             (map :kind))))
+      (is (= [:invalid] (->> (bucket/fill find-plan "platinum")
+                             :errors
+                             (map :kind))))))
+  (testing "an instrumented function called with bad arguments is a bug in the caller: :thrown"
+    (stest/instrument `spec-checked-age)
+    (try
+      (is (= [:thrown] (->> (bucket/pass (bucket/grab "15") (fn [age] (bucket/grab (spec-checked-age age))))
+                            :errors
+                            (map :kind))))
+      (finally
+        (stest/unstrument `spec-checked-age))))
+  (testing "recover's :when can pick out invalid data"
+    (let [too-young (bucket/check (bucket/grab 15) (fn [age] (>= age 18)))]
+      (is (= :guest (:value (bucket/recover too-young (fn [_errors] (bucket/grab :guest)) :when error/invalid?))))
+      (is (bucket/failed? (bucket/recover too-young (fn [_errors] (bucket/grab :guest)) :when error/thrown?))))))
 
 (deftest normalize-test
   (testing "normalizes a vector of errors"
@@ -231,7 +303,7 @@
 (deftest heading
   (let [heading @#'error-print/heading]
     (is (= "error 1/2 (thrown): ExceptionInfo: boom"
-           (heading 2 0 (error-entry/thrown (ex-info "boom" {})))))
+           (heading 2 0 (error-entry/caught (ex-info "boom" {})))))
     (is (= "error 2/2 (misuse): not a bucket"
            (heading 2 1 (error-entry/misuse "not a bucket"))))
     (is (= "error 1/1: no kind" (heading 1 0 {:message "no kind"}))

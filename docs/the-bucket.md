@@ -45,20 +45,23 @@ saying where it came from:
 | `nil` | `{:kind :reported}`: an error with no details is still an error |
 | anything else `x` | `{:kind :reported :data x}` |
 
-The three kinds:
+The four kinds:
 
 - `:reported`: a failure your code reported, like "no email for Bob".
   Everything you pass is reported, an `ex-info` included.
 - `:thrown`: an exception thrown inside a step and caught by bucket
   (`pass`, `wrap`, `fill`, `bucketize`, ...). Only bucket makes these.
   Often a bug or an outage rather than an expected outcome.
+- `:invalid`: a value that failed validation: [`check`](check.md) rejected
+  it, or bucket caught an exception marked `:bucket.error/invalid true`.
+  Bad input rather than a bug.
 - `:misuse`: bucket telling you it was called wrongly, like a step that
   returned a plain value instead of a bucket. Always a bug in the calling
   code.
 
 They are all failures: any of them stops the steps after it. The kind
 matters when you handle them: `recover`'s `:when` option, with
-`error/reported?`, `error/thrown?` or `error/misuse?`, recovers from the
+`error/reported?`, `error/thrown?`, `error/invalid?` or `error/misuse?`, recovers from the
 expected failures without hiding the bugs (see [`recover`](recover.md)).
 
 Stack traces are rendered from `:exception` when the bucket is printed.

@@ -39,16 +39,18 @@
             [monad.error :as error]
             [monad.writer :as writer]
             [schemas.bucket :as bs]
+            [util.format :as format]
             [util.opts :as opts]))
 
 ;;; the instance
 
 (defn- caught-entry
-  "What throw-error records for `error`: an exception as a :thrown entry
-   (monad.instrument throws the exceptions it caught), anything else as is."
+  "What throw-error records for `error`: an exception as a caught entry,
+   :thrown or :invalid (monad.instrument throws the exceptions it caught),
+   anything else as is."
   [error]
   (if (instance? Throwable error)
-    (error-entry/thrown error)
+    (error-entry/caught error)
     error))
 
 (defn- handler-not-a-bucket [ret]
@@ -127,7 +129,8 @@
   "The bare Bucket monad: skips failed buckets silently, merges meta, and
    recovers without logging it.
    - throw-error: a new failed bucket; the error is an exception (recorded
-     with :kind :thrown), a message, an error entry, or a vector of them
+     with :kind :thrown, or :invalid when marked :bucket.error/invalid), a
+     message, an error entry, or a vector of them
    - catch-error: the handler gets the errors vector (see `recover`)
    - tell: a new bucket holding nil and one log entry; the entry is a message
      or a map of bucket.log.entry/append options"
@@ -389,6 +392,78 @@
        covered? (error/catch-error (monad-with {:meta-strategy meta :op "recover" :log-recovery? true})
                                    bucket f)
        :else bucket))))
+
+(def ^:private check-options
+  "The options check takes."
+  #{:explain :message :log-skip?})
+
+(defn- not-a-function-error
+  "The ex-info thrown when check's `what` (\"the predicate\", \":explain\")
+   can't be called."
+  [what x]
+  (ex-info (str "check: " what " must be a function of the value, got " (type/type-name x))
+           {:fn "check"}))
+
+(defn- check-check-opts!
+  "Validate check's predicate `valid?` and its options: :explain must be a
+   function, :message a string, :log-skip? true or false."
+  [valid? {:keys [explain message] :as options}]
+  (step/check-step-opts! "check" check-options options)
+  (when-not (ifn? valid?)
+    (throw (not-a-function-error "the predicate" valid?)))
+  (when (and (contains? options :explain) (not (ifn? explain)))
+    (throw (not-a-function-error ":explain" explain)))
+  (when (and (contains? options :message) (not (string? message)))
+    (throw (ex-info (str "check: :message must be a string, got " (type/type-name message))
+                    {:fn "check" :option :message}))))
+
+(defn- rejection
+  "The :invalid entry for `value`, which `valid?` rejected: the :message
+   option, or a message naming valid?; the :explain option's result as its
+   :data."
+  [valid? value {:keys [explain message]}]
+  (error-entry/invalid (or message (str "check failed: " (format/fn-name valid?)))
+                       (when explain (explain value))))
+
+(defn- check-value
+  "nil when `valid?` accepts `value`, else the :invalid entry rejecting it."
+  [valid? value options]
+  (when-not (valid? value)
+    (rejection valid? value options)))
+
+(defn check
+  "Check the value of `bucket` with the predicate `valid?`.
+
+   When (valid? value) is truthy the bucket is returned unchanged. Otherwise
+   it fails with one error entry of :kind :invalid (value nil); its :message
+   is the :message option or \"check failed: <valid?'s name>\", its :data
+   what (explain value) returns. A failed bucket skips the check. If valid?
+   or explain throws, the bucket fails with that exception instead.
+
+   Options:
+   - :explain    a function of the value saying why it is invalid, kept as
+                 the entry's :data (default: none)
+   - :message    the entry's :message (default names valid?)
+   - :log-skip?  log a :warning when the check is skipped (default
+                 bucket.core.step/*log-skips?*, true)
+
+   Schema:
+   ```clojure
+   [:=> [:cat Bucket ifn?] Bucket]
+   ```"
+  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
+  ([bucket valid?]
+   (check bucket valid? {}))
+  ([bucket valid? {:keys [log-skip?] :as options}]
+   (check-check-opts! valid? options)
+   (step/check-buckets! "check" [bucket])
+   (if (type/failed? bucket)
+     (step/skip bucket "check" valid? (if (some? log-skip?) log-skip? step/*log-skips?*))
+     (let [[invalid failure] (type/attempt (fn [] (check-value valid? (:value bucket) options)))]
+       (cond
+         failure (type/fail-caught bucket failure)
+         invalid (type/fail bucket invalid)
+         :else bucket)))))
 
 (defn >>
   "Left-to-right Kleisli composition of one or more steps:

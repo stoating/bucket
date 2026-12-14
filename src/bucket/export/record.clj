@@ -50,8 +50,8 @@
       pr-str))
 
 (defn error-fields
-  "What an error entry says, for export: :kind (:reported, :thrown or
-   :misuse), :type (the exception's class), :message, :stack-trace, :data and
+  "What an error entry says, for export: :kind (:reported, :thrown, :invalid
+   or :misuse), :type (the exception's class), :message, :stack-trace, :data and
    :ex-data; absent ones are left out."
   [{:keys [kind exception data] :as error}]
   (let [ex-data (some->> exception

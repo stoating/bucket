@@ -82,14 +82,15 @@
 
 (defn caught-failure
   "A new failed bucket holding `t`, an exception bucket caught: its entry's
-   :kind is :thrown."
+   :kind is :thrown, or :invalid when `t` is marked as invalid data (see
+   bucket.error.entry/caught)."
   [t]
-  (failure (error-entry/thrown t)))
+  (failure (error-entry/caught t)))
 
 (defn fail-caught
   "`bucket` failed with `t`, an exception bucket caught (see `caught-failure`)."
   [bucket t]
-  (fail bucket (error-entry/thrown t)))
+  (fail bucket (error-entry/caught t)))
 
 (defn catchable?
   "Should a Throwable thrown by user code become a bucket error?

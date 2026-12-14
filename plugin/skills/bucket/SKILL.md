@@ -103,13 +103,16 @@ question.
    lein-git-down or a local install. If the user only wants to observe code,
    suggest a `:dev` alias so production doesn't depend on it.
 2. **Check the installed version.** Bucket is pre-1.0 and breaks its API
-   freely. This skill was written against commit `2b7570c` (December 2026).
-   Find the installed source with
+   freely. This skill describes bucket as of December 2026; the newest
+   additions it knows are `b/check` and the `:invalid` error kind
+   (`bucket.error/invalid?`). Find the installed source with
    `clojure -Spath | tr ':' '\n' | grep -i bucket`. A git dep lives under
-   `~/.gitlibs/libs/io.github.stoating/bucket/<sha>/`. If a name or option
-   in this skill doesn't exist there, trust the installed docstrings
-   (`src/bucket.clj`, `src/bucket/wrap.clj`, `src/bucket/spouts.clj`) and
-   tell the user the skill may be out of date.
+   `~/.gitlibs/libs/io.github.stoating/bucket/<sha>/`. If its
+   `src/bucket.clj` has no `check`, the installed bucket is older than this
+   skill. Either way, if a name or option in this skill doesn't exist
+   there, trust the installed docstrings (`src/bucket.clj`,
+   `src/bucket/wrap.clj`, `src/bucket/spouts.clj`) and tell the user the
+   skill and their version differ.
 3. **Find a way to run code.** A running nREPL (`.nrepl-port`), a REPL
    tool, or `clojure -M -e '...'`. Bucket's output is the evidence: run what
    you write and show the user the `spill` output instead of describing it.
@@ -124,8 +127,10 @@ question.
 - A **step** is a function `value -> bucket`. A **plain function** is
   `value -> value`.
 - Failures never escape as exceptions. Thrown exceptions (`:kind :thrown`),
-  steps that return a non-bucket and bad joins (`:kind :misuse`) all become
-  `:errors`, next to what your code reports (`:kind :reported`). Misuse you could catch
+  invalid data (`:kind :invalid`: `b/check` failures, exceptions marked
+  `:bucket.error/invalid true`), steps that return a non-bucket and bad
+  joins (`:kind :misuse`) all become `:errors`, next to what your code
+  reports (`:kind :reported`). Misuse you could catch
   up front throws immediately: unknown options (with a "did you mean"),
   invalid strategies, non-bucket arguments.
 
@@ -137,6 +142,7 @@ question.
 | several steps | `(b/brigade s1 s2 s3)` | one step |
 | many inputs | `(b/gather-with step xs)` | new bucket of a vector, every error |
 | many buckets | `(b/gather buckets)` | new bucket of a vector, every error |
+| a rule the value must meet | `(b/check bucket valid? :message "...")`, any predicate (malli, spec, ...) | same bucket, or failed `:invalid` |
 | a failure to handle | `(b/recover bucket (fn [errors] bucket'))`, `:when error/reported?` to leave bugs failed | replaced, recorded |
 | a plain fn you want traced | `(wrap f args...)`, `(wrap f)` as a step | trace, captured stdout, errors |
 | a whole legacy namespace | `(wrap-ns 'ns)` → `{:fn-name wrapped}` | steps; ns unchanged |
