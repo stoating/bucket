@@ -1,9 +1,8 @@
 # 🪣 Bucket
 
+[![Clojars Project](https://img.shields.io/clojars/v/io.github.stoating/bucket.svg)](https://clojars.org/io.github.stoating/bucket)
 [![cljdoc](https://cljdoc.org/badge/io.github.stoating/bucket)](https://cljdoc.org/d/io.github.stoating/bucket)
 [![Test](https://github.com/stoating/bucket/actions/workflows/test.yml/badge.svg)](https://github.com/stoating/bucket/actions/workflows/test.yml)
-
-[![Clojars Project](https://clojars.org/io.github.stoating/bucket/latest-version.svg)](https://clojars.org/io.github.stoating/bucket)
 
 Errors and logs as values for Clojure: every bucket carries a value
 together with its own logs, errors and metadata.
@@ -529,7 +528,7 @@ plain monad, and `gather-with` doesn't run the step on the items after it.
 
 ## Install
 
-[![Clojars Project](https://clojars.org/io.github.stoating/bucket/latest-version.svg)](https://clojars.org/io.github.stoating/bucket)
+[![Clojars Project](https://img.shields.io/clojars/v/io.github.stoating/bucket.svg)](https://clojars.org/io.github.stoating/bucket)
 
 Bucket is on [Clojars](https://clojars.org/io.github.stoating/bucket) as
 `io.github.stoating/bucket`, with its API docs on
