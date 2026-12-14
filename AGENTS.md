@@ -370,9 +370,9 @@ bash, so they don't depend on the platform's shell.
      through an agent): `clojure -T:build deploy` with `CLOJARS_USERNAME`
      (`stoating`) and `CLOJARS_PASSWORD` set. The password is a Clojars
      deploy token scoped to `io.github.stoating/bucket`
-     (https://clojars.org/tokens). A rejected deploy publishes nothing; fix
+     (<https://clojars.org/tokens>). A rejected deploy publishes nothing; fix
      it, amend, move the tag, deploy again.
-  4. Check it: https://clojars.org/io.github.stoating/bucket shows the
+  4. Check it: <https://clojars.org/io.github.stoating/bucket> shows the
      version, its jar's SHA-256 matches `target/bucket-<version>.jar`, and
      a fresh project (an empty `:mvn/local-repo`, and a `bb.edn`) loads it.
   5. Push the commit and the tag. Pushing `main` also syncs the skill,
@@ -385,7 +385,7 @@ bash, so they don't depend on the platform's shell.
   7. Request the cljdoc build: `curl -X POST
      https://cljdoc.org/api/request-build2 -d project=io.github.stoating/bucket
      -d version=<version>`, then check
-     https://cljdoc.org/d/io.github.stoating/bucket/<version>.
+     `https://cljdoc.org/d/io.github.stoating/bucket/<version>`.
   A version on Clojars can't be replaced or deleted: a fix is a new
   version.
 - CI: `.github/workflows/test.yml` runs both test suites, `bb test:bb`, the
