@@ -1,8 +1,9 @@
 # Bucket
 
-[![Clojars Project](https://clojars.org/io.github.stoating/bucket/latest-version.svg)](https://clojars.org/io.github.stoating/bucket)
 [![cljdoc](https://cljdoc.org/badge/io.github.stoating/bucket)](https://cljdoc.org/d/io.github.stoating/bucket)
 [![Test](https://github.com/stoating/bucket/actions/workflows/test.yml/badge.svg)](https://github.com/stoating/bucket/actions/workflows/test.yml)
+
+[![Clojars Project](https://clojars.org/io.github.stoating/bucket/latest-version.svg)](https://clojars.org/io.github.stoating/bucket)
 
 Errors and logs as values for Clojure: every bucket carries a value
 together with its own logs, errors and metadata.
