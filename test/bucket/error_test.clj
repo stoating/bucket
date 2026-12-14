@@ -9,7 +9,7 @@
             [clojure.spec.test.alpha :as stest]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
-            [jsonista.core :as json]
+            [cheshire.core :as json]
             [test-helpers :as th]))
 
 (use-fixtures :each th/clean-test-temp-fixture)
@@ -282,7 +282,7 @@
   (let [errors [{:message "bad"}]]
     (is (str/includes? (error-print/text errors :text) "error 1/1 (reported): bad"))
     (is (= ["bad" "bad"] ((juxt (fn [o] (get o "message")) (fn [o] (get o "error.message")))
-                          (json/read-value (error-print/text errors :ecs))))
+                          (json/parse-string (error-print/text errors :ecs))))
         "ECS: one JSON line")
     (is (nil? (error-print/text [] :json-lines)) "nothing without errors")))
 
@@ -292,9 +292,9 @@
           stdout (with-out-str
                    (error/handle [{:message "bad"}] :out :both :dir test-dir :timestamp? false
                                  :name "job" :format :json-lines))]
-      (is (= "bad" (get (json/read-value stdout) "message")))
-      (is (= (dissoc (json/read-value stdout) "time")
-             (dissoc (json/read-value (slurp (io/file test-dir "job-errors.jsonl"))) "time"))
+      (is (= "bad" (get (json/parse-string stdout) "message")))
+      (is (= (dissoc (json/parse-string stdout) "time")
+             (dissoc (json/parse-string (slurp (io/file test-dir "job-errors.jsonl"))) "time"))
           "the same line (errors get the time of the export)")))
   (testing "an unknown format throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: invalid :format :xml"

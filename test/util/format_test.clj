@@ -5,17 +5,12 @@
 
 (defn- named-fn [x] x)
 
-(defn- outer-fn []
-  (fn [x] x))
-
 (deftest fn-name
   (testing "a var's function"
     (is (= "clojure.core/inc" (format/fn-name inc)))
     (is (= "clojure.core//" (format/fn-name /))))
   (testing "a function defined in this namespace"
     (is (= "util.format-test/named-fn" (format/fn-name named-fn))))
-  (testing "an anonymous fn made inside a named one"
-    (is (= "util.format-test/outer-fn/fn" (format/fn-name (outer-fn)))))
   (testing ":name metadata wins"
     (is (= "custom" (format/fn-name (with-meta (fn [x] x) {:name "custom"}))))))
 
@@ -25,15 +20,6 @@
     (is (false? (generated-piece? "outer")))
     (is (false? (generated-piece? "evaluate")))))
 
-(deftest class-pieces
-  (let [class-pieces @#'format/class-pieces]
-    (testing "the namespace, then the enclosing names (still munged), without the compiler's suffixes"
-      (is (= ["util.format-test" ["outer_fn" "fn"]]
-             (update (class-pieces (outer-fn)) 1 vec))))
-    (testing "a Java class has only its name"
-      (is (= ["java.lang.String" []]
-             (update (class-pieces "a string") 1 vec))))))
-
 (deftest local-fn-name
   (let [local-fn-name @#'format/local-fn-name]
     (is (= "my.ns/total" (local-fn-name "my.ns" ["total"])))
@@ -41,10 +27,23 @@
     (is (= "my.ns/fn" (local-fn-name "my.ns" ["fn"])) "an anonymous fn at the top")
     (is (= "my.ns/a-b" (local-fn-name "my.ns" ["a_b"])) "demunged")))
 
-(deftest name-from-class
-  (let [name-from-class @#'format/name-from-class]
-    (is (= "util.format-test/named-fn" (name-from-class named-fn)))
-    (is (= "java.lang.String" (name-from-class "a string")) "anything else is named by its class")))
+(deftest interpreted?
+  (let [interpreted? @#'format/interpreted?]
+    (testing "a function defined here is interpreted only in babashka"
+      (is (= (some? (System/getProperty "babashka.version"))
+             (interpreted? named-fn))))
+    (testing "clojure.core is compiled everywhere"
+      (is (false? (interpreted? inc))))))
+
+(deftest var-holding
+  (let [var-holding @#'format/var-holding]
+    (is (= #'util.format-test/named-fn (var-holding named-fn)))
+    (is (nil? (var-holding (fn [x] x))) "no var holds an anonymous fn")))
+
+(deftest name-from-var
+  (let [name-from-var @#'format/name-from-var]
+    (is (= "util.format-test/named-fn" (name-from-var named-fn)))
+    (is (= "fn" (name-from-var (fn [x] x))) "no var holds it")))
 
 (deftest pretty-text
   (is (= "{:a 1}\n" (format/pretty-text {:a 1})))

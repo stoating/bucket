@@ -131,6 +131,35 @@
       (java-method-name innermost) (java-method-name innermost)
       :else (local-fn-name ns-part pieces))))
 
+(defn- interpreted?
+  "True for a function babashka interpreted: its class is the interpreter's
+   (sci's), so its name can't be read from it."
+  [f]
+  (-> f
+      class
+      .getName
+      (str/starts-with? "sci.")))
+
+(defn- var-holding
+  "The var, in any loaded namespace, whose value is `f`, or nil. (Babashka's
+   own namespaces may intern things other than vars: those are skipped.)"
+  [f]
+  (->> (all-ns)
+       (mapcat (fn [the-ns] (vals (ns-interns the-ns))))
+       (filter (fn [the-var] (and (var? the-var)
+                                  (bound? the-var)
+                                  (identical? f @the-var))))
+       first))
+
+(defn- name-from-var
+  "ns/name of the var holding `f` (see `var-holding`), or \"fn\" when no var
+   holds it."
+  [f]
+  (if-let [the-var (var-holding f)]
+    (let [{var-ns :ns var-name :name} (meta the-var)]
+      (str (ns-name var-ns) "/" var-name))
+    "fn"))
+
 (defn fn-name
   "Readable name for `f`: its :name metadata, else a name rebuilt from the
    class the compiler generated for it:
@@ -141,10 +170,17 @@
    - a Java method value (Clojure 1.12): \"Math/abs\", \"String/.toUpperCase\",
      \"ArrayList/new\" (the package isn't recorded, so it isn't shown)
    The compiler's eval123 and __456 parts are dropped. Anything else (a
-   keyword, a set, a Java object) is named by its class."
+   keyword, a set, a Java object) is named by its class.
+
+   In babashka, functions defined in your code are interpreted and have no
+   class of their own: such a function is named after the var holding it
+   (\"my.ns/name\"), and is \"fn\" when no var holds it (anonymous and local
+   functions)."
   [f]
   (or (some-> f
               meta
               :name
               str)
-      (name-from-class f)))
+      (if (interpreted? f)
+        (name-from-var f)
+        (name-from-class f))))

@@ -61,14 +61,16 @@
             :logs [l1 l2]}
            result))))
 
+(defn- never-called [_] (bucket/grab :never))
+
 (deftest pass-errors
   (let [ex (ex-info "Invalid" {})
         err (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "ctx"}])
-        res (bucket/pass err (fn [_] (bucket/grab :never)))]
+        res (bucket/pass err never-called)]
     (is (= err (assoc res :logs [])))
-    (is (= [[:warning "skipped pass bucket.api.pass-test/fn: the bucket has 2 errors"]]
+    (is (= [[:warning "skipped pass bucket.api.pass-test/never-called: the bucket has 2 errors"]]
            (map (juxt :level :value) (:logs res))))
-    (is (= err (bucket/pass err (fn [_] (bucket/grab :never)) :log-skip? false)))))
+    (is (= err (bucket/pass err never-called :log-skip? false)))))
 
 (deftest pass-metadata-behavior
   (testing "metadata preserved when only input bucket has metadata"
@@ -129,15 +131,16 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :meta :collect"
                           (bucket/pass (bucket/grab 1) bucket/grab :meta :collect)))))
 
+(defn- twice [x] (bucket/grab (* 2 (or x 0)) :logs (log/log [] "doubled")))
+
 (deftest pass-on-failure
   (let [warned (bucket/grab 5 :errors [{:message "stale cache" :recoverable? true}])
-        broken (bucket/grab nil :errors [{:message "db down"}])
-        double (fn [x] (bucket/grab (* 2 (or x 0)) :logs (log/log [] "doubled")))]
+        broken (bucket/grab nil :errors [{:message "db down"}])]
     (testing ":skip (default) doesn't call the step"
-      (is (= 5 (:value (bucket/pass warned double :log-skip? false :on-failure :skip))))
-      (is (= ["stale cache"] (map :message (:errors (bucket/pass warned double))))))
+      (is (= 5 (:value (bucket/pass warned twice :log-skip? false :on-failure :skip))))
+      (is (= ["stale cache"] (map :message (:errors (bucket/pass warned twice))))))
     (testing ":continue runs the step on the current value, keeping the errors"
-      (let [res (bucket/pass warned double :on-failure :continue)]
+      (let [res (bucket/pass warned twice :on-failure :continue)]
         (is (= 10 (:value res)))
         (is (= ["stale cache"] (map :message (:errors res))))
         (is (= ["doubled"] (map :value (:logs res)))))
@@ -145,15 +148,15 @@
         (is (= ["db down" "also failed"] (map :message (:errors res))) "the step's errors are added")))
     (testing "[:continue-if pred] continues only when (pred errors) is truthy"
       (let [ok? [:continue-if (fn [x] (every? :recoverable? x))]]
-        (is (= 10 (:value (bucket/pass warned double :on-failure ok?))))
-        (let [res (bucket/pass broken double :on-failure ok?)]
+        (is (= 10 (:value (bucket/pass warned twice :on-failure ok?))))
+        (let [res (bucket/pass broken twice :on-failure ok?)]
           (is (nil? (:value res)))
-          (is (= ["skipped pass bucket.api.pass-test/double: the bucket has 1 error"] (map :value (:logs res)))))))
+          (is (= ["skipped pass bucket.api.pass-test/twice: the bucket has 1 error"] (map :value (:logs res)))))))
     (testing "invalid strategies throw"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :on-failure :accept"
-                            (bucket/pass warned double :on-failure :accept)))
+                            (bucket/pass warned twice :on-failure :accept)))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #":log-skip\? must be true or false"
-                            (bucket/pass warned double :log-skip? :no))))))
+                            (bucket/pass warned twice :log-skip? :no))))))
 
 (deftest pass-skip-logging
   (testing "every skipped step leaves a :warning, unless turned off"
@@ -169,7 +172,7 @@
                    (bucket/pass (fn [_] (bucket/grab nil :errors ["db down"]))))]
     (testing "a successful bucket is returned unchanged; f isn't called"
       (let [ok (bucket/grab 1)]
-        (is (= ok (bucket/recover ok (fn [_] (throw (Exception. "never")))))))) 
+        (is (= ok (bucket/recover ok (fn [_] (throw (Exception. "never"))))))))
     (testing "a successful recovery clears the errors and logs what was recovered"
       (let [res (bucket/recover failed (fn [errors] (bucket/grab (count errors) :meta {:b 2})))]
         (is (= 1 (:value res)))
@@ -186,7 +189,7 @@
         (is (= ["still down"] (map :message (:errors res))))))
     (testing "a throwing or non-bucket handler keeps the original errors and adds its own"
       (is (= ["db down" "handler broke"]
-             (map :message (:errors (bucket/recover failed (fn [_] (throw (ex-info "handler broke" {})))))))) 
+             (map :message (:errors (bucket/recover failed (fn [_] (throw (ex-info "handler broke" {}))))))))
       (is (re-find #"recover: the handler must return a bucket"
                    (:message (second (:errors (bucket/recover failed (fn [_] 7))))))))))
 

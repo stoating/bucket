@@ -5,7 +5,7 @@
   (:require [util.output :as output]
             [bucket.error.entry :as error-entry]
             [bucket.log.secret :as secret]
-            [jsonista.core :as json]))
+            [util.json :as json]))
 
 (defn- error->json [{:keys [kind exception message data bucket] :as e}]
   (cond-> {:message message}
@@ -57,11 +57,11 @@
       pr-str))
 
 (defn serialize-to-json
-  "Serialize bucket to JSON string using jsonista."
+  "Serialize bucket to JSON string (see util.json/write-string)."
   [bucket]
   (-> bucket
       prepare-bucket-for-json
-      json/write-value-as-string))
+      json/write-string))
 
 (def ^:private extensions
   "The file extension for each serialization format."

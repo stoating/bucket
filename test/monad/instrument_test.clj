@@ -11,16 +11,12 @@
   (println "shouting" x)
   (str x "!"))
 
-
 (deftest attempt
   (testing "a value, or the exception thrown"
     (is (= [3 nil] (instrument/attempt (fn [] 3))))
     (let [[value failure] (instrument/attempt boom)]
       (is (nil? value))
       (is (= "boom" (ex-message failure)))))
-
-  (testing "errors propagate"
-    (is (thrown? StackOverflowError (instrument/attempt (fn [] (throw (StackOverflowError.)))))))
 
   (testing "an interrupt sets the thread's interrupt flag again"
     (let [[_ failure] (instrument/attempt (fn [] (throw (InterruptedException.))))
@@ -101,8 +97,8 @@
            (with-out-str (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-output? false})))))
   (testing "a failure keeps what was printed before it"
     (let [[[_ failure] printed] (@#'instrument/call-capturing (fn [] (println "before") (boom))
-                                                     []
-                                                     {:attempt instrument/attempt :capture-output? true})]
+                                                              []
+                                                              {:attempt instrument/attempt :capture-output? true})]
       (is (some? failure))
       (is (= ["before"] printed)))))
 

@@ -40,9 +40,10 @@
             :logs logs}
            result))))
 
+(defn- times-2 [x] (* x 2))
+
 (deftest bucketize-propagates-errors
-  (let [times-2 (fn [x] (* x 2))
-        bucketized (bucket/bucketize times-2)
+  (let [bucketized (bucket/bucketize times-2)
         err (bucket/grab nil :errors [(RuntimeException. "boom") "ctx"])
         result (bucketized err)]
     (is (= err (assoc result :logs [])))

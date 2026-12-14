@@ -28,7 +28,7 @@ src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   monad/                error.clj (MonadError), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, recover, print, tracing)
-  util/                 option validation (opts), formatting (format), stdout/file output modes and writing files (output), time, defaults, a namespace's functions (vars)
+  util/                 option validation (opts), formatting (format), stdout/file output modes and writing files (output), JSON text (json), time, defaults, a namespace's functions (vars)
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
@@ -44,7 +44,8 @@ src/
     wrap.clj   wrap/    wrap, wrap-ns (on instrument/traced), recorder (event -> log entry), trace (funnel!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
-bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp); bb.edn runs them
+bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp; lib_tests: the test suite under babashka); bb.edn runs them
+build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`)
 plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Codex, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
 ```
 
@@ -146,6 +147,13 @@ Rules for the layout:
 - `bucket.wrap.trace/tracer-namespaces` matches the library's own top-level
   namespace prefixes (`bucket|monad|util|schemas`) so they can't be
   funneled. Update it when adding or renaming a top-level namespace.
+- Bucket loads and runs in babashka, as a plain dependency. `src` uses
+  only what babashka has: no library built on compiled Java classes
+  (cheshire, not jsonista; JSON goes through `util.json`), and no Java class
+  babashka leaves out (name it as a string instead, like
+  `type/interrupt?` does). Functions babashka interprets have no class
+  name, so `util.format/fn-name` names them after their var. `bb test:lib`
+  checks all of this.
 
 ## Code style
 
@@ -266,10 +274,13 @@ construct, even if it is a few lines longer.
     ("Check the installed version") and at the top of `references/api.md`.
     The skill names no commit sha: a change can't know the sha of the
     commit it lands in, which left an old sha there for months.
-  - bump the skill's version in its four manifests, together:
-    `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`,
-    `.codex-plugin/plugin.json` and `gemini-extension.json` (minor for a new
-    or changed name or behaviour, patch for wording).
+  - bump the skill's version in its three manifests, together:
+    `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and
+    `gemini-extension.json` (minor for a new or changed name or behaviour,
+    patch for wording). The skill is listed in the stoating/plugins
+    marketplace (Claude Code, Copilot and Codex catalogs there), which points
+    at the mirror repository and carries no version: a new plugin or a
+    renamed one is added there, not here.
   - check: grep the skill for every public name you added, renamed or
     removed, so none is missing or stale.
   Purely internal changes (refactors, tests, internals with no visible
@@ -313,8 +324,14 @@ provides every tool at the version in `devenv.lock`, on Linux, macOS and
 Windows through WSL. Scripts for developers are written for babashka, not
 bash, so they don't depend on the platform's shell.
 
-- Run all tests: `clojure -M:test` (cognitect test-runner over `test/`).
-  Record the test/assertion counts before and after a change.
+- Run all tests: `clojure -M:test` (cognitect test-runner over `test/`),
+  then `bb test:lib`, the same suite under babashka. Record the
+  test/assertion counts before and after a change. A test that only the JVM
+  can run (it creates the JVM's own errors, or checks names rebuilt from
+  compiled classes) goes in a `<name>_jvm_test.clj` next to `<name>_test.clj`;
+  `bb test:lib` skips those files. Anything else is written to pass in both,
+  e.g. with steps defined by `defn` rather than `let`-bound lambdas when a
+  test asserts on a step's name.
 - Lint: `, clj-kondo --lint src test` should report no warnings. A test that
   evaluates something for its effect (realizing a lazy seq, say) asserts on
   the value instead of discarding it.
@@ -333,7 +350,13 @@ bash, so they don't depend on the platform's shell.
   it or `(clojure.tools.namespace.repl/refresh)` (tools.namespace is only on
   the classpath with the `:dev` and `:nrepl` aliases).
 - Dependencies: keep `:deps` to what `src` loads at runtime (clj-ulid,
-  jsonista, clojure). Dev-only tools go in aliases.
+  cheshire, clojure), and to libraries babashka can load. Dev-only tools go
+  in aliases.
+- Releasing: set `version` in `build.clj`, then `clojure -T:build deploy`
+  with `CLOJARS_USERNAME` and `CLOJARS_PASSWORD` (a Clojars deploy token)
+  set. Update the version in the README's install section and the skill
+  (`SKILL.md` step 1, `references/instrumenting.md`) in the same pass, and
+  tag the commit `v<version>`.
 - Docs pages are checked, not generated: run `clojure -M docs/check.clj`
   after changing behaviour; it should end with "0 failing".
 - Moving namespaces: use `git mv`, then update every reference (`src`,

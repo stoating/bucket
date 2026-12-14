@@ -92,27 +92,30 @@ question.
 
 ## Start by orienting yourself
 
-1. **Is bucket a dependency yet?** Look in `deps.edn` (or `project.clj`) for
-   `io.github.stoating/bucket`. If it's missing and the user wants to use it,
-   add a git dependency:
+1. **Is bucket a dependency yet?** Look in `deps.edn`, `project.clj` or
+   `bb.edn` for `io.github.stoating/bucket`. If it's missing and the user
+   wants to use it, add it from Clojars:
    ```clojure
-   io.github.stoating/bucket {:git/sha "<latest commit sha>"}
+   io.github.stoating/bucket {:mvn/version "0.1.0"}   ; deps.edn, bb.edn
+   [io.github.stoating/bucket "0.1.0"]                ; project.clj
    ```
-   Get the sha with `git ls-remote https://github.com/stoating/bucket HEAD`.
-   Leiningen can't use git deps directly, so mention a plugin such as
-   lein-git-down or a local install. If the user only wants to observe code,
-   suggest a `:dev` alias so production doesn't depend on it.
+   Check for a newer version at https://clojars.org/io.github.stoating/bucket.
+   Bucket runs in babashka too, as the same plain dependency in `bb.edn` (no
+   pod). If the user only wants to observe code, suggest a `:dev` alias so
+   production doesn't depend on it.
 2. **Check the installed version.** Bucket is pre-1.0 and breaks its API
-   freely. This skill describes bucket as of December 2026; the newest
-   additions it knows are `b/check` and the `:invalid` error kind
-   (`bucket.error/invalid?`). Find the installed source with
-   `clojure -Spath | tr ':' '\n' | grep -i bucket`. A git dep lives under
-   `~/.gitlibs/libs/io.github.stoating/bucket/<sha>/`. If its
-   `src/bucket.clj` has no `check`, the installed bucket is older than this
-   skill. Either way, if a name or option in this skill doesn't exist
-   there, trust the installed docstrings (`src/bucket.clj`,
-   `src/bucket/wrap.clj`, `src/bucket/spouts.clj`) and tell the user the
-   skill and their version differ.
+   freely. This skill describes bucket 0.1.0, as of December 2026; the
+   newest additions it knows are `b/check`, the `:invalid` error kind
+   (`bucket.error/invalid?`) and running in babashka. The version is in the
+   project's `deps.edn`, `bb.edn` or `project.clj`. Find the installed
+   source with `clojure -Spath | tr ':' '\n' | grep -i bucket`: a Clojars
+   jar is under `~/.m2/repository/io/github/stoating/bucket/<version>/`
+   (read a file with `unzip -p <jar> bucket.clj`), an older git dep under
+   `~/.gitlibs/libs/io.github.stoating/bucket/<sha>/` (if its
+   `src/bucket.clj` has no `check`, it predates this skill). If a name or
+   option in this skill doesn't exist there, trust the installed docstrings
+   (`bucket.clj`, `bucket/wrap.clj`, `bucket/spouts.clj`) and tell the user
+   the skill and their version differ.
 3. **Find a way to run code.** A running nREPL (`.nrepl-port`), a REPL
    tool, or `clojure -M -e '...'`. Bucket's output is the evidence: run what
    you write and show the user the `spill` output instead of describing it.
@@ -302,6 +305,11 @@ something behaves strangely.
   To fail, use `b/fail` or `:errors`.
 - **Comparing buckets** in tests fails on `:id` and timestamps. Compare
   values, error `:message`s and log `:value`s.
+- **In babashka, anonymous and local functions are named `fn`** in trace
+  lines (`--> fn`), skip warnings and `check` failures: babashka interprets
+  them, so there is no compiled class to name them from. Functions defined
+  with `defn` keep their `ns/name`. Use `defn` steps, or pass `:fn-name` to
+  `wrap`/`bucketize`, when the names matter.
 - **Skip warnings** in logs (`skipped pass ns/f: the bucket has 1 error`)
   are expected after a failure. Turn them off per call with
   `:log-skip? false`, or with

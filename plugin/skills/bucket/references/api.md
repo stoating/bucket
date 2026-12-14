@@ -1,8 +1,8 @@
 # Bucket API reference
 
-Every public function, with its arguments and options. Written for bucket as
-of December 2026 (newest additions: `b/check` and the `:invalid` error
-kind). The library is pre-1.0: if the user's
+Every public function, with its arguments and options. Written for bucket
+0.1.0, as of December 2026 (newest additions: `b/check`, the `:invalid`
+error kind, and running in babashka). The library is pre-1.0: if the user's
 installed version disagrees with this page, its docstrings win (see "Checking
 the installed version" in SKILL.md).
 
@@ -219,7 +219,7 @@ Because options come first, a map argument is never mistaken for options:
 | `:check-secrets?` | true | redact password-like values in args/return lines |
 | `:secret-keys` | `#{}` | map keys always logged as `<redacted>` |
 | `:unmark-args` | `:auto` | pass marked secrets unwrapped; `:never` passes them marked |
-| `:fn-name` | from `f` | name in trace lines and skip warnings |
+| `:fn-name` | from `f` | name in trace lines and skip warnings (in babashka, an anonymous or local `f` is named `fn`: pass this to name it) |
 
 ### `(wrap-ns 'my.ns)`, `(wrap-ns opts 'my.ns)`
 A sorted map from each public function's name (keyword) to its wrapped

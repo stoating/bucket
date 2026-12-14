@@ -6,7 +6,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
-            [jsonista.core :as json]
+            [cheshire.core :as json]
             [test-helpers :as th]))
 
 (use-fixtures :each th/clean-test-temp-fixture)
@@ -77,7 +77,7 @@
   (testing "stdout: one JSON line"
     (let [printed (with-out-str (export/print-traces priced :out :stdout))]
       (is (= 1 (count (str/split-lines printed))))
-      (is (contains? (json/read-value printed) "resourceSpans"))))
+      (is (contains? (json/parse-string printed) "resourceSpans"))))
   (testing "a file in the bucket's directory"
     (let [dir (str th/test-temp-root "/traces")]
       (is (= priced (export/print-traces priced :out :file :dir dir :timestamp? false)))

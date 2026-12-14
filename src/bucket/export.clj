@@ -28,7 +28,7 @@
             [bucket.export.json-lines :as json-lines]
             [bucket.export.otel :as otel]
             [bucket.export.record :as record]
-            [jsonista.core :as json]
+            [util.json :as json]
             [util.opts :as opts]
             [util.output :as output]))
 
@@ -91,8 +91,8 @@
   [data]
   (cond
     (nil? data) []
-    (map? data) [(json/write-value-as-string data)]
-    :else (mapv json/write-value-as-string data)))
+    (map? data) [(json/write-string data)]
+    :else (mapv json/write-string data)))
 
 (defn text
   "Exported data as JSON lines, one string ending in a newline; \"\" for none."

@@ -524,19 +524,36 @@ plain monad, and `gather-with` doesn't run the step on the items after it.
 
 ## Install
 
-Bucket isn't released yet (pre-1.0, and the API still changes). Use it as a
-git dependency in `deps.edn`:
+Bucket is on [Clojars](https://clojars.org/io.github.stoating/bucket). It is
+pre-1.0, so the API may still change between versions.
 
 ```clojure
-{:deps {io.github.stoating/bucket {:git/url "https://github.com/stoating/bucket"
-                                   :git/sha "<latest commit sha>"}}}
+;; deps.edn
+{:deps {io.github.stoating/bucket {:mvn/version "0.1.0"}}}
+
+;; Leiningen
+[io.github.stoating/bucket "0.1.0"]
 ```
 
-Get the latest sha with `git ls-remote https://github.com/stoating/bucket HEAD`.
 To only observe code with `funnel!` and `fill`, put it in a `:dev` alias so
 production doesn't depend on it.
 
-The only runtime dependencies are Clojure, clj-ulid and jsonista.
+The only runtime dependencies are Clojure, clj-ulid and cheshire.
+
+### Babashka
+
+Bucket also runs in [babashka](https://babashka.org), as a plain dependency
+(no pod needed). Add it to `bb.edn`:
+
+```clojure
+{:deps {io.github.stoating/bucket {:mvn/version "0.1.0"}}}
+```
+
+One difference: babashka interprets the functions you define, so the JVM's
+compiled class names aren't there to name them. A function defined with
+`defn` is still named after its var (`my.ns/total`) in traces and skip
+warnings, but anonymous and local functions are named `fn`. Pass `:fn-name`
+to `wrap` or `bucketize` to choose a name.
 
 ## Agent skill
 
@@ -546,26 +563,30 @@ before-and-after runs of your own program, plans the change with you,
 implements it in your style, and sets up tests and monitoring. It also
 answers everyday API questions.
 
+It is published in the [stoating/plugins](https://github.com/stoating/plugins)
+marketplace:
+
 ```
 # Claude Code
-/plugin marketplace add stoating/clojure-bucket-skill
-/plugin install bucket@bucket
+/plugin marketplace add stoating/plugins
+/plugin install bucket@stoating
 
 # GitHub Copilot CLI
-copilot plugin marketplace add stoating/clojure-bucket-skill
-copilot plugin install bucket@bucket
+copilot plugin marketplace add stoating/plugins
+copilot plugin install bucket@stoating
 
 # Codex CLI
-codex plugin marketplace add stoating/clojure-bucket-skill
-codex plugin add bucket@bucket
+codex plugin marketplace add stoating/plugins
+codex plugin add bucket@stoating
 
-# Gemini CLI
+# Gemini CLI (no marketplaces: installs the extension from its repository)
 gemini extensions install https://github.com/stoating/clojure-bucket-skill
 ```
 
 For other agents, copy `skills/bucket/` into the agent's skills directory.
 The skill lives in [plugin/](plugin/README.md) and is mirrored to
-[stoating/clojure-bucket-skill](https://github.com/stoating/clojure-bucket-skill).
+[stoating/clojure-bucket-skill](https://github.com/stoating/clojure-bucket-skill),
+which the marketplace points at.
 
 ## A tour
 
@@ -907,8 +928,14 @@ through WSL.
 clojure -M:test              # the test suite
 clojure -M docs/check.clj    # run every docs/ page and compare its output
 clojure -M:nrepl             # an nREPL with CIDER middleware
+bb test:lib                  # the test suite again, under babashka
 bb test:bb                   # the tests of the babashka scripts in bb/
+clojure -T:build jar         # build target/bucket-<version>.jar
+clojure -T:build deploy      # build and upload to Clojars (see build.clj)
 ```
+
+Tests that only the JVM can run (its own errors, names of compiled classes)
+live in `*_jvm_test.clj` files, which `bb test:lib` skips.
 
 Coding agents can evaluate code in that REPL through
 [clojure-mcp](https://github.com/bhauman/clojure-mcp). Choose the ones you
@@ -954,12 +981,13 @@ bucket/
 │   │   ├── meta.clj   meta/      meta printing
 │   │   ├── spouts.clj spouts/    spill, pour-in, drain-*, serialize, summarize
 │   │   └── wrap.clj   wrap/      wrap, wrap-ns, funnel! and fill
-│   ├── util/               option checks, formatting, output modes, time
+│   ├── util/               option checks, formatting, output modes, JSON, time
 │   └── schemas/            the shapes of a bucket and its entries, as plain data
 ├── test/                   mirrors src/
 ├── docs/                   a checked page per function
-├── bb/                     babashka scripts for developers (agent-config)
+├── bb/                     babashka scripts for developers (agent-config, lib-tests)
 ├── plugin/                 the bucket agent skill
+├── build.clj               jar and Clojars deploy (clojure -T:build)
 └── deps.edn
 ```
 

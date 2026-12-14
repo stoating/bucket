@@ -8,7 +8,15 @@
   test:bb
   {:doc "Run the tests of the babashka scripts in bb/"
    :requires ([clojure.test :as t]
-              [agent-config-test])
-   :task (let [{:keys [fail error]} (t/run-tests 'agent-config-test)]
+              [agent-config-test]
+              [lib-tests-test])
+   :task (let [{:keys [fail error]} (t/run-tests 'agent-config-test 'lib-tests-test)]
            (when (pos? (+ fail error))
-             (System/exit 1)))}}}
+             (System/exit 1)))}
+
+  test:lib
+  {:doc "Run the library's tests under babashka (skips the JVM-only *_jvm_test.clj files)"
+   :extra-deps {io.github.stoating/bucket {:local/root "."}}
+   :extra-paths ["test"]
+   :requires ([lib-tests])
+   :task (lib-tests/-main)}}}

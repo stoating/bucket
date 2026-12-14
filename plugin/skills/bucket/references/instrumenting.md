@@ -179,7 +179,7 @@ Check these before you promise the user a trace:
 ## 7. Rolling it out safely
 
 - Add the dependency in a dev alias first if the user is only observing:
-  `:dev {:extra-deps {io.github.stoating/bucket {:git/sha "..."}}}`.
+  `:dev {:extra-deps {io.github.stoating/bucket {:mvn/version "0.1.0"}}}`.
 - Keep funnels out of production code paths unless the user wants them
   there. A `dev/` namespace with `with-funnels` helpers is a good home.
 - When a function's contract changes (it now returns a bucket), find every

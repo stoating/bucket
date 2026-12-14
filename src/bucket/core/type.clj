@@ -110,11 +110,15 @@
       (not (or (instance? VirtualMachineError t)
                (instance? LinkageError t)))))
 
+(def ^:private closed-by-interrupt
+  ;; Named, not imported: babashka doesn't include this class.
+  "java.nio.channels.ClosedByInterruptException")
+
 (defn interrupt?
   "True for Throwables that mean the thread was asked to stop."
   [t]
   (or (instance? InterruptedException t)
-      (instance? java.nio.channels.ClosedByInterruptException t)))
+      (= closed-by-interrupt (.getName (class t)))))
 
 (defn handle-throwable
   "Called with a caught Throwable `t`: rethrow it unless `catchable?`; after an

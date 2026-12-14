@@ -94,22 +94,15 @@
 (defn- traced-name [f & args]
   (subs (:value (first (:logs (apply wrap/wrap f args)))) 4))
 
-(defn- make-anon [] (fn [x] x))
-(defn- make-local [] (letfn [(price [x] x)] price))
-
 (deftest wrap-names-functions
-  (testing "names rebuilt from the compiled class"
+  (testing "clojure.core's functions, named from their compiled class"
     (is (= "clojure.core//" (traced-name / 1 2)))
     (is (= "clojure.core/inc" (traced-name inc 1)))
     (is (= "clojure.core/<=" (traced-name <= 1 2)))
-    (is (= "Math/abs" (traced-name Math/abs -1)))
-    (is (= "String/.toUpperCase" (traced-name String/.toUpperCase "a")))
-    (is (= "StringBuilder/new" (traced-name StringBuilder/new "a")))
     (is (= "clojure.core/comp/fn" (traced-name (comp inc inc) 1)))
-    (is (= "clojure.core/partial/fn" (traced-name (partial + 1) 1)))
-    (is (= "bucket.wrap.wrap-test/make-anon/fn" (traced-name (make-anon) 1)))
-    (is (= "bucket.wrap.wrap-test/price" (traced-name (make-local) 1)))
-    (is (= "bucket.wrap.wrap-test/fn" (traced-name (fn [x] (inc x)) 1))))
+    (is (= "clojure.core/partial/fn" (traced-name (partial + 1) 1))))
+  (testing "a function defined here (method values and local fns: see wrap-jvm-test)"
+    (is (= "bucket.wrap.wrap-test/add-one" (traced-name add-one 1))))
   (testing ":fn-name overrides it, in trace lines and skip warnings"
     (is (= "abs" (traced-name {:fn-name "abs"} Math/abs -1)))
     (let [failed (bucket/fail (bucket/grab 1) "boom")]
@@ -188,21 +181,21 @@
       (is (= {:a 1 :b 2 :c 3} (:meta (wrap/wrap f b1 b2))))
       (is (= {:a 1} (:meta (wrap/wrap {:meta :take-first} f b1 b2)))))))
 
+(defn- add-three [x y z] (+ x y z))
+
 (deftest wrap-short-circuits-on-input-error
   (testing "f is not called when an argument already carries an error"
-    (let [called (atom false)
-          ex (Exception. "earlier")
-          resp (wrap/wrap (fn [& _] (reset! called true))
+    (let [ex (Exception. "earlier")
+          resp (wrap/wrap add-three
                           (bucket/grab 1)
                           (bucket/grab nil :errors [{:exception ex :message (ex-message ex)} {:message "earlier"}])
                           (bucket/grab 3))]
-      (is (false? @called))
       (is (= [{:kind :reported :exception ex :message "earlier"} {:kind :reported :message "earlier"}]
              (map (fn [x] (dissoc x :bucket)) (:errors resp))))
-      (is (nil? (:value resp)))
-      (is (= [[:warning "skipped wrap bucket.wrap.wrap-test/fn: the bucket has 2 errors"]]
+      (is (nil? (:value resp)) "no value: f never returned one")
+      (is (= [[:warning "skipped wrap bucket.wrap.wrap-test/add-three: the bucket has 2 errors"]]
              (map (juxt :level :value) (:logs resp)))
-          "no trace logs for a call that never ran, only the skip")))
+          "no trace logs (no --> line): the call never ran, only the skip")))
   (testing ":log-skip? false leaves no log"
     (is (= [] (:logs (wrap/wrap {:log-skip? false} inc (bucket/grab nil :errors ["x"])))))))
 

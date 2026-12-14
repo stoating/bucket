@@ -7,7 +7,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
-            [jsonista.core :as json]
+            [cheshire.core :as json]
             [test-helpers :as th]))
 
 (use-fixtures :each th/clean-test-temp-fixture)
@@ -401,8 +401,8 @@
                            :errors [{:message "bad"}])
           printed (with-out-str (spouts/spill job :out :stdout :value-out :none :format :ecs))
           [log-line error-line] (str/split-lines printed)]
-      (is (= ["hello" "bad"] [(get (json/read-value log-line) "message")
-                              (get (json/read-value error-line) "message")]))))
+      (is (= ["hello" "bad"] [(get (json/parse-string log-line) "message")
+                              (get (json/parse-string error-line) "message")]))))
   (testing "an unknown format throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: invalid :format :xml"
                           (spouts/spill (bucket/grab 1) :format :xml)))))
@@ -410,7 +410,7 @@
 (deftest spill-trace-out-test
   (testing ":trace-out writes the traces, after everything else"
     (let [printed (with-out-str (spouts/spill (bucket/grab 1) :out :none :trace-out :stdout))]
-      (is (contains? (json/read-value printed) "resourceSpans"))))
+      (is (contains? (json/parse-string printed) "resourceSpans"))))
   (testing "off by default"
     (is (not (str/includes? (with-out-str (spouts/spill (bucket/grab 1) :out :stdout)) "resourceSpans")))))
 

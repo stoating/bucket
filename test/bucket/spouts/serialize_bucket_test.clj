@@ -6,7 +6,7 @@
             [clojure.test :refer [deftest is testing use-fixtures]]
             [clojure.java.io :as io]
             [clojure.edn :as edn]
-            [jsonista.core :as json]
+            [cheshire.core :as json]
             [test-helpers :as th])
   (:import [java.time Instant]))
 
@@ -89,7 +89,7 @@
           out-str (with-out-str
                     (let [serialized (spouts/serialize-bucket bucket :format :json :out :stdout)]
                       (is (string? serialized))
-                      (let [parsed (json/read-value serialized)]
+                      (let [parsed (json/parse-string serialized)]
                         (is (map? parsed))
                         (is (contains? parsed "id"))
                         (is (not (contains? parsed "name")) "unnamed buckets have no name")
@@ -108,7 +108,7 @@
           logs [(log-entry/make "Error occurred" :level :error :depth 0)]
           bucket (bucket/grab "partial-result" :logs logs :errors [{:exception ex :message (ex-message ex)} {:message "Error context"}])
           serialized (spouts/serialize-bucket bucket :format :json :out :none)
-          parsed (json/read-value serialized)]
+          parsed (json/parse-string serialized)]
       (is (= 2 (count (get parsed "errors"))))
       (is (= "clojure.lang.ExceptionInfo" (get-in parsed ["errors" 0 "exception"])))
       (is (= "Test error" (get-in parsed ["errors" 0 "message"])))
@@ -123,7 +123,7 @@
           logs [{:depth 0 :time instant :level :info :value "With instant"}]
           bucket (bucket/grab "data" :logs logs)
           serialized (spouts/serialize-bucket bucket :format :json :out :none)
-          parsed (json/read-value serialized)]
+          parsed (json/parse-string serialized)]
       (is (vector? (get parsed "logs")))
       (is (string? (get-in parsed ["logs" 0 "time"])))
       (is (.contains (get-in parsed ["logs" 0 "time"]) "2024-01-15")
@@ -144,7 +144,7 @@
                                (.listFiles (io/file temp-dir)))]
         (is (= 1 (count json-files)))
         (let [file-contents (slurp (first json-files))
-              parsed (json/read-value file-contents)]
+              parsed (json/parse-string file-contents)]
           (is (= [1 2 3] (get parsed "value")))
           (is (.contains (.getName (first json-files)) "test-json.json")
               "serialize-bucket writes JSON to file with correct extension"))))))
@@ -171,12 +171,12 @@
 (deftest serialize-bucket-complex-value-test
   (testing "serializes bucket with complex nested value"
     (let [complex-value {:users [{:name "alice" :age 30}
-                                  {:name "bob" :age 25}]
-                          :metadata {:count 2 :tags ["admin" "user"]}}
+                                 {:name "bob" :age 25}]
+                         :metadata {:count 2 :tags ["admin" "user"]}}
           bucket (bucket/grab complex-value)
           json-serialized (spouts/serialize-bucket bucket :format :json :out :none)
           edn-serialized (spouts/serialize-bucket bucket :format :edn :out :none)
-          json-parsed (json/read-value json-serialized)
+          json-parsed (json/parse-string json-serialized)
           edn-parsed (edn/read-string edn-serialized)]
       ;; JSON uses string keys, so we need to compare with the stringified version
       (is (= {"users" [{"name" "alice" "age" 30}
@@ -191,7 +191,7 @@
     (let [bucket (bucket/grab nil :meta {:processed true})
           json-serialized (spouts/serialize-bucket bucket :format :json :out :none)
           edn-serialized (spouts/serialize-bucket bucket :format :edn :out :none)
-          json-parsed (json/read-value json-serialized)
+          json-parsed (json/parse-string json-serialized)
           edn-parsed (edn/read-string edn-serialized)]
       (is (nil? (get json-parsed "value")))
       (is (nil? (:value edn-parsed)))

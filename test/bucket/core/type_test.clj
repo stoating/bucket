@@ -38,35 +38,24 @@
       (is (= [(:id inner)] (map :bucket (:logs g2)))))))
 
 (deftest failure-rule
-  (testing "what becomes a bucket error"
+  (testing "what becomes a bucket error (the JVM's own errors: see type-jvm-test)"
     (is (type/catchable? (Exception. "x")))
     (is (type/catchable? (AssertionError. "x")))
-    (is (type/catchable? (StackOverflowError.)))
-    (is (type/catchable? (InterruptedException.)))
-    (is (not (type/catchable? (OutOfMemoryError.))))
-    (is (not (type/catchable? (InternalError.))))
-    (is (not (type/catchable? (NoClassDefFoundError. "x"))))
-    (is (not (type/catchable? (ExceptionInInitializerError. "x"))))))
+    (is (type/catchable? (InterruptedException.)))))
 
-(deftest every-operation-applies-the-rule
+(deftest interrupt?
+  (is (true? (type/interrupt? (InterruptedException.))))
+  (is (false? (type/interrupt? (Exception. "x")))))
+
+(deftest every-operation-catches-assertion-errors
   (let [pre (fn [x] {:pre [(pos? x)]} x)
-        oom (fn [& _] (throw (OutOfMemoryError. "fake")))
         caught? (fn [b] (boolean (some (fn [x] (instance? AssertionError (:exception x))) (:errors b))))]
-    (testing "AssertionError becomes an error everywhere"
-      (is (caught? (bucket.wrap/wrap pre -1)))
-      (is (caught? ((bucket/bucketize pre) -1)))
-      (is (caught? (bucket/pass (bucket/grab -1) pre)))
-      (is (caught? (bucket/stir-in (bucket/grab -1) pre)))
-      (is (caught? (bucket/recover (bucket/grab nil :errors ["x"]) (fn [_] (pre -1)))))
-      (is (caught? (spouts/pour-in (bucket/grab -1) (bucket/grab pre)))))
-    (testing "StackOverflowError becomes an error"
-      (let [r (bucket.wrap/wrap (fn f [n] (inc (f n))) 1)]
-        (is (instance? StackOverflowError (:exception (first (:errors r)))))))
-    (testing "JVM errors are rethrown"
-      (is (thrown? OutOfMemoryError (bucket.wrap/wrap oom 1)))
-      (is (thrown? OutOfMemoryError ((bucket/bucketize oom) 1)))
-      (is (thrown? OutOfMemoryError (bucket/stir-in (bucket/grab 1) oom)))
-      (is (thrown? OutOfMemoryError (bucket/pass (bucket/grab 1) oom))))))
+    (is (caught? (bucket.wrap/wrap pre -1)))
+    (is (caught? ((bucket/bucketize pre) -1)))
+    (is (caught? (bucket/pass (bucket/grab -1) pre)))
+    (is (caught? (bucket/stir-in (bucket/grab -1) pre)))
+    (is (caught? (bucket/recover (bucket/grab nil :errors ["x"]) (fn [_] (pre -1)))))
+    (is (caught? (spouts/pour-in (bucket/grab -1) (bucket/grab pre))))))
 
 (deftest interrupts-are-recorded-and-kept
   (testing "the error is recorded and the thread's interrupt flag is set again"
@@ -98,9 +87,7 @@
   (testing "[nil throwable] when it throws"
     (let [[v t] (type/attempt (fn [] (/ 1 0)))]
       (is (nil? v))
-      (is (instance? ArithmeticException t))))
-  (testing "what try-catching rethrows is rethrown"
-    (is (thrown? OutOfMemoryError (type/attempt (fn [] (throw (OutOfMemoryError. "x"))))))))
+      (is (instance? ArithmeticException t)))))
 
 (deftest caught-failure
   (let [ex (ex-info "boom" {})]
