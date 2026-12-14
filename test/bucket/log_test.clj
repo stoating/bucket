@@ -570,6 +570,18 @@
   (is (= "log" (@#'log-print/extension :text)))
   (is (= "jsonl" (@#'log-print/extension :otel))))
 
+(deftest print-file-base
+  (let [file-base @#'log-print/file-base]
+    (is (= "job" (file-base "job" :text)))
+    (is (= "job-logs" (file-base "job" :ecs)) "JSON lines may share a directory with the errors'")
+    (is (nil? (file-base nil :ecs)))))
+
+(deftest print-file-text
+  (let [file-text @#'log-print/file-text]
+    (is (= "a\nb" (file-text ["a" "b"] :text)))
+    (is (= "{}\n{}\n" (file-text ["{}" "{}"] :json-lines)) "JSON lines end with a newline")
+    (is (= "" (file-text [] :json-lines)) "no lines, no newline")))
+
 (deftest print-format
   (testing ":format writes structured lines, files as .jsonl ending in a newline"
     (let [test-dir (str th/test-temp-root "/logs-json")

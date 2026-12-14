@@ -25,11 +25,6 @@
     (is (str/includes? out-str "=== Bucket Value ==="))
     (is (str/includes? out-str "{:a 1}"))))
 
-(deftest default-dir
-  (let [default-dir @#'part/default-dir]
-    (is (= "out/job" (default-dir :value (bucket/grab 1 :name "job"))))
-    (is (= "id" (default-dir :id (bucket/grab 1))))))
-
 (deftest ->file
   (testing "writes <name>-<part>.edn and returns the bucket"
     (let [bk (bucket/grab {:a 1} :name "job")

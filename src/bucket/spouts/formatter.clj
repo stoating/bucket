@@ -1,6 +1,6 @@
-(ns bucket.spouts.helpers.extract
-  "The machinery behind bucket.spouts/spill: formatters that print parts of a
-   bucket, and returning the value.")
+(ns bucket.spouts.formatter
+  "The machinery behind bucket.spouts/spill: formatters that print the parts
+   of a bucket in order, and returning the value.")
 
 (defn apply-formatter
   "Apply a formatter to data and print the value if non-nil.
@@ -35,7 +35,7 @@
 
   Returns the :value (throws if nil and require-value is true)"
   [bucket & {:keys [out id-formatter name-formatter log-formatter meta-formatter
-                   error-formatter value-formatter bucket-formatter trace-formatter require-value op]
+                    error-formatter value-formatter bucket-formatter trace-formatter require-value op]
              :or {out *out*
                   require-value false
                   op "spill"}}]

@@ -1,7 +1,8 @@
 (ns util.format
   "Text formatting: log lines, error lists, file names, and readable names for
    functions (`fn-name`)."
-  (:require [clojure.string :as str])
+  (:require [clojure.pprint :as pp]
+            [clojure.string :as str])
   (:import [java.time Instant]
            [java.time.format DateTimeFormatter]
            [java.time ZoneId]))
@@ -37,6 +38,12 @@
    time zone."
   (-> (DateTimeFormatter/ofPattern "yyMMddHHmmssSSS")
       (.withZone (ZoneId/systemDefault))))
+
+(defn pretty-text
+  "`x` pretty-printed, as a string."
+  [x]
+  (with-out-str
+    (pp/pprint x)))
 
 (defn filename-timestamp
   "Generate a timestamp string for filenames using the standard format."
@@ -79,6 +86,51 @@
   (when-let [[_ cls dot method] (re-matches java-method-piece piece)]
     (str cls "/" (when dot ".") (clojure.lang.Compiler/demunge method))))
 
+(defn- generated-piece?
+  "True for a class-name piece the compiler made up: eval123."
+  [piece]
+  (boolean (re-matches #"eval\d+" piece)))
+
+(defn- class-pieces
+  "`f`'s class name split at $: the namespace part (demunged when f is a
+   Clojure fn) and the pieces after it, still munged, without the
+   compiler's __456 suffixes and eval123 pieces. For my.ns$outer_fn$fn__12:
+   [\"my.ns\" (\"outer_fn\" \"fn\")]."
+  [f]
+  (let [[ns-raw & pieces] (-> f
+                              class
+                              .getName
+                              (str/split #"\$"))
+        ns-part (if (seq pieces) (clojure.lang.Compiler/demunge ns-raw) ns-raw)]
+    [ns-part (->> pieces
+                  (map (fn [piece] (str/replace piece #"__\d+$" "")))
+                  (remove generated-piece?))]))
+
+(defn- local-fn-name
+  "ns/name for a fn whose class pieces (see `class-pieces`) are `pieces`:
+   the innermost name, or <outer>/fn for an anonymous fn made inside the
+   named function outer."
+  [ns-part pieces]
+  (let [names (map (fn [piece] (clojure.lang.Compiler/demunge piece)) pieces)
+        local (last names)
+        outer (->> names
+                   butlast
+                   (remove #{"fn"})
+                   last)]
+    (str ns-part "/" (if (and (= "fn" local) outer)
+                       (str outer "/fn")
+                       local))))
+
+(defn- name-from-class
+  "A readable name for `f` rebuilt from its class name (see `fn-name`)."
+  [f]
+  (let [[ns-part pieces] (class-pieces f)
+        innermost (last pieces)]
+    (cond
+      (nil? innermost) ns-part
+      (java-method-name innermost) (java-method-name innermost)
+      :else (local-fn-name ns-part pieces))))
+
 (defn fn-name
   "Readable name for `f`: its :name metadata, else a name rebuilt from the
    class the compiler generated for it:
@@ -95,25 +147,4 @@
               meta
               :name
               str)
-      (let [[ns-raw & pieces] (-> f
-                                  class
-                                  .getName
-                                  (str/split #"\$"))
-            ns-part (if (seq pieces) (clojure.lang.Compiler/demunge ns-raw) ns-raw)
-            pieces (->> pieces
-                        (map (fn [piece] (str/replace piece #"__\d+$" "")))
-                        (remove (fn [piece] (re-matches #"eval\d+" piece))))
-            innermost (last pieces)]
-        (cond
-          (nil? innermost) ns-part
-          (java-method-name innermost) (java-method-name innermost)
-          :else
-          (let [names (map (fn [piece] (clojure.lang.Compiler/demunge piece)) pieces)
-                local (last names)
-                parent (->> names
-                            butlast
-                            (remove #{"fn"})
-                            last)]
-            (str ns-part "/" (if (and (= "fn" local) parent)
-                               (str parent "/fn")
-                               local)))))))
+      (name-from-class f)))

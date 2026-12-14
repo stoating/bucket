@@ -41,16 +41,41 @@
   (some-> name
           (str "-" label)))
 
+(defn part-name
+  "The base file name for the part `label` (\"meta\", \"value\", ...) of
+   `bucket`: <name>-<label> (see `labeled-name`), where name defaults to the
+   bucket's :name, else its :id."
+  [bucket name label]
+  (labeled-name (or name (:name bucket) (:id bucket)) label))
+
+(defn sink-name
+  "The :name of `sink` when it is a bucket (a map), else nil."
+  [sink]
+  (when (map? sink)
+    (:name sink)))
+
+(defn- output-dir
+  "Where a file goes: `dir` when given, else out/<bucket-name> for a named
+   bucket, else `default-dir`."
+  [dir bucket-name default-dir]
+  (cond
+    dir dir
+    bucket-name (str "out/" bucket-name)
+    :else default-dir))
+
 (defn write-file!
-  "Write `text` to a file for `sink` and return the file's path. The
-   directory is `dir`, else out/<name> for a named bucket, else
-   `default-dir`; the file is <name>-<type>.<ext> (see `labeled-name`), or
-   <type>.<ext> without a name."
-  [sink text {:keys [dir name timestamp? default-dir type ext]
-              :or {timestamp? true}}]
-  (let [bucket-name (when (map? sink) (:name sink))
-        chosen-dir (or dir (if bucket-name (str "out/" bucket-name) default-dir))
-        path (str chosen-dir "/" (format/filename (labeled-name name type) :timestamp? timestamp? :type type :ext ext))]
+  "Write `text` to a file and return the file's path. Every print function's
+   ->file writes through here. Options:
+   - :dir, :bucket-name, :default-dir  the directory (see `output-dir`)
+   - :base        the file name without extension; nil names the file after
+                  :type (see util.format/filename)
+   - :timestamp?  prefix the name with a timestamp (default true; nil, which
+                  callers pass for an option the user left out, means true)
+   - :type, :ext  the fallback name and the extension"
+  [text {:keys [dir bucket-name default-dir base timestamp? type ext]}]
+  (let [chosen-dir (output-dir dir bucket-name default-dir)
+        filename (format/filename base :timestamp? (not (false? timestamp?)) :type type :ext ext)
+        path (str chosen-dir "/" filename)]
     (.mkdirs (java.io.File. ^String chosen-dir))
     (spit path text)
     path))

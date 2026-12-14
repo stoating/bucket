@@ -4,7 +4,7 @@
             [bucket.log :as log]
             [bucket.log.secret :as secret]
             [bucket.error.print :as error-print]
-            [bucket.spouts.helpers.transform :as transform]
+            [bucket.spouts.serialize :as serialize]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -61,8 +61,8 @@
         (is (= "bad password <redacted>" (:message e)))
         (is (= {:pw '<redacted>} (error-entry/exception-data e (:exception e))))
         (is (not (str/includes? (error-entry/stacktrace e) "hunter2")))
-        (is (not (str/includes? (transform/serialize-to-edn b) "hunter2")))
-        (is (not (str/includes? (transform/serialize-to-json b) "hunter2")))
+        (is (not (str/includes? (serialize/serialize-to-edn b) "hunter2")))
+        (is (not (str/includes? (serialize/serialize-to-json b) "hunter2")))
         (is (not (str/includes? (error-print/errors-text (:errors b)) "hunter2")))
         (is (not (str/includes? printed "hunter2")))))
     (testing "short secrets are hidden only as whole values"

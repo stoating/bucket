@@ -107,14 +107,18 @@
    Options: :out :none | :stdout | :file | :both (default :both), and for
    files :dir (default out/<name> for a named bucket, else ./traces), :name
    and :timestamp? (default true), as for bucket.log/print. The file is
-   <name>.jsonl. Returns the bucket."
+   <name>-traces.jsonl, or traces.jsonl without a name. Returns the bucket."
   [bucket & args]
-  (let [{:keys [out] :or {out :both} :as options} (opts/keyword-args "export/print-traces" args)
+  (let [{:keys [out dir name timestamp?] :or {out :both} :as options} (opts/keyword-args "export/print-traces" args)
         written (text (traces bucket))]
     (output/check-options! "export/print-traces" #{} options)
     (output/emit! out
                   (fn [] (print written))
-                  (fn [] (output/write-file! bucket written (merge options {:default-dir "traces"
-                                                                           :type "traces"
-                                                                           :ext "jsonl"}))))
+                  (fn [] (output/write-file! written {:dir dir
+                                                      :bucket-name (:name bucket)
+                                                      :default-dir "traces"
+                                                      :base (output/labeled-name name "traces")
+                                                      :timestamp? timestamp?
+                                                      :type "traces"
+                                                      :ext "jsonl"})))
     bucket))

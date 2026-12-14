@@ -28,7 +28,7 @@ src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   monad/                error.clj (MonadError), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, recover, print, tracing)
-  util/                 option validation (opts), formatting (format), stdout/file output modes (output), time, defaults, a namespace's functions (vars)
+  util/                 option validation (opts), formatting (format), stdout/file output modes and writing files (output), time, defaults, a namespace's functions (vars)
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
@@ -40,7 +40,7 @@ src/
     export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel
     log.clj    log/     log entries, filters, size limits, printing, secrets
     meta.clj   meta/    meta printing
-    spouts.clj spouts/  spill, pour-in, drain-*; reserve (serialize, summarize), pour, part (value/id/name printing), print
+    spouts.clj spouts/  spill, pour-in, drain-*; formatter (spill's machinery), pour, part (value/id/name printing), print; reserve (summarize, ...) and serialize
     wrap.clj   wrap/    wrap, wrap-ns (on instrument/traced), recorder (event -> log entry), trace (funnel!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
@@ -179,7 +179,8 @@ construct, even if it is a few lines longer.
 - No sentinel values to signal failure (`{::failed t}` then `(map? x)`):
   return a pair, `(let [[v failure] (type/attempt (fn [] ...))] ...)`.
 - Logic that appears in several places lives in one place: `util.output`
-  (the :out modes and option checks of the print functions), `compares?` (the log filters),
+  (the :out modes and option checks of the print functions, and
+  `write-file!`, which every `->file` writes through), `compares?` (the log filters),
   `with-marker`. Config files (deps.edn) are the exception: repeating
   entries there is fine, so don't build aliases-of-aliases to dedupe them.
 

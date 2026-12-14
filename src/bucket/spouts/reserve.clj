@@ -1,7 +1,7 @@
 (ns bucket.spouts.reserve
   "End-user facing spouts that complement `bucket.spouts` but are typically needed less often."
   (:require [bucket.core.type :as type]
-            [bucket.spouts.helpers.transform :as transform]
+            [bucket.spouts.serialize :as serialize]
             [util.opts :as opts]
             [util.output :as output]))
 
@@ -25,11 +25,11 @@
     (output/check-options! "serialize-bucket" #{:format} options)
     (opts/check-choice! "serialize-bucket" :format [:edn :json] format)
     (let [serialized (case format
-                       :edn (transform/serialize-to-edn bucket)
-                       :json (transform/serialize-to-json bucket))]
+                       :edn (serialize/serialize-to-edn bucket)
+                       :json (serialize/serialize-to-json bucket))]
       (output/emit! out
                     (fn [] (println serialized))
-                    (fn [] (apply transform/write-serialized-to-file serialized format
+                    (fn [] (apply serialize/write-serialized-to-file serialized format
                                   (output/file-args options))))
       serialized)))
 

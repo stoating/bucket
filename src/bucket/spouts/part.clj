@@ -6,7 +6,6 @@
   (:refer-clojure :exclude [print])
   (:require [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
-            [clojure.java.io :as io]
             [clojure.pprint :as pp]
             [clojure.string :as str]
             [util.format :as format]
@@ -36,34 +35,26 @@
        (printable part)
        pp/pprint))
 
-(defn- default-dir
-  "Where a part's file goes without :dir: out/<bucket-name> for a named
-   bucket, else a directory named after the part (./value, ./id, ./name)."
-  [part bucket]
-  (if-let [bucket-name (:name bucket)]
-    (str "out/" bucket-name)
-    (get-in parts [part :label])))
-
 (defn ->file
   "Write the `part` of `bucket` to <name>-<part>.edn, where name defaults to
-   the bucket's :name, else its :id, and print the path.
-
-   Options: :dir (see `default-dir`), :name, :timestamp? (default true)."
+   the bucket's :name, else its :id, and print the path. The directory is
+   :dir, else out/<bucket-name> for a named bucket, else one named after the
+   part (./value, ./id, ./name). :timestamp? (default true) prefixes the file
+   name with a timestamp. Returns the bucket."
   [part bucket & args]
-  (let [{:keys [dir name timestamp?] :or {timestamp? true}} (opts/keyword-args "part/->file" args)
+  (let [{:keys [dir name timestamp?]} (opts/keyword-args "part/->file" args)
         label (get-in parts [part :label])
-        chosen-dir (or dir (default-dir part bucket))
-        filename (-> (or name (:name bucket) (:id bucket))
-                     (str "-" label)
-                     (format/filename :timestamp? timestamp? :type label :ext "edn"))
-        filepath (str chosen-dir "/" filename)]
-    (.mkdirs (io/file chosen-dir))
-    (->> bucket
-         (printable part)
-         pp/pprint
-         with-out-str
-         (spit filepath))
-    (println (str (str/capitalize label) " written to: " filepath))
+        text (->> bucket
+                  (printable part)
+                  format/pretty-text)
+        path (output/write-file! text {:dir dir
+                                       :bucket-name (:name bucket)
+                                       :default-dir label
+                                       :base (output/part-name bucket name label)
+                                       :timestamp? timestamp?
+                                       :type label
+                                       :ext "edn"})]
+    (println (str (str/capitalize label) " written to: " path))
     bucket))
 
 (defn print

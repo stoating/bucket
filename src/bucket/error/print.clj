@@ -1,13 +1,11 @@
 (ns bucket.error.print
   "Rendering error entries as text, to stdout or an .err file. bucket.error/handle
    is the public front door."
-  (:require [util.format :as format]
-            [bucket.error.entry :as entry]
+  (:require [bucket.error.entry :as entry]
             [bucket.export :as export]
             [util.output :as output]
             [bucket.error.protocol :as protocol]
             [bucket.log.secret :as secret]
-            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (defn- detail-lines
@@ -81,6 +79,15 @@
    (when-let [printed (text sink error-format)]
      (println printed))))
 
+(defn- file-naming
+  "How the errors' file is named in `error-format`: <name>.err for :text,
+   <name>-errors.jsonl for JSON lines, which may share a directory with the
+   logs' JSON lines. :type names the file when there is no name."
+  [name error-format]
+  (if (= :text error-format)
+    {:base name :type "error" :ext "err"}
+    {:base (output/labeled-name name "errors") :type "errors" :ext "jsonl"}))
+
 (defn ->file
   "Write the errors of a sink (error vector or bucket) to a file.
 
@@ -94,13 +101,12 @@
 
    Returns the sink unchanged."
   [sink & {:keys [dir name timestamp? format]
-           :or {timestamp? true format :text}}]
+           :or {format :text}}]
   (when-let [printed (text sink format)]
-    (let [bucket-name (when (map? sink) (:name sink))
-          chosen-dir (or dir (if bucket-name (str "out/" bucket-name) "errors"))
-          filename (if (= :text format)
-                     (format/filename name :timestamp? timestamp? :type "error" :ext "err")
-                     (format/filename (output/labeled-name name "errors") :timestamp? timestamp? :type "errors" :ext "jsonl"))]
-      (.mkdirs (io/file chosen-dir))
-      (spit (str chosen-dir "/" filename) (str printed "\n"))))
+    (output/write-file! (str printed "\n")
+                        (merge {:dir dir
+                                :bucket-name (output/sink-name sink)
+                                :default-dir "errors"
+                                :timestamp? timestamp?}
+                               (file-naming name format))))
   sink)

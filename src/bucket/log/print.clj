@@ -6,8 +6,7 @@
             [bucket.log.protocol :as protocol]
             [util.defaults :as default]
             [util.output :as output]
-            [clojure.string :as str]
-            [clojure.java.io :as io]))
+            [clojure.string :as str]))
 
 (defn lines
   "The lines printed for the logs of `sink` in `log-format`: :text (one
@@ -24,6 +23,21 @@
   "The file extension for `log-format`."
   [log-format]
   (if (= :text log-format) "log" "jsonl"))
+
+(defn- file-base
+  "The file name (without extension) for logs in `log-format`: `name` for
+   :text, <name>-logs for JSON lines, which may share a directory with the
+   errors' JSON lines."
+  [name log-format]
+  (if (= :text log-format)
+    name
+    (output/labeled-name name "logs")))
+
+(defn- file-text
+  "The `lines` as a file's contents: JSON lines end with a newline."
+  [lines log-format]
+  (cond-> (str/join "\n" lines)
+    (and (not= :text log-format) (seq lines)) (str "\n")))
 
 (defn ->stdout
   "Print logs from a sink (vector, bucket, etc.) to stdout, in `log-format`
@@ -48,25 +62,23 @@
      to a .jsonl file
    - spacing: spaces per nesting level in :text (default util.defaults/spacing)
 
-   Filename generation:
-   - If both name and timestamp?: <timestamp>-<n>.log
+   Filename generation (in a JSON format the name is <name>-logs, see
+   `file-base`, and the extension .jsonl):
+   - If both name and timestamp?: <timestamp>-<name>.log
    - If only timestamp?: <timestamp>.log
-   - If only name: <n>.log
+   - If only name: <name>.log
    - If neither: logs.log
 
    Returns the sink unchanged."
   [sink & {:keys [dir name timestamp? format spacing]
-           :or {timestamp? true format :text spacing default/spacing}}]
-  (let [logs (protocol/-current-logs sink)
-        formatted (lines sink format spacing)
-        bucket-name (when (map? sink) (:name sink))
-        default-dir (if bucket-name (str "out/" bucket-name) "logs")
-        chosen-dir (or dir default-dir)
-        dir-file (io/file chosen-dir)]
-    (.mkdirs dir-file)
-    (let [file-name (if (= :text format) name (output/labeled-name name "logs"))
-          filename (format/filename file-name :timestamp? timestamp? :type "logs" :ext (extension format))
-          filepath (str chosen-dir "/" filename)]
-      (spit filepath (cond-> (str/join "\n" formatted)
-                       (and (not= :text format) (seq formatted)) (str "\n"))))
-    (protocol/-with-logs sink logs)))
+           :or {format :text spacing default/spacing}}]
+  (-> (lines sink format spacing)
+      (file-text format)
+      (output/write-file! {:dir dir
+                           :bucket-name (output/sink-name sink)
+                           :default-dir "logs"
+                           :base (file-base name format)
+                           :timestamp? timestamp?
+                           :type "logs"
+                           :ext (extension format)}))
+  (protocol/-with-logs sink (protocol/-current-logs sink)))

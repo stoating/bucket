@@ -103,9 +103,9 @@
   "Map or vector `coll` with `f` applied to each value. An entry is replaced
    only when f returns a different object."
   [coll f]
-  (reduce-kv (fn [acc k v]
-               (let [v' (f v)]
-                 (if (identical? v v') acc (assoc acc k v'))))
+  (reduce-kv (fn [updated k v]
+               (let [new-v (f v)]
+                 (if (identical? v new-v) updated (assoc updated k new-v))))
              coll
              coll))
 
@@ -134,14 +134,14 @@
 
 (defn reveal-all
   "Unwrap every marked value in `x` (at any depth of its maps, vectors, sets
-   and lists; lazy sequences are left alone). Returns [x' revealed-values],
-   with x itself when nothing was marked."
+   and lists; lazy sequences are left alone). Returns [revealed
+   revealed-values], with x itself as `revealed` when nothing was marked."
   [x]
   (if-not @any-marked?
     [x []]
     (let [found (volatile! [])
-          x' (reveal-walk x found)]
-      [x' @found])))
+          revealed (reveal-walk x found)]
+      [revealed @found])))
 
 (defn revealed-strings
   "The strings to hide for `values` that were revealed."

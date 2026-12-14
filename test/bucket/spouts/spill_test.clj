@@ -431,3 +431,20 @@
     (testing "it must be a non-negative integer"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :spacing"
                             (spouts/spill job :spacing -2))))))
+
+(deftest check-spill-opts!
+  (let [check-spill-opts! @#'spouts/check-spill-opts!]
+    (is (= {:out :stdout} (check-spill-opts! {:out :stdout} :stdout :text 4)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :out" (check-spill-opts! {:ot :stdout} :both :text 4)))
+    (is (thrown? clojure.lang.ExceptionInfo (check-spill-opts! {} :printer :text 4)))
+    (is (thrown? clojure.lang.ExceptionInfo (check-spill-opts! {} :both :xml 4)))
+    (is (thrown? clojure.lang.ExceptionInfo (check-spill-opts! {} :both :text -1)))))
+
+(deftest part-printer
+  (let [part-printer @#'spouts/part-printer
+        calls (atom [])
+        record-call (fn [data & options] (swap! calls conj [data (apply hash-map options)]))]
+    (is (nil? (part-printer {:dir "d"} :none record-call)) ":none prints nothing")
+    ((part-printer {:dir "d" :name "job"} :file record-call :format :ecs) :the-bucket)
+    (is (= [[:the-bucket {:dir "d" :name "job" :out :file :format :ecs}]] @calls)
+        "the print function gets the bucket, the file options, the mode and the extra options")))

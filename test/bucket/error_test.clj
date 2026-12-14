@@ -300,6 +300,12 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: invalid :format :xml"
                           (error/handle [{:message "bad"}] :format :xml)))))
 
+(deftest file-naming
+  (let [file-naming @#'error-print/file-naming]
+    (is (= {:base "job" :type "error" :ext "err"} (file-naming "job" :text)))
+    (is (= {:base "job-errors" :type "errors" :ext "jsonl"} (file-naming "job" :ecs)))
+    (is (= {:base nil :type "errors" :ext "jsonl"} (file-naming nil :otel)))))
+
 (deftest heading
   (let [heading @#'error-print/heading]
     (is (= "error 1/2 (thrown): ExceptionInfo: boom"

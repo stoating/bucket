@@ -193,7 +193,7 @@
               {:kind :reported :message "new msg"}]
              (:errors result)))
       (is (nil? (:value result)) "the values are not combined when a bucket failed")
-      (is (= [{:kind :reported :message "new msg"} ]
+      (is (= [{:kind :reported :message "new msg"}]
              (rest (:errors (spouts/pour-in new-bucket (bucket/grab :old) :errors :take-first))))))))
 
 (deftest pour-in-empty-logs
@@ -240,13 +240,13 @@
       (is (= ["shared" "step"] (map :value (:logs (spouts/pour-in derived base))))))
     (testing "poured-in logs record their origin; the to-bucket's own logs don't"
       (is (= [[(:id other) "other"] [nil "shared"]]
-             (map (juxt :bucket :value) (:logs (spouts/pour-in base other)))))) 
+             (map (juxt :bucket :value) (:logs (spouts/pour-in base other))))))
     (testing "other strategies"
       (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs :take-first)))))
       (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs :take-last)))))
       (is (= [] (:logs (spouts/pour-in base other :logs :drop))))
       (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (nil? (:bucket x)))])))))
-      (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (= "other" (:value x)))])))))))) 
+      (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (= "other" (:value x)))]))))))))
 
 (deftest pour-in-meta-strategies
   (let [from (bucket/grab 1 :meta {:a 1})
@@ -257,3 +257,41 @@
     (testing "an invalid :meta throws"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in: invalid :meta :snapshoot"
                             (spouts/pour-in to from :meta :snapshoot))))))
+
+(deftest check-pour-in-opts!
+  (let [check-pour-in-opts! @#'spouts/check-pour-in-opts!]
+    (is (= {} (check-pour-in-opts! {})))
+    (is (= {:type :drop :meta :snapshot} (check-pour-in-opts! {:type :drop :meta :snapshot})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in" (check-pour-in-opts! {:typ :drop})))
+    (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:type :pour-twice})))
+    (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:meta nil})) "an explicit nil is checked")))
+
+(deftest entries-into
+  (let [entries-into @#'spouts/entries-into
+        to (bucket/grab 2 :errors ["to"])
+        from (bucket/grab 1 :errors ["from"])]
+    (is (= [{:kind :reported :message "from" :bucket (:id from)}] (entries-into to :errors from))
+        "entries from another bucket are tagged with its id")
+    (is (= [{:kind :reported :message "to"}] (entries-into to :errors to))
+        "the bucket being filled keeps its entries untagged")))
+
+(deftest poured
+  (let [poured @#'spouts/poured
+        to (bucket/grab 2 :name "to" :meta {:b 2})
+        from (bucket/grab 1 :meta {:a 1} :errors ["bad"])
+        result (poured to from {:meta :merge :logs :concat :errors :collect})]
+    (is (= [(:id to) "to" {:a 1 :b 2} nil] ((juxt :id :name :meta :value) result)))
+    (is (= [(:id from)] (map :bucket (:errors result))))
+    (is (= "renamed" (:name (poured to from {:name "renamed" :meta :merge :logs :concat :errors :collect}))))))
+
+(deftest with-poured-value
+  (let [with-poured-value @#'spouts/with-poured-value
+        from (bucket/grab 1)
+        to (bucket/grab 2)]
+    (is (= [1 2] (:value (with-poured-value (bucket/grab nil) :gather from to))))
+    (is (nil? (:value (with-poured-value (bucket/grab nil :errors ["x"]) :gather from to)))
+        "a failed result isn't combined")
+    (is (= [:thrown] (->> (with-poured-value (bucket/grab nil) (fn [_ _] (throw (ex-info "boom" {}))) from to)
+                          :errors
+                          (map :kind)))
+        "an exception while combining fails it")))

@@ -53,14 +53,34 @@
   (is (= "job-logs" (output/labeled-name "job" "logs")))
   (is (nil? (output/labeled-name nil "logs"))))
 
+(deftest part-name
+  (is (= "job-meta" (output/part-name (bucket/grab 1 :name "job") nil "meta")) "the bucket's name")
+  (is (= "report-meta" (output/part-name (bucket/grab 1 :name "job") "report" "meta")) "a name given wins")
+  (let [unnamed (bucket/grab 1)]
+    (is (= (str (:id unnamed) "-value") (output/part-name unnamed nil "value")) "else the bucket's id")))
+
+(deftest sink-name
+  (is (= "job" (output/sink-name (bucket/grab 1 :name "job"))))
+  (is (nil? (output/sink-name (bucket/grab 1))))
+  (is (nil? (output/sink-name [])) "a log or error vector has no name"))
+
+(deftest output-dir
+  (let [output-dir @#'output/output-dir]
+    (is (= "mine" (output-dir "mine" "job" "logs")) "a :dir given wins")
+    (is (= "out/job" (output-dir nil "job" "logs")) "else out/<bucket-name>")
+    (is (= "logs" (output-dir nil nil "logs")) "else the default")))
+
 (deftest write-file!
   (let [dir (str test-helpers/test-temp-root "/write")]
     (try
-      (testing "<name>-<type>.<ext> in the directory given"
+      (testing "<base>.<ext> in the directory given"
         (is (= (str dir "/job-traces.jsonl")
-               (output/write-file! [] "x" {:dir dir :name "job" :timestamp? false :type "traces" :ext "jsonl"})))
+               (output/write-file! "x" {:dir dir :base "job-traces" :timestamp? false :type "traces" :ext "jsonl"})))
         (is (= "x" (slurp (str dir "/job-traces.jsonl")))))
-      (testing "without a name, <type>.<ext>"
+      (testing "without a base, <type>.<ext>"
         (is (= (str dir "/traces.jsonl")
-               (output/write-file! [] "y" {:dir dir :timestamp? false :type "traces" :ext "jsonl"}))))
+               (output/write-file! "y" {:dir dir :timestamp? false :type "traces" :ext "jsonl"}))))
+      (testing "a nil :timestamp? (an option the user left out) means the default, a timestamp"
+        (let [path (output/write-file! "z" {:dir dir :base "job" :timestamp? nil :type "t" :ext "txt"})]
+          (is (re-find #"/\d{8}.*-job\.txt$" path) path)))
       (finally (test-helpers/delete-test-temp!)))))

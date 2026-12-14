@@ -145,15 +145,14 @@
    Returns [items marker-or-nil], or nil when nothing of `x` is realized."
   [x n]
   (when-not (pending? x)
-    (loop [s x
+    (loop [remaining x
            items []]
-      (cond
-        (pending? s) [items unrealized]
-        :else (if-let [sq (seq s)]
-                (if (and n (= n (count items)))
-                  [items (marker x n)]
-                  (recur (rest sq) (conj items (first sq))))
-                [items nil])))))
+      (let [remaining-items (when-not (pending? remaining) (seq remaining))]
+        (cond
+          (pending? remaining) [items unrealized]
+          (nil? remaining-items) [items nil]
+          (and n (= n (count items))) [items (marker x n)]
+          :else (recur (rest remaining-items) (conj items (first remaining-items))))))))
 
 (defn realize-all
   "Realize every lazy sequence in `x`, at any depth, and return `x`. Reference
@@ -208,8 +207,8 @@
 
 (defn- limit-record
   "Records keep every field (their keys are fixed); only the values are cut."
-  [r sub]
-  (reduce-kv (fn [acc k v] (assoc acc k (sub v))) r r))
+  [record sub]
+  (reduce-kv (fn [limited k v] (assoc limited k (sub v))) record record))
 
 (defn- limit-map
   "Built in one step so the entries, and the marker, keep their order."

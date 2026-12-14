@@ -1,7 +1,7 @@
-(ns bucket.spouts.spill-formatted-test
-  "Tests for bucket spouts spill-formatted function."
+(ns bucket.spouts.formatter-test
+  "Tests for bucket.spouts.formatter, the machinery behind spill."
   (:require [bucket :as bucket]
-            [bucket.spouts.helpers.extract :as extract-spouts]
+            [bucket.spouts.formatter :as formatter]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]
@@ -15,11 +15,11 @@
           output (StringWriter.)
           log-formatter (fn [bucket] (str/join "\n" (map (fn [x] (str "LOG: " (:value x))) (:logs bucket))))
           error-formatter (fn [bucket] (str "ERROR: " (:message (second (:errors bucket)))))
-          value (extract-spouts/spill-formatted bucket
-                                         :out output
-                                         :log-formatter log-formatter
-                                         :error-formatter error-formatter
-                                         :require-value false)]
+          value (formatter/spill-formatted bucket
+                                           :out output
+                                           :log-formatter log-formatter
+                                           :error-formatter error-formatter
+                                           :require-value false)]
       (is (= "value" value))
       (is (str/includes? (str output) "LOG: Test log"))
       (is (str/includes? (str output) "ERROR: context")
@@ -34,11 +34,11 @@
           error-formatter (fn [bucket]
                             (when (or (first (:errors bucket)) (second (:errors bucket)))
                               "ERROR DETECTED"))
-          value (extract-spouts/spill-formatted bucket
-                                                :out output
-                                                :log-formatter log-formatter
-                                                :error-formatter error-formatter
-                                                :require-value false)]
+          value (formatter/spill-formatted bucket
+                                           :out output
+                                           :log-formatter log-formatter
+                                           :error-formatter error-formatter
+                                           :require-value false)]
       (is (= "data" value))
       (is (str/includes? (str output) "CUSTOM: Test"))
       (is (not (str/includes? (str output) "ERROR DETECTED"))
@@ -55,11 +55,11 @@
                                                            "\",\"message\":\"" (:value x) "\"}"))
                                               (:logs bucket))))
           json-error-formatter (fn [_] "{}")
-          value (extract-spouts/spill-formatted bucket
-                                         :out output
-                                         :log-formatter json-log-formatter
-                                         :error-formatter json-error-formatter
-                                         :require-value false)]
+          value (formatter/spill-formatted bucket
+                                           :out output
+                                           :log-formatter json-log-formatter
+                                           :error-formatter json-error-formatter
+                                           :require-value false)]
       (is (= {:status "ok"} value))
       (is (str/includes? (str output) "{\"level\":\"debug\",\"message\":\"Processing\"}")
           "spill-formatted supports JSON-style custom formatters"))))
@@ -74,9 +74,9 @@
                             (doseq [log logs]
                               (swap! output conj (str "LOGGED: " (:value log))))
                             nil))
-          value (extract-spouts/spill-formatted bucket
-                                                :log-formatter log-formatter
-                                                :require-value false)]
+          value (formatter/spill-formatted bucket
+                                           :log-formatter log-formatter
+                                           :require-value false)]
       (is (= "result-value" value))
       (is (= ["LOGGED: Test log"] @output)
           "side-effecting formatter is called and modifies external state"))))
@@ -88,9 +88,9 @@
           log-formatter identity
           error-formatter identity]
       (is (thrown? Exception
-                   (extract-spouts/spill-formatted bucket
-                                           :out output
-                                           :log-formatter log-formatter
-                                           :error-formatter error-formatter
-                                           :require-value true))
+                   (formatter/spill-formatted bucket
+                                              :out output
+                                              :log-formatter log-formatter
+                                              :error-formatter error-formatter
+                                              :require-value true))
           "spill-formatted throws exception when value is nil and require-value is true"))))
