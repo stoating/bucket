@@ -46,6 +46,7 @@ test/                   mirrors src; test/bucket/api/ holds the tests of bucket.
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp; lib_tests: the test suite under babashka); bb.edn runs them
 build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`)
+.github/workflows/      test.yml (CI: both test suites, docs, lint) and sync-skill.yml (mirrors plugin/)
 plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Codex, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
 ```
 
@@ -352,11 +353,42 @@ bash, so they don't depend on the platform's shell.
 - Dependencies: keep `:deps` to what `src` loads at runtime (clj-ulid,
   cheshire, clojure), and to libraries babashka can load. Dev-only tools go
   in aliases.
-- Releasing: set `version` in `build.clj`, then `clojure -T:build deploy`
-  with `CLOJARS_USERNAME` and `CLOJARS_PASSWORD` (a Clojars deploy token)
-  set. Update the version in the README's install section and the skill
-  (`SKILL.md` step 1, `references/instrumenting.md`) in the same pass, and
-  tag the commit `v<version>`.
+- Releasing (the README only tells users how to install; the steps live
+  here). Bucket is `io.github.stoating/bucket` on Clojars, with API docs on
+  cljdoc and a GitHub release per version. In order:
+  1. Set `version` in `build.clj`, and the version in the README's install
+     section and the skill (`SKILL.md` step 1,
+     `references/instrumenting.md`). Bump the skill's version too (see Docs
+     and tests).
+  2. Run every check (both test suites, `bb test:bb`, the docs check,
+     lint), then commit and tag the commit `v<version>`, locally. The
+     working tree must be clean: deploy builds whatever is in it.
+  3. The maintainer deploys, in their own terminal (the token never goes
+     through an agent): `clojure -T:build deploy` with `CLOJARS_USERNAME`
+     (`stoating`) and `CLOJARS_PASSWORD` set. The password is a Clojars
+     deploy token scoped to `io.github.stoating/bucket`
+     (https://clojars.org/tokens). A rejected deploy publishes nothing; fix
+     it, amend, move the tag, deploy again.
+  4. Check it: https://clojars.org/io.github.stoating/bucket shows the
+     version, its jar's SHA-256 matches `target/bucket-<version>.jar`, and
+     a fresh project (an empty `:mvn/local-repo`, and a `bb.edn`) loads it.
+  5. Push the commit and the tag. Pushing `main` also syncs the skill,
+     whose install instructions name the version: push only after the
+     deploy, so they never point to a version that isn't there.
+  6. Create the GitHub release: `gh release create v<version> --verify-tag
+     --title "bucket <version>" --notes-file <notes> target/bucket-<version>.jar`,
+     with notes on what changed for users, the install snippet, and the
+     jar's SHA-256.
+  7. Request the cljdoc build: `curl -X POST
+     https://cljdoc.org/api/request-build2 -d project=io.github.stoating/bucket
+     -d version=<version>`, then check
+     https://cljdoc.org/d/io.github.stoating/bucket/<version>.
+  A version on Clojars can't be replaced or deleted: a fix is a new
+  version.
+- CI: `.github/workflows/test.yml` runs both test suites, `bb test:bb`, the
+  docs check and lint on every push and pull request. It pins the Clojure
+  CLI and babashka to the versions in `devenv.lock`: when devenv updates
+  them, update the workflow too.
 - Docs pages are checked, not generated: run `clojure -M docs/check.clj`
   after changing behaviour; it should end with "0 failing".
 - Moving namespaces: use `git mv`, then update every reference (`src`,

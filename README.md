@@ -1,5 +1,9 @@
 # Bucket
 
+[![Clojars Project](https://clojars.org/io.github.stoating/bucket/latest-version.svg)](https://clojars.org/io.github.stoating/bucket)
+[![cljdoc](https://cljdoc.org/badge/io.github.stoating/bucket)](https://cljdoc.org/d/io.github.stoating/bucket)
+[![Test](https://github.com/stoating/bucket/actions/workflows/test.yml/badge.svg)](https://github.com/stoating/bucket/actions/workflows/test.yml)
+
 Errors and logs as values for Clojure: every bucket carries a value
 together with its own logs, errors and metadata.
 
@@ -524,8 +528,15 @@ plain monad, and `gather-with` doesn't run the step on the items after it.
 
 ## Install
 
-Bucket is on [Clojars](https://clojars.org/io.github.stoating/bucket). It is
-pre-1.0, so the API may still change between versions.
+[![Clojars Project](https://clojars.org/io.github.stoating/bucket/latest-version.svg)](https://clojars.org/io.github.stoating/bucket)
+
+Bucket is on [Clojars](https://clojars.org/io.github.stoating/bucket) as
+`io.github.stoating/bucket`, with its API docs on
+[cljdoc](https://cljdoc.org/d/io.github.stoating/bucket). It is pre-1.0,
+so the API may still change between versions. Every release is tagged in
+this repository as `v<version>` and listed under
+[Releases](https://github.com/stoating/bucket/releases), so you can read
+the source and the changes of the version you use.
 
 ```clojure
 ;; deps.edn
@@ -931,11 +942,14 @@ clojure -M:nrepl             # an nREPL with CIDER middleware
 bb test:lib                  # the test suite again, under babashka
 bb test:bb                   # the tests of the babashka scripts in bb/
 clojure -T:build jar         # build target/bucket-<version>.jar
-clojure -T:build deploy      # build and upload to Clojars (see build.clj)
 ```
 
 Tests that only the JVM can run (its own errors, names of compiled classes)
 live in `*_jvm_test.clj` files, which `bb test:lib` skips.
+
+GitHub runs the same checks on every push to `main` and every pull request
+(the [Test workflow](.github/workflows/test.yml)): both test suites, the
+babashka scripts' tests, the docs pages and lint.
 
 Coding agents can evaluate code in that REPL through
 [clojure-mcp](https://github.com/bhauman/clojure-mcp). Choose the ones you
@@ -969,6 +983,7 @@ the layout rules, the behaviour that must not change, and the code style.
 
 ```
 bucket/
+├── .github/workflows/      CI: the tests (test.yml), and mirroring the skill (sync-skill.yml)
 ├── src/
 │   ├── monad.clj           a plain monad: the Monad protocol (pure, bind) and derived ops
 │   ├── monad/              MonadError, MonadWriter, and instrument (instrument, traced, instrument-ns)
