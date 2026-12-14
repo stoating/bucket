@@ -315,8 +315,9 @@ bash, so they don't depend on the platform's shell.
 
 - Run all tests: `clojure -M:test` (cognitect test-runner over `test/`).
   Record the test/assertion counts before and after a change.
-- Lint: `, clj-kondo --lint src test`. `src` should have no warnings; the
-  few in `test` are deliberate (inline defs, values evaluated for effect).
+- Lint: `, clj-kondo --lint src test` should report no warnings. A test that
+  evaluates something for its effect (realizing a lazy seq, say) asserts on
+  the value instead of discarding it.
 - REPL: `clojure -M:nrepl` starts nREPL with CIDER middleware (writes
   `.nrepl-port`); clojure-mcp (`:mcp` alias) connects through it. Agents
   connect to it through `agent-config <agent>` (claude, codex, copilot,

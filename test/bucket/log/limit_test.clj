@@ -119,10 +119,10 @@
         (is (= "[<lazy, unrealized>]" (pr-str (limit/limit [xs] lim))) "at any depth")))
     (testing "the part that already exists is shown"
       (let [xs (map inc (range 100))]
-        (first xs)                                    ; realizes one chunk of 32
+        (is (= 1 (first xs)) "realizes one chunk of 32")
         (is (= (concat (range 1 26) ['...]) (limit/limit xs lim)))
         (let [ys (iterate inc 0)]
-          (second ys)
+          (is (= 1 (second ys)) "realizes the first two items")
           (is (= "(0 1 <unrealized>)" (pr-str (limit/limit ys lim)))))))
     (testing ":shown realizes as much as is shown"
       (let [calls (atom 0)
