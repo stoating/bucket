@@ -1,4 +1,4 @@
-# Bucket
+# 🪣 Bucket
 
 [![cljdoc](https://cljdoc.org/badge/io.github.stoating/bucket)](https://cljdoc.org/d/io.github.stoating/bucket)
 [![Test](https://github.com/stoating/bucket/actions/workflows/test.yml/badge.svg)](https://github.com/stoating/bucket/actions/workflows/test.yml)
