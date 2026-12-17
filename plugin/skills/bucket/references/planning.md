@@ -36,7 +36,7 @@ logging today, and the one or two places bucket would help most.>
 - **How:** the few lines that do it, each key call commented:
   ```clojure
   (-> (b/gather-with import-row rows)      ; every row runs; every error is kept
-      (spouts/spill :out :file :exit :fail)) ; details to files, exit 1 on failure
+      (spouts/spill :stdout [] :error-exit 1)) ; details to files, exit 1 on failure
   ```
 - **Change:** <level: observe / wrap boundary / facade / rewrite as steps;
   which functions and callers change>
@@ -83,7 +83,7 @@ wrong", "a nightly job that reports every bad row", "traces in Grafana">
 Each step is small, leaves the program working, and has a check.
 
 1. **Add the dependency** (<alias>). Check: `(require 'bucket)` loads.
-2. **Observe <area>** with `with-funnels` + `fill` in `dev/<ns>.clj`.
+2. **Observe <area>** with `with-tracing` + `fill` in `dev/<ns>.clj`.
    Check: the trace shows <the call we care about>.
 3. **Wrap <boundary fn>** as a step. Check: <test name> passes; failure case
    gives error "<message>".
@@ -106,7 +106,7 @@ counts as an alert (failed bucket, error count, exit status), and the
 secrets to mark or flag before anything is shipped.>
 
 ## Rollback
-<How to undo: remove the alias, `unfunnel!`, revert the facade. Steps 1 to 3
+<How to undo: remove the alias, `untrace!`, revert the facade. Steps 1 to 3
 change no existing contracts.>
 ```
 

@@ -26,11 +26,10 @@ Options come after `f`, in pairs:
 | Option | Default | What it does |
 |---|---|---|
 | `:meta` | `:merge` | How the arguments' metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:log-skip?` | `true` | Log a `:warning` when `f` isn't called because an argument failed. |
 | `:grab-args` | `:auto` | How arguments become buckets. `:auto` grabs each argument that isn't a bucket; `:never` requires buckets (anything else throws); `:always` grabs every argument, so a bucket reaches `f` as a value. |
-| `:unmark-args` | `:auto` | `:auto` passes values marked with `secret/mark` to `f` unwrapped; `:never` passes them still marked, for functions that deref them. |
+| `:throw-if` | none | A predicate on the exception `f` throws: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through, as the plain monad's lift does. |
 | `:fn-name` | from `f` | The name shown in skip warnings, a non-blank string. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
-| `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's lift: a new bucket with only the first failed argument's errors, no skip warning, and `f`'s result as the value as it is. Can't be combined with `:meta` or `:log-skip?`. |
+| `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's lift: a new bucket with only the first failed argument's errors, no skip warning, and `f`'s result as the value as it is. Can't be combined with `:meta`. |
 
 ## How `bucketize` works
 
@@ -49,13 +48,16 @@ this:
    exception becomes an error. If `f` returns a bucket, it is absorbed as a
    step's would be; any other value becomes the value.
 
-`bucketize` adds no log lines of its own and doesn't capture what `f`
-prints. [`wrap`](wrap.md) is the same plus tracing.
+`bucketize` adds no log lines of its own, doesn't capture what `f`
+prints, and passes marked secrets to `f` still marked. To have those
+handled, lift a [`step`](step.md): `(b/bucketize (b/step f))` logs what
+`f` prints and passes it marked values unwrapped.
+[`wrap`](wrap.md) is `(b/bucketize (b/trace (b/step f)))`.
 
 With `:fail-fast? true`, `bucketize` is exactly the plain monad's lift
 (below): the result is a new bucket carrying only the *first* failed
 argument's errors, with no warning, and `f`'s result is the value as it is.
-It can't be combined with `:meta` or `:log-skip?`.
+It can't be combined with `:meta`.
 
 ## The monad underneath
 
@@ -74,30 +76,30 @@ it is `sequence-m` on the arguments, then `fmap`. The generic version is
 (let [first-user (signup/register ann)       ;; a bucket: Ann, registered
       second-user (signup/register dee)]     ;; another: Dee, registered
   (-> (lifted-names first-user second-user)  ;; the two names; a bucket with both buckets' logs
-      (spouts/spill :out :stdout)))          ;; print the bucket; return its value
+      (spouts/spill)))          ;; print the bucket; return its value
 ;; => ["Ann" "Dee"]
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... INFO    :email ok for Dee
 ;;   ... INFO    :age ok for Dee
-;;   ... INFO    :created account for Dee
+;;   ... INFO    :creating account for Dee
 ;;   === Bucket Value ===
 ;;   ["Ann" "Dee"]
 
 (let [first-user (signup/register ann)           ;; a bucket: Ann, registered
       second-user (signup/register dee)]         ;; another: Dee, registered
   (-> (bucketized-names first-user second-user)  ;; the two names; a bucket with both buckets' logs
-      (spouts/spill :out :stdout)))              ;; print the bucket; return its value
+      (spouts/spill)))              ;; print the bucket; return its value
 ;; => ["Ann" "Dee"]
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... INFO    :email ok for Dee
 ;;   ... INFO    :age ok for Dee
-;;   ... INFO    :created account for Dee
+;;   ... INFO    :creating account for Dee
 ;;   === Bucket Value ===
 ;;   ["Ann" "Dee"]
 ```
@@ -108,7 +110,7 @@ The same names and logs. With two failed arguments:
 (let [first-user (signup/check-email bob)    ;; a failed bucket: no email for Bob
       second-user (signup/check-age cy)]     ;; another: Cy is under 18
   (-> (lifted-names first-user second-user)  ;; an argument failed: names is not called
-      (spouts/spill :out :stdout)))          ;; print the bucket; return its value
+      (spouts/spill)))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (reported): ExceptionInfo: no email for Bob
@@ -122,7 +124,7 @@ The same names and logs. With two failed arguments:
 (let [first-user (signup/check-email bob)        ;; a failed bucket: no email for Bob
       second-user (signup/check-age cy)]         ;; another: Cy is under 18
   (-> (bucketized-names first-user second-user)  ;; an argument failed: names is not called
-      (spouts/spill :out :stdout)))              ;; print the bucket; return its value
+      (spouts/spill)))              ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped bucketize docs.page.bucketize/names: the bucket has 2 errors
@@ -155,6 +157,7 @@ Bucket ideas that are not part of lift:
 (legacy/create-account (legacy/check-age ann))
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   age ok for Ann
 ;;   creating account for Ann
 
 (legacy/create-account (legacy/check-age cy))
@@ -173,9 +176,10 @@ bucket step, without changing them:
 (-> (signup/check-email ann)      ;; a bucket from a step
     (check-age)                   ;; Ann, checked; this bucket continues
     (create-account)              ;; Ann's account, created; this bucket continues
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   age ok for Ann
 ;;   creating account for Ann
 ;;   ... INFO    :email ok for Ann
 ;;   === Bucket Value ===
@@ -190,7 +194,7 @@ argument. When the legacy code throws, or an argument already failed:
 (-> (signup/check-email cy)       ;; a bucket from a step
     (check-age)                   ;; check-age throws: the exception becomes the error
     (create-account)              ;; the argument failed: create-account is not called
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Cy
@@ -205,7 +209,7 @@ argument. When the legacy code throws, or an argument already failed:
 
 (-> (signup/check-email bob)      ;; a failed bucket from a step
     (check-age)                   ;; the argument failed: check-age is not called
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped bucketize legacy.signup/check-age: the bucket has 1 error
@@ -220,5 +224,5 @@ argument. When the legacy code throws, or an argument already failed:
 
 ## See also
 
-[`wrap`](wrap.md) (the same, traced) · [`stir-in`](stir-in.md) for one
-bucket · [index](README.md)
+[`step`](step.md) (printed lines as logs) · [`trace`](trace.md) ·
+[`wrap`](wrap.md) (a step, traced, lifted) · [`stir-in`](stir-in.md) for one bucket · [index](README.md)

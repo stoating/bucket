@@ -7,7 +7,7 @@ combined.
 ## What this page calls
 
 - `b/grab`: makes a bucket, here with `:errors` and `:meta`.
-- `b/pass`: runs a step on a bucket (see [`pass`](pass.md)).
+- `b/stir-in`: applies a plain function to the value (see [`stir-in`](stir-in.md)).
 - `b/gather`: combines buckets into a new one (see [`gather`](gather.md)).
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
@@ -81,13 +81,13 @@ bucket holding it.
 ## Failures don't escape
 
 At runtime, nothing throws out of a bucket. An exception inside a step
-becomes a `:thrown` error; a step that returns something other than a
+or a `stir-in` function becomes a `:thrown` error; a step that returns something other than a
 bucket, and consolidating a non-bucket, become `:misuse` errors:
 
 ```clojure
-(-> (b/grab 0)                           ;; a new bucket holding 0
-    (b/pass (fn [n] (b/grab (/ 10 n))))  ;; the step throws: this bucket fails instead
-    (spouts/spill :out :stdout))         ;; print the bucket; return its value
+(-> (b/grab 0)                    ;; a new bucket holding 0
+    (b/stir-in (fn [n] (/ 10 n)))  ;; the function throws: this bucket fails instead
+    (spouts/spill))                ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (thrown): ArithmeticException: Divide by zero

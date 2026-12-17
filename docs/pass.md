@@ -12,7 +12,8 @@ everything the steps logged and every error, from one step to the next.
 - `signup/check-email`, `signup/check-age` and `signup/create-account`: the
   same steps written for bucket. They return a bucket and log what they
   did.
-- `wrap`: turns a legacy function into a step (see [`wrap`](wrap.md)).
+- `wrap`: turns a legacy function into a traced step (see [`wrap`](wrap.md)).
+- `b/trace`: records a step's calls (see [`trace`](trace.md)).
 - `b/grab`: puts the first value in a bucket (see [`grab`](grab.md)).
 - `b/pass`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
@@ -32,9 +33,11 @@ pairs:
 |---|---|---|
 | `:meta` | `:merge` | How the bucket's meta and the step's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
 | `:on-failure` | `:skip` | What to do when the bucket already failed. `:skip` doesn't call the step; `:continue` calls it on the current value anyway, keeping the errors; `[:continue-if pred]` continues only when `(pred errors)` is truthy. |
-| `:log-skip?` | `true` | Log a `:warning` when the step is skipped. |
 
 ## How `pass` works
+
+A skipped step is always recorded as a `:warning` entry of `:kind :skip`;
+to leave it out of what is printed, see below.
 
 `(b/pass bucket step)` does this:
 
@@ -64,14 +67,14 @@ Name a bucket and the name survives the whole chain:
     (b/pass signup/check-email)                     ;; run check-email on the contents (Ann); pour its result and logs into signup-ann
     (b/pass signup/check-age)                       ;; run check-age on the contents; pour its result and logs into signup-ann
     (b/pass signup/create-account)                  ;; run create-account on the contents; pour its result and logs into signup-ann
-    (spouts/spill :out :stdout :name-out :stdout))  ;; print signup-ann, its name first; return its value
+    (spouts/spill :stdout [:name :logs :errors :value]))  ;; print signup-ann, its name first; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   === Bucket Name ===
 ;;   "signup-ann"
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   === Bucket Value ===
 ;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ```
@@ -85,7 +88,6 @@ Options:
   `[:take-if pred]` or a function.
 - `:on-failure`: `:skip` (default), `:continue` (call the step even after a
   failure, keeping the errors) or `[:continue-if pred]`.
-- `:log-skip?`: log the skip warning (default `true`).
 
 ## The monad underneath
 
@@ -97,7 +99,7 @@ instance, `bucket-monad/instance`, it runs on buckets:
 ```clojure
 (let [user (b/grab ann)                                                    ;; a new bucket holding Ann
       checked (monad/bind bucket-monad/instance user signup/check-email)]  ;; bind: run check-email on the contents; pour its result and logs into user
-  (spouts/spill checked :out :stdout))                                     ;; print the bucket; return its value
+  (spouts/spill checked))                                     ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :email ok for Ann
@@ -106,7 +108,7 @@ instance, `bucket-monad/instance`, it runs on buckets:
 
 (-> (b/grab ann)                  ;; a new bucket holding Ann
     (b/pass signup/check-email)   ;; run check-email on the contents; pour its result and logs into this bucket
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :email ok for Ann
@@ -122,7 +124,7 @@ something fails:
       email-checked (monad/bind bucket-monad/instance user signup/check-email)       ;; run check-email on the contents; pour its result and logs in
       age-checked (monad/bind bucket-monad/instance email-checked signup/check-age)  ;; run check-age on the contents: it fails; its error is poured in
       created (monad/bind bucket-monad/instance age-checked signup/create-account)]  ;; failed: skipped, bucket unchanged
-  (spouts/spill created :out :stdout))                                               ;; print the bucket; return its value
+  (spouts/spill created))                                               ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Cy
@@ -138,7 +140,7 @@ something fails:
     (b/pass signup/check-email)     ;; run check-email on the contents; pour its result and logs in
     (b/pass signup/check-age)       ;; run check-age on the contents: it fails; its error is poured in
     (b/pass signup/create-account)  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))    ;; print the bucket; return its value
+    (spouts/spill))    ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Cy
@@ -152,16 +154,17 @@ something fails:
 ;;   nil
 ```
 
-The bind version skips `signup/create-account` silently; `pass` logs a
-warning for it. Pass `:log-skip? false` and `pass` is plain bind again: the
-same chain prints exactly what `monad/bind` printed, with no warning:
+The bind version skips `signup/create-account` silently; `pass` records a
+warning for it. Printed with a log function that leaves the skips out
+(see [Logging](logging.md#what-is-printed-log-functions)), the same chain
+prints exactly what `monad/bind` printed:
 
 ```clojure
-(-> (b/grab cy)                                      ;; a new bucket holding Cy
-    (b/pass signup/check-email)                      ;; run check-email on the contents; pour its result and logs in
-    (b/pass signup/check-age)                        ;; run check-age on the contents: it fails; its error is poured in
-    (b/pass signup/create-account :log-skip? false)  ;; failed: skipped, silently
-    (spouts/spill :out :stdout))                     ;; print the bucket; return its value
+(-> (b/grab cy)                     ;; a new bucket holding Cy
+    (b/pass signup/check-email)     ;; run check-email on the contents; pour its result and logs in
+    (b/pass signup/check-age)       ;; run check-age on the contents: it fails; its error is poured in
+    (b/pass signup/create-account)  ;; failed: skipped, with a warning
+    (spouts/spill :log-fn (log/pipeline (log/without :skip) (log/standard))))  ;; print it without skips; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Cy
@@ -174,21 +177,21 @@ same chain prints exactly what `monad/bind` printed, with no warning:
 ;;   nil
 ```
 
-A failed bucket then comes out of `pass` exactly as it went in:
+The bare instance keeps the monad laws: a failed bucket comes out of
+`monad/bind` exactly as it went in:
 
 ```clojure
-(let [failed (signup/register cy)]                                    ;; a failed bucket
-  (= failed (b/pass failed signup/create-account :log-skip? false)))  ;; skipped silently: the same bucket back
+(let [failed (signup/register cy)]                                              ;; a failed bucket
+  (= failed (monad/bind bucket-monad/instance failed signup/create-account)))  ;; skipped silently: the same bucket back
 ;; => true
 ```
 
 Bucket ideas that are not part of bind itself:
 - **A skipped step is logged.** The monad laws want a failed value to pass
   through untouched, so the bare instance skips silently. `pass` adds a
-  warning, so the log tells you which steps never ran.
-  Pass `:log-skip? false` to get plain bind back: the failed bucket comes
-  out exactly as it went in. Binding `bucket.core.step/*log-skips?*` to
-  `false` does the same for a whole block of code.
+  warning, so the log tells you which steps never ran. Use
+  `bucket-monad/instance` for plain bind, or leave the skips out where
+  the logs are printed, with `(log/without :skip)`.
 - **Options.** `:on-failure` can run a step on a failed bucket, and `:meta`
   says how meta combines. Plain bind has neither.
 - Both versions catch exceptions and reject non-bucket returns. That is in
@@ -206,6 +209,8 @@ returns a plain map:
     legacy/create-account)
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -218,6 +223,8 @@ about what ran before it:
     legacy/check-age
     legacy/create-account)
 ;; throws: ExceptionInfo: Cy is under 18
+;; prints:
+;;   email ok for Cy
 ```
 
 ## After: with `pass`
@@ -230,15 +237,17 @@ them. The legacy code itself doesn't change:
     (b/pass (wrap legacy/check-email))     ;; run check-email on the contents, traced; pour its result and trace in
     (b/pass (wrap legacy/check-age))       ;; run check-age on the contents, traced; pour its result and trace in
     (b/pass (wrap legacy/create-account))  ;; run create-account on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+    (spouts/spill))           ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   ... INFO    :--> legacy.signup/check-age
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-age
 ;;   ... INFO    :--> legacy.signup/create-account
@@ -259,11 +268,12 @@ user under 18:
     (b/pass (wrap legacy/check-email))     ;; run check-email on the contents, traced; pour its result and trace in
     (b/pass (wrap legacy/check-age))       ;; run check-age on the contents: it throws; the exception is poured in as the error
     (b/pass (wrap legacy/create-account))  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+    (spouts/spill))           ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :    email ok for Cy
 ;;   ... INFO    :    returning: {:name "Cy", :email "cy@example.com", :age 15}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   ... INFO    :--> legacy.signup/check-age
@@ -271,8 +281,8 @@ user under 18:
 ;;   ... INFO    :<-- legacy.signup/check-age
 ;;   ... WARNING :skipped pass legacy.signup/create-account: the bucket has 1 error
 ;;   error 1/1 (thrown): ExceptionInfo: Cy is under 18
-;;     ex-data: {:name "Cy", :age 15}
-;;     stacktrace:
+;;   ex-data: {:name "Cy", :age 15}
+;;   stacktrace:
 ;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
@@ -285,9 +295,45 @@ the job didn't finish.
 
 ## In code written for bucket
 
-Steps written for bucket chain directly and log in their own words. With
-`:on-failure :continue`, a step runs even after a failure. Here it records
-an audit line:
+Steps written for bucket chain directly and log in their own words.
+[`trace`](trace.md) adds the `-->`, `args:`, `returning:` and `<--` lines
+around a step, so traced, the bucket code prints exactly what the wrapped
+legacy code printed above:
+
+```clojure
+(-> (b/grab ann)                              ;; a new bucket holding Ann
+    (b/pass (b/trace signup/check-email))     ;; run check-email on the contents, traced; pour its result and trace in
+    (b/pass (b/trace signup/check-age))       ;; the same for check-age
+    (b/pass (b/trace signup/create-account))  ;; and create-account
+    (spouts/spill))                           ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :--> signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- signup/check-email
+;;   ... INFO    :--> signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    age ok for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- signup/check-age
+;;   ... INFO    :--> signup/create-account
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- signup/create-account
+;;   === Bucket Value ===
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+```
+
+Only the names differ: `signup/` where the legacy trace says
+`legacy.signup/`. Every other way to combine legacy code and code written
+for bucket, with `pass` and the other functions, is in
+[Legacy and bucket code, side by side](side-by-side.md).
+
+With `:on-failure :continue`, a step runs even after a failure. Here it
+records an audit line:
 
 ```clojure
 (defn audit [user]
@@ -297,7 +343,7 @@ an audit line:
     (b/pass signup/check-email)           ;; run check-email on the contents; pour its result and logs in
     (b/pass signup/check-age)             ;; run check-age on the contents: it fails; its error is poured in
     (b/pass audit :on-failure :continue)  ;; failed, but run audit on the contents anyway; pour its logs in; the error stays
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Cy
@@ -313,6 +359,7 @@ an audit line:
 
 ## See also
 
+[Legacy and bucket code, side by side](side-by-side.md) ·
 [`stir-in`](stir-in.md) for plain functions · [`brigade`](brigade.md) to
 name a chain of steps · [`recover`](recover.md) to handle a failure ·
 [index](README.md)

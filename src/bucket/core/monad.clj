@@ -9,7 +9,7 @@
    The operations below take the same arguments as their `monad` counterparts
    minus the instance, and add what Buckets need:
    - pure        options (:logs, :errors, :meta, :name)
-   - bind        :meta, :on-failure and :log-skip? options, skip logging
+   - bind        :meta and :on-failure options, skip logging
    - fmap        skip logging named after f; exceptions become errors
    - join        a non-bucket value is a type error, not a crash; :meta
    - >>          one or more steps; the first is protected like a bind step
@@ -83,12 +83,11 @@
 
 (defn- call-step
   "Call bind's step `f` on `x`: protected (exceptions become errors) when
-   `catch?`, else exceptions propagate. A non-bucket return is an error
-   either way."
+   `catch?` is true, else exceptions propagate; `catch?` may also be an
+   :throw-if predicate (see bucket.core.step/attempt-fn). A non-bucket return
+   is an error either way."
   [op catch? f x]
-  (if catch?
-    (step/call-step op f x)
-    (step/require-bucket op (f x))))
+  (step/call-step op f x catch?))
 
 (defn- log-entry-options
   "What tell was given, as options for bucket.log.entry/append: a message,
@@ -105,7 +104,7 @@
     (if (step/proceed? bucket on-failure)
       (let [result (call-step op catch? f (:value bucket))]
         (step/absorb bucket result meta-strategy))
-      (step/skip bucket op f (if (some? log-skip?) log-skip? step/*log-skips?*))))
+      (step/skip bucket op f log-skip?)))
 
   error/MonadError
   (throw-error [_ error]
@@ -142,19 +141,21 @@
    - :on-failure     :skip (default) | :continue | [:continue-if pred], see
                      bucket.core.step/proceed?
    - :op             the operation named in skip logs and error messages
-   - :log-skip?      log skipped steps; nil (default) reads
-                     bucket.core.step/*log-skips?* at bind time
+   - :log-skip?      log skipped steps (default true; the bare `instance`
+                     and wrap's internal one don't)
    - :catch?         bind catches exceptions thrown by a step (default true);
                      false lets them propagate
    - :log-recovery?  catch-error logs what it recovered from (default false)"
   [options]
-  (map->BucketMonad (merge bare-options {:log-skip? nil} options)))
+  (map->BucketMonad (merge bare-options {:log-skip? true} options)))
 
 (defn- fail-fast-monad
   "The plain Bucket monad that :fail-fast? true runs on: `instance`, naming
-   `op` in error messages."
-  [op]
-  (monad-with {:op op :log-skip? false}))
+   `op` in error messages; exceptions handled per `catch?` (true, false or
+   a :throw-if predicate)."
+  ([op] (fail-fast-monad op true))
+  ([op catch?]
+   (monad-with {:op op :log-skip? false :catch? catch?})))
 
 ;;; extended operations
 
@@ -232,8 +233,7 @@
                     errors are kept and f's errors are added
                   [:continue-if pred] continue when (pred errors) is truthy,
                     else skip
-   - :log-skip?   log a :warning when the step is skipped (default
-                  bucket.core.step/*log-skips?*, true)
+   A skipped step is logged as a :warning (an entry of :kind :skip).
 
    Schema:
    ```clojure
@@ -242,17 +242,17 @@
   {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
   ([bucket f]
    (bind bucket f {}))
-  ([bucket f {:keys [meta on-failure log-skip?]
+  ([bucket f {:keys [meta on-failure]
               :or {meta :merge on-failure :skip}
               :as options}]
-   (step/check-step-opts! "pass" #{:meta :on-failure :log-skip?} options)
-   (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass" :log-skip? log-skip?})
+   (step/check-step-opts! "pass" #{:meta :on-failure} options)
+   (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass"})
            bucket f)))
 
 (defn fmap
   "Apply a plain function to the value inside a Bucket (fmap).
 
-   A failed bucket skips f (logged per bucket.core.step/*log-skips?*). An exception
+   A failed bucket skips f (logged as a :warning). An exception
    thrown by f fails the bucket instead of escaping.
 
    Takes the bucket first, like `bind`, so it threads with ->.
@@ -265,7 +265,7 @@
   [bucket f]
   ;; the skip is handled here so its log names f, not fmap's inner step
   (if (type/failed? bucket)
-    (step/skip bucket "stir-in" f step/*log-skips?*)
+    (step/skip bucket "stir-in" f true)
     (m/fmap (monad-with {:op "stir-in"}) f bucket)))
 
 (defn join
@@ -290,35 +290,56 @@
    (cond
      (type/failed? bucket) bucket
      (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate"}) bucket)
-     :else (type/fail bucket (->> bucket
-                                  :value
-                                  type/type-name
-                                  (str "consolidate: the value must be a bucket, but it is ")
-                                  error-entry/misuse)))))
+     :else (type/fail bucket (error-entry/misuse
+                              (str "consolidate: the value is " (type/type-name (:value bucket))
+                                   ", not a bucket, so there is nothing to flatten. Consolidate a"
+                                   " bucket whose value is a bucket, such as (grab (grab x))"))))))
 
 (defn- lift-fail-fast
   "Call `f` on the values of `buckets` as the generic monad/lift does."
-  [f buckets]
-  (step/check-buckets! "bucketize" buckets)
-  (apply (m/lift (fail-fast-monad "bucketize") f) buckets))
+  [op catch? f buckets]
+  (step/check-buckets! op buckets)
+  (apply (m/lift (fail-fast-monad op catch?) f) buckets))
+
+(defn lift-as
+  "`lift`, for the operation named `op` (its skip warnings and error
+   messages name it): bucket/bucketize is (lift-as \"bucketize\" ...),
+   bucket.wrap/wrap lifts its traced step with (lift-as \"wrap\" ...)."
+  [op f {:keys [meta grab-args fail-fast? throw-if]
+         :or {meta :merge grab-args :never}
+         :as options}]
+  (step/check-step-opts! op #{:meta :grab-args :fail-fast? :throw-if} options)
+  (when (contains? options :throw-if) (step/check-throw-if! op throw-if))
+  (step/check-fail-fast! op options [:meta])
+  (fn [& args]
+    (let [buckets (step/grab-args op grab-args args)]
+      (if fail-fast?
+        (lift-fail-fast op (or throw-if true) f buckets)
+        (let [call (step/combine-args op buckets {:meta meta})]
+          (step/invoke f call {:meta meta :op op :catch? (or throw-if true)}))))))
 
 (defn lift
-  "Lift a plain function of any number of arguments to work on Buckets.
+  "Lift a plain function of any number of arguments to work on Buckets: the
+   monad's liftM.
 
    ((lift f) b1 b2 ...) calls (f v1 v2 ...) and returns a Bucket that continues
-   b1 (same :id and :name). Errors in any argument short-circuit; exceptions
-   thrown by f become :errors. f may also return a Bucket, which is absorbed.
+   b1 (same :id and :name). Errors in any argument short-circuit, with a skip
+   warning. f may also return a Bucket, which is absorbed. Exceptions thrown
+   by f become :errors, as with every bucket operation.
 
    Options:
    - :meta        combine the arguments' meta and a returned bucket's (default :merge)
-   - :log-skip?   log a :warning when f is skipped (default bucket.core.step/*log-skips?*)
    - :grab-args   :never (default) arguments must be buckets | :auto grab
                   each argument that isn't a bucket | :always grab every one
+   - :throw-if    a predicate on an exception f throws: truthy lets it
+                  propagate, else it becomes the error (default: none,
+                  every exception becomes the error, as with every bucket
+                  operation). any? lets all through, as monad/lift does
    - :fail-fast?  false (default) | true: behave exactly like the generic
                   monad/lift: the result is a new bucket, carries only the
                   first failed argument's errors, and logs no skip; f's
                   result is the value as it is (a returned bucket isn't
-                  absorbed). Can't be combined with :meta or :log-skip?
+                  absorbed). Can't be combined with :meta
 
    Schema:
    ```clojure
@@ -327,15 +348,8 @@
   {:malli/schema [:=> [:cat ifn?] ifn?]}
   ([f]
    (lift f {}))
-  ([f {:keys [meta log-skip? grab-args fail-fast?] :or {meta :merge grab-args :never} :as options}]
-   (step/check-step-opts! "bucketize" #{:meta :log-skip? :grab-args :fail-fast?} options)
-   (step/check-fail-fast! "bucketize" options [:meta :log-skip?])
-   (fn [& args]
-     (let [buckets (step/grab-args "bucketize" grab-args args)]
-       (if fail-fast?
-         (lift-fail-fast f buckets)
-         (let [call (step/combine-args "bucketize" buckets {:meta meta})]
-           (step/invoke f call {:meta meta :op "bucketize" :log-skip? log-skip?})))))))
+  ([f options]
+   (lift-as "bucketize" f options)))
 
 (defn- check-recover-opts!
   "Validate recover's options: :meta, and :when, which must be a function. A
@@ -395,7 +409,7 @@
 
 (def ^:private check-options
   "The options check takes."
-  #{:explain :message :log-skip?})
+  #{:explain :message})
 
 (defn- not-a-function-error
   "The ex-info thrown when check's `what` (\"the predicate\", \":explain\")
@@ -406,7 +420,7 @@
 
 (defn- check-check-opts!
   "Validate check's predicate `valid?` and its options: :explain must be a
-   function, :message a string, :log-skip? true or false."
+   function, :message a string."
   [valid? {:keys [explain message] :as options}]
   (step/check-step-opts! "check" check-options options)
   (when-not (ifn? valid?)
@@ -444,8 +458,7 @@
    - :explain    a function of the value saying why it is invalid, kept as
                  the entry's :data (default: none)
    - :message    the entry's :message (default names valid?)
-   - :log-skip?  log a :warning when the check is skipped (default
-                 bucket.core.step/*log-skips?*, true)
+   A skipped check is logged as a :warning (an entry of :kind :skip).
 
    Schema:
    ```clojure
@@ -454,11 +467,11 @@
   {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
   ([bucket valid?]
    (check bucket valid? {}))
-  ([bucket valid? {:keys [log-skip?] :as options}]
+  ([bucket valid? options]
    (check-check-opts! valid? options)
    (step/check-buckets! "check" [bucket])
    (if (type/failed? bucket)
-     (step/skip bucket "check" valid? (if (some? log-skip?) log-skip? step/*log-skips?*))
+     (step/skip bucket "check" valid? true)
      (let [[invalid failure] (type/attempt (fn [] (check-value valid? (:value bucket) options)))]
        (cond
          failure (type/fail-caught bucket failure)

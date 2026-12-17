@@ -1,7 +1,26 @@
 (ns test-helpers
-  (:require [bucket.spouts :as spouts]
+  (:require [bucket.log.shape :as shape]
+            [bucket.spouts :as spouts]
             [clojure.java.io :as io]
             [clojure.test :refer [is]]))
+
+(defn printed-logs
+  "The log entries of `sink` (a bucket or a log vector) as spill prints them
+   by default: through bucket.log/standard."
+  [sink]
+  (shape/default-log-fn (if (map? sink) (:logs sink) sink)))
+
+(defn printed
+  "The messages of `sink`'s logs as spill prints them by default."
+  [sink]
+  (mapv :value (printed-logs sink)))
+
+(defn outputs
+  "The lines the traced calls of `sink` printed."
+  [sink]
+  (->> (if (map? sink) (:logs sink) sink)
+       (filter (fn [entry] (= :output (:kind entry))))
+       (mapv :value)))
 
 (defn assert-no-error
   "Assert that a bucket response has no error. If there is an error,
@@ -46,3 +65,10 @@
   (try
     (f)
     (finally (delete-test-temp!))))
+
+(defn without-skips
+  "`bucket` without the :skip entries of its logs: for comparing what the
+   bare operations return, which leave the skip of a failed bucket in the
+   logs."
+  [bucket]
+  (update bucket :logs (fn [logs] (filterv (fn [entry] (not= :skip (:kind entry))) logs))))

@@ -1,7 +1,9 @@
 # Logging
 
 Steps log what they did by adding entries to a bucket's `:logs`. This page
-shows the level helpers, nesting, and `log/filter`.
+shows the level helpers, nesting, `log/filter`, the recording functions
+that decide what `wrap` and `fill` record, and the log functions that
+decide what is printed of the logs.
 
 ## What this page calls
 
@@ -9,6 +11,11 @@ shows the level helpers, nesting, and `log/filter`.
 - `log/info`, `log/warning`, `log/error`, `log/log`: add a log entry to a
   bucket or to a vector of entries.
 - `log/filter`: keeps the entries that match.
+- `log/standard`, `log/pipeline`, `log/without`, `log/only`, `log/each`,
+  `log/limited`, `log/note-passed`, `log/render`, `log/indented`: log functions and the
+  parts they are made of.
+- `record/standard`: the standard recording function.
+- `wrap`: calls a function and records the call.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
@@ -18,6 +25,9 @@ shows the level helpers, nesting, and `log/filter`.
 (log/log sink message & options)       ; => sink, with an entry appended
 (log/info sink message & options)      ; also log/debug, log/warning, log/error, log/critical
 (log/filter sink & criteria)           ; => sink, keeping the entries that match
+
+(log/standard & options)               ; => the standard log function
+(log/pipeline & parts)                 ; => one log function, the parts left to right
 ```
 
 `sink` is a bucket or a vector of log entries, and the message always
@@ -42,7 +52,7 @@ pairs.
 (-> (b/grab 42)                           ;; a new bucket holding 42
     (log/info "loaded the answer")        ;; the same bucket, with an info entry
     (log/warning "it is a little large")  ;; and a warning
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => 42
 ;; prints:
 ;;   ... INFO    :loaded the answer
@@ -101,6 +111,116 @@ is a `[comparison target]` pair:
     (->> (map :value)))
 ;; => ("slow response" "done")
 ```
+
+## What is recorded: recording functions
+
+`wrap`, `fill` and skipped steps record entries as data: what happened
+(`:kind`: `:enter`, `:args`, `:output`, `:return`, `:exit`, `:skip`), in
+which function (`:fn`), and the values. The `-->` and `<--` entries of a
+call are always recorded. What is kept of its arguments (`:args`), the
+lines it printed (`:output`) and what it returned (`:return`) is chosen
+by a **recording function**, `wrap`'s and `fill`'s `:record-fn`: a
+function of one entry, holding the value as it is, returning the entry to
+record (its `:value` changed or not, and `:limits` to cut it to) or nil to
+leave it out. Whatever it returns, the value is then copied, mutable
+values frozen (`#atom {...}`), and its secrets redacted, so no recording
+function can let one through. Without it, `wrap` and `fill` use
+`(record/standard)`, which keeps every value whole:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:args?` | `true` | Record the arguments. |
+| `:output?` | `true` | Record what the call prints. |
+| `:return?` | `true` | Record the returned value. |
+| `:limits` | none | Cut the values when recorded, as `log/standard`'s `:limits` cut them when printed (a map, or `{:args {...} :return {...}}` per kind), and `:realize`: `:never` (lazy values recorded as `<lazy, unrealized>`), `:shown` or `:all` (the whole value is realized, so an exception inside a lazy result fails the call). |
+
+A large value cut when recorded keeps the bucket small, wherever its logs
+go later:
+
+```clojure
+(-> (wrap {:record-fn (record/standard :output? false             ;; no printed lines
+                                       :limits {:max-items 2})}   ;; and short values
+          legacy/register ann)
+    (spouts/spill :stdout [:logs :errors]))
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", ... +1}]
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", ... +2}
+;;   ... INFO    :<-- legacy.signup/register
+```
+
+A recording function that throws doesn't stop the call: its entry says
+`<could not be logged: ...>`. Realizing a value under `:realize :all`
+that throws fails a `wrap`ped call, as `:realize` promises.
+
+## What is printed: log functions
+
+What is printed of the recorded entries is chosen where they are printed,
+by a **log function**:
+a function of the log entries returning the entries to print. `spill` and
+`log/print` take one as `:log-fn`; without it they use the standard one,
+`(log/standard)`, which turns each entry into its line:
+
+```clojure
+(def registered (wrap legacy/register ann))  ;; one traced call: a new bucket
+
+(->> (:logs registered)
+     ((log/standard))      ;; the standard log function: entries to lines
+     (map :value))
+;; => ("--> legacy.signup/register" "args: [{:name \"Ann\", :email \"ann@example.com\", :age 34}]" "email ok for Ann" "age ok for Ann" "creating account for Ann" "returning: {:name \"Ann\", :email \"ann@example.com\", :age 34, :active? true}" "<-- legacy.signup/register")
+```
+
+`log/standard` has three knobs:
+
+| Option | Default | What it does |
+|---|---|---|
+| `:limits` | the defaults | How far the `args:` and `returning:` values are cut, over the defaults: a map of some of `:max-items` 25, `:max-depth` 6, `:max-string` 200, `:max-lines` 40, `:max-chars` 4000 (`nil` turns one off), or `false` for no limits. `{:args {...} :return {...}}` sets each line's apart. |
+| `:note-passed?` | `true` | Show `returning: (passing previous result)` when a call only hands up the collection its last nested traced call returned, printed just above. |
+| `:spacing` | `4` | Spaces per nesting level in text lines (a traced call's body is one level deeper than its `-->` line). |
+
+```clojure
+(-> registered
+    (spouts/spill :stdout [:logs :errors]
+                  :log-fn (log/standard :limits {:max-items 2})))  ;; at most 2 items of each value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", ... +1}]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", ... +2}
+;;   ... INFO    :<-- legacy.signup/register
+```
+
+To print less, put a filter in front of the standard one with
+`log/pipeline`: `log/without` leaves out entries of some kinds
+(`:enter`, `:args`, `:output`, `:return`, `:exit`, `:skip`), `log/only`
+keeps those that meet `log/filter`'s criteria:
+
+```clojure
+(-> registered
+    (spouts/spill :stdout [:logs :errors]
+                  :log-fn (log/pipeline (log/without :args :return)  ;; no values
+                                        (log/standard))))            ;; the rest as usual
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register
+```
+
+Only the printed logs change: the bucket keeps every entry, so the same
+logs can be printed one way to the console and another to a file.
+
+`log/standard` itself is the parts `log/note-passed`, `log/limited`,
+`log/render` (entries to lines) and `log/indented` joined by
+`log/pipeline`; they, and `log/each` (a function of one entry, returning
+it, changed or not, or nil to leave it out), are there for the rare log
+function the knobs can't make.
 
 ## See also
 

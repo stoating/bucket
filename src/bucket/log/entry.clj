@@ -14,8 +14,8 @@
   0)
 
 (def ^:dynamic *caller*
-  "Name of the wrapped or funneled function currently running; nil
-   outside one. `log-function` and funneled calls bind it while their function runs,
+  "Name of the wrapped or traced function currently running; nil
+   outside one. `log-function` and traced calls bind it while their function runs,
    so a <-- line can name the function control returns to."
   nil)
 
@@ -66,6 +66,19 @@
   "The options bucket.log/log takes after the message."
   #{:level :depth :check-secrets? :call})
 
+(def recorded-keys
+  "What an entry recorded by wrap, fill or a skipped step holds besides its
+   message (see bucket.log): :kind and :fn, and for some kinds :passed?,
+   :unloggable, :caller and :threw?."
+  [:kind :fn :passed? :unloggable :caller :threw?])
+
+(defn- set-keys
+  "The entries of map `m` for `ks` whose values are set: not nil or false."
+  [m ks]
+  (->> (select-keys m ks)
+       (filter val)
+       (into {})))
+
 (defn- hide-revealed
   "`value` with the currently revealed secrets hidden, when it is a string
    (see bucket.log.secret/*revealed*)."
@@ -103,17 +116,20 @@
 
    Options: :value, :level (default :info), :depth (default `next-depth`),
    :check-secrets? (replace the message with
-   \"* log redacted *\" when it looks password-like), and :call (marks the
-   entry as the start or end of a traced call, see `call-marker`)."
-  [sink {:keys [value level depth check-secrets? call]}]
+   \"* log redacted *\" when it looks password-like), :call (marks the
+   entry as the start or end of a traced call, see `call-marker`), and the
+   `recorded-keys`, kept when they are set (not nil or false), so an entry
+   stays small and prints its keys in order."
+  [sink {:keys [value level depth check-secrets? call] :as options}]
   (let [logs (protocol/-current-logs sink)
         actual-depth (or depth (next-depth logs))
         actual-message (if (and check-secrets? (secret/likely-secret? value))
                          "* log redacted *"
                          value)
-        base-entry (make actual-message
-                         :level (or level :info)
-                         :depth actual-depth)
+        base-entry (merge (make actual-message
+                                :level (or level :info)
+                                :depth actual-depth)
+                          (set-keys options recorded-keys))
         entry (cond-> base-entry
                 call (assoc :call (cond-> call
                                     (:error call) (update :error hide-revealed))))

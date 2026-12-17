@@ -2,7 +2,8 @@
   "Text formatting: log lines, error lists, file names, and readable names for
    functions (`fn-name`)."
   (:require [clojure.pprint :as pp]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            [util.defaults :as default])
   (:import [java.time Instant]
            [java.time.format DateTimeFormatter]
            [java.time ZoneId]))
@@ -15,15 +16,16 @@
 
 (defn log-text
   "A log entry as one printed line: its time, its level, then its message
-   indented by `spacing` spaces per nesting level (:depth). Continuation
-   lines of a multi-line message line up under its start."
-  [{:keys [depth time level value]} spacing]
+   indented by its :indent spaces (bucket.log/indented), else
+   util.defaults/spacing per nesting level (:depth). Continuation lines of a
+   multi-line message line up under its start."
+  [{:keys [depth time level value indent]}]
   (let [instant (if (instance? Long time)
                   (Instant/ofEpochMilli time)
                   time)
         timestamp (.format date-text instant)
         log-level (str/upper-case (name level))
-        spaces (str/join (repeat (* (or depth 0) spacing) " "))
+        spaces (str/join (repeat (or indent (* (or depth 0) default/spacing)) " "))
         prefix (format "%s - %-8s:%s" timestamp log-level spaces)
         ;; continuation lines of a multi-line message line up under its start
         continuation (->> " "
@@ -45,10 +47,15 @@
   (with-out-str
     (pp/pprint x)))
 
+(defn timestamp-text
+  "The time `instant` as it starts a file name (see `file-date`)."
+  [instant]
+  (.format file-date instant))
+
 (defn filename-timestamp
   "Generate a timestamp string for filenames using the standard format."
   []
-  (.format file-date (Instant/now)))
+  (timestamp-text (Instant/now)))
 
 (defn filename
   "Generate a filename string using timestamp, name, and formatting options.

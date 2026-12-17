@@ -29,6 +29,7 @@
     [bucket.export :as export]
     [bucket.log :as log]
     [bucket.log.secret :as secret]
+    [bucket.record :as record]
     [bucket.spouts :as spouts]
     [bucket.spouts.reserve :as reserve]
     [bucket.wrap :refer [wrap wrap-ns]]
@@ -195,7 +196,7 @@
                           (map-indexed (fn [i code] (map (fn [p] (assoc p :block (inc i))) (run-block code))))
                           (apply concat)
                           vec)]
-        ((resolve 'bucket/unfunnel!))
+        ((resolve 'bucket/untrace!))
         {:path path :blocks (count blocks) :problems problems}))))
 
 (defn -main []

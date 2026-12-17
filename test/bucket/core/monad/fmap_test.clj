@@ -1,12 +1,9 @@
 (ns bucket.core.monad.fmap-test
-  (:require [bucket :as bucket]
-            [bucket.core.step :as step]
-            [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [test-helpers :refer [without-skips]]
+            [bucket :as bucket]
+            [clojure.test :refer [deftest is testing]]
             [bucket.core.monad :as monad])
   (:import [java.time Instant]))
-
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [step/*log-skips?* false] (t))))
 
 (deftest fmap-basic
   (testing "value transformed"
@@ -47,6 +44,6 @@
 (deftest fmap-errors
   (testing "error bypasses function"
     (let [err (bucket/grab nil :errors [{:message "bad"}])]
-      (is (= err (monad/fmap err inc))
+      (is (= err (without-skips (monad/fmap err inc)))
           "fmap short-circuits on error without applying function"))))
 

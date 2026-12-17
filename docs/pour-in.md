@@ -12,7 +12,7 @@ errors of both are kept, and the bucket being filled keeps its identity.
   in its logs (see [`wrap`](wrap.md)).
 - `spouts/pour-in`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
-  the value. Here it also prints the name, with `:name-out`.
+  the value. Here it also prints the name, listed in `:stdout`.
 
 ## Signature and options
 
@@ -61,12 +61,18 @@ goes wrong in one call stops everything:
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
+;;   email ok for Dee
+;;   age ok for Dee
 ;;   creating account for Dee
 
 (into (legacy/register-all [ann]) (legacy/register-all [bob]))
 ;; throws: ExceptionInfo: no email for Bob
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -79,7 +85,7 @@ batch first, as its logs are:
 ```clojure
 (-> (wrap legacy/register-all (b/grab [ann] :name "batch-1"))  ;; call register-all on a bucket named batch-1: batch-1 continues, with the result and trace
     (spouts/pour-in (wrap legacy/register-all [dee]))          ;; pour a second call's bucket into batch-1
-    (spouts/spill :out :stdout :name-out :stdout))             ;; print batch-1, its name first; return its value
+    (spouts/spill :stdout [:name :logs :errors :value]))             ;; print batch-1, its name first; return its value
 ;; => [{:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;;     {:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ;; prints:
@@ -87,17 +93,21 @@ batch first, as its logs are:
 ;;   "batch-1"
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    email ok for Dee
+;;   ... INFO    :    age ok for Dee
 ;;   ... INFO    :    creating account for Dee
 ;;   ... INFO    :    returning: [{:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
 ;;   [{:name "Dee", :email "dee@example.com", :age 52, :active? true}
-;;    {:name "Ann", :email "ann@example.com", :age 34, :active? true}]
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ```
 
 The result is still `batch-1`, and the logs hold both calls: the batch that
@@ -106,7 +116,7 @@ was poured in, then batch-1's own. When one side fails:
 ```clojure
 (-> (wrap legacy/register-all (b/grab [ann] :name "batch-2"))  ;; call register-all on a bucket named batch-2: batch-2 continues, with the result and trace
     (spouts/pour-in (wrap legacy/register-all [bob]))          ;; pour a second call's bucket, failed, into batch-2
-    (spouts/spill :out :stdout :name-out :stdout))             ;; print batch-2, its name first; return its value
+    (spouts/spill :stdout [:name :logs :errors :value]))             ;; print batch-2, its name first; return its value
 ;; => nil
 ;; prints:
 ;;   === Bucket Name ===
@@ -116,13 +126,15 @@ was poured in, then batch-1's own. When one side fails:
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
-;;     from bucket: ...
-;;     ex-data: {:name "Bob"}
-;;     stacktrace:
+;;   from bucket: ...
+;;   ex-data: {:name "Bob"}
+;;   stacktrace:
 ;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===

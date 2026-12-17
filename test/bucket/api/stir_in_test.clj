@@ -62,7 +62,7 @@
           result (bucket/stir-in err inc)]
       (is (= err (assoc result :logs [])))
       (is (= ["skipped stir-in clojure.core/inc: the bucket has 2 errors"] (map :value (:logs result))))
-      (is (= err (binding [bucket.core.step/*log-skips?* false] (bucket/stir-in err inc)))))))
+      (is (= [[:skip "clojure.core/inc"]] (map (juxt :kind :fn) (:logs result)))))))
 
 (deftest stir-in-metadata-behavior
   (testing "metadata preserved from input bucket"

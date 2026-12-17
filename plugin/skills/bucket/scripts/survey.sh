@@ -4,19 +4,19 @@
 # Usage: survey.sh [repo-dir]        (default: the current directory)
 #
 # Prints, for the project: build tool, whether bucket is already a dependency,
-# direct linking (which hides calls from funnel!/fill), and the test setup.
+# direct linking (which hides calls from trace!/fill), and the test setup.
 # Then one row per source file with counts of the signals that matter when
 # deciding how to use buckets there:
 #
-#   defn     public functions           candidates for wrap-ns / funnel!
+#   defn     public functions           candidates for wrap-ns / trace!
 #   try      try forms                  error handling bucket could replace
 #   throw    throw / ex-info            failures that become bucket errors
 #   print    println / prn / printf     output wrap and fill capture into logs
 #   log      calls to a logging library logs that could live in the bucket
 #   io       slurp/spit/http/jdbc/sh    calls to things the code doesn't control
 #   batch    doseq / mapv / pmap / for  loops over inputs (gather-with)
-#   main     a -main                    a script or job (spill :exit :fail)
-#   poly     defmulti / defprotocol     not funnelable: trace their callers
+#   main     a -main                    a script or job (spill :error-exit 1)
+#   poly     defmulti / defprotocol     not traceable: trace their callers
 #   bucket   requires bucket already
 #
 # Only grep is needed, so it runs anywhere bash does. The counts are hints for
@@ -55,7 +55,7 @@ if [ ${#build_files[@]} -eq 0 ]; then
 else
   echo "- build files: ${build_files[*]}"
   echo "- bucket dependency: $(has 'stoating/bucket' "${build_files[@]}")"
-  echo "- direct linking: $(has 'direct-linking' "${build_files[@]}") (yes means funnel!/fill can't see calls in that build)"
+  echo "- direct linking: $(has 'direct-linking' "${build_files[@]}") (yes means trace!/fill can't see calls in that build)"
   echo "- clojure version: $(grep -hoE 'org\.clojure/clojure[^}]*' "${build_files[@]}" 2>/dev/null | grep -oE '"[0-9][^"]*"' | head -1 || true)"
 fi
 test_dirs=$(find . -type d \( -name test -o -name tests \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null | head -5 | tr '\n' ' ')
@@ -106,4 +106,4 @@ echo
 echo "Columns: try/throw = error handling bucket could absorb; print/log = output that"
 echo "could become bucket logs; io = calls to things the code doesn't control (wrap them);"
 echo "batch = loops over inputs (gather-with collects every failure); main = scripts/jobs"
-echo "(spill :exit :fail); poly = multimethods/protocols, which funnel! skips."
+echo "(spill :error-exit 1); poly = multimethods/protocols, which trace! skips."

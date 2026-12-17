@@ -15,7 +15,7 @@ It helps you:
   lines, ECS, OpenTelemetry).
 
 It also answers everyday questions about the API: `grab`, `pass`, `stir-in`,
-`brigade`, `gather-with`, `recover`, `spill`, `wrap`, `funnel!`/`fill`, and
+`brigade`, `gather-with`, `recover`, `spill`, `wrap`, `trace!`/`fill`, and
 the rest.
 
 ## Install

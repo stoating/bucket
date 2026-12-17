@@ -1,34 +1,34 @@
 (ns bucket.log
   "Logging helpers: append log entries to a log vector or a bucket, filter
-   them, and print them.
+   them, choose what is printed of them (log functions), and print them.
 
-   Log entry format: {:depth int :time long :level keyword :value string}
+   Log entry format: {:depth int :time long :level keyword :value any}
    - :depth        nesting level (a non-negative integer): a traced call's
-                   body is one level deeper than its --> line. Printing
-                   indents each level by :spacing spaces (default 4)
+                   body is one level deeper than its --> line. Text lines
+                   indent each level 4 spaces, or by the entry's :indent
+                   (`indented`, standard's :spacing)
    - :time         creation time, epoch milliseconds
    - :level        one of :debug :info :warning :error :critical
-   - :value        the message
+   - :value        the message: your text, or for a recorded entry its data
+   - :kind         (recorded entries) :enter :args :output :return :exit, the
+                   calls wrap and fill record, or :skip, a skipped step; with
+                   :fn, the function's name (see bucket.wrap.recorder)
    - :bucket       (optional) id of the bucket the entry came from, set when
-                   entries move into a different bucket (see bucket.core.type/tag)"
+                   entries move into a different bucket (see bucket.core.type/tag)
+
+   A log function takes the entries and returns those to print, as printed:
+   spill and `print` run one, `standard` unless given another. Build your
+   own from `pipeline` and the parts `note-passed`, `limited`, `render`,
+   `indented`, `without`, `only` and `each` (see bucket.log.shape)."
   (:refer-clojure :exclude [filter print])
   (:require [bucket.export :as export]
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.print :as print]
             [bucket.log.protocol :as protocol]
+            [bucket.log.shape :as shape]
             [util.opts :as opts]
-            [util.defaults :as default]
             [util.output :as output]))
-
-(defn check-spacing!
-  "Throw unless `spacing` (spaces per nesting level) is a non-negative
-   integer."
-  [fn-name spacing]
-  (when-not (nat-int? spacing)
-    (throw (ex-info (str fn-name ": :spacing must be a non-negative integer (spaces per nesting level)")
-                    {:option :spacing})))
-  spacing)
 
 (defn print
   "Print log entries according to output mode.
@@ -42,8 +42,9 @@
    - format: :text (default) one formatted line per entry | :json-lines |
      :ecs | :otel, the structured formats of bucket.export (files get the
      .jsonl extension)
-   - spacing: spaces per nesting level (:depth) in :text lines (default 4,
-     util.defaults/spacing)
+   - log-fn: the log function the entries pass through first (default
+     `standard`: (standard), which also sets the indent of :text lines);
+     in every format
 
    Output modes:
    - :none   - Don't output logs anywhere
@@ -61,14 +62,16 @@
 
    Unknown options and an invalid :out throw."
   [sink & args]
-  (let [{:keys [out format spacing] :or {out :both format :text spacing default/spacing} :as options}
+  (let [{:keys [out format log-fn] :or {out :both format :text} :as options}
         (opts/keyword-args "log/print" args)]
-    (output/check-options! "log/print" #{:format :spacing} options)
+    (output/check-options! "log/print" #{:format :log-fn} options)
     (export/check-format! "log/print" format :text)
-    (check-spacing! "log/print" spacing)
-    (output/emit! out
-                  (fn [] (print/->stdout sink format spacing))
-                  (fn [] (apply print/->file sink :format format :spacing spacing (output/file-args options))))))
+    (shape/check-log-fn! "log/print" log-fn)
+    (let [shown (shape/shown log-fn sink)]
+      (output/emit! out
+                    (fn [] (print/->stdout shown format))
+                    (fn [] (apply print/->file shown :format format (output/file-args options))))
+      sink)))
 
 (defn filter
   "Keep the log entries that meet every criterion given; the rest are
@@ -93,9 +96,7 @@
    criteria, comparisons and levels throw."
   [sink & args]
   (let [criteria (opts/keyword-args "log/filter" args)]
-    (opts/check! "log/filter" (set (keys filter/criteria)) criteria)
-    (doseq [[criterion spec] criteria]
-      (filter/check-criterion! "log/filter" criterion spec))
+    (filter/check-criteria! "log/filter" criteria)
     (->> (filter/keep-matching (protocol/-current-logs sink) criteria)
          (protocol/-with-logs sink))))
 
@@ -166,3 +167,76 @@
    except :level."
   [sink message & args]
   (log-at :critical "log/critical" sink message args))
+
+;;; log functions: what of the logs is printed, and how (see bucket.log.shape)
+
+(defn standard
+  "The standard log function, the one spill and `print` run by default:
+   `note-passed`, `limited` to :limits when given, `render`, then
+   `indented` by :spacing.
+
+   Options:
+   - :limits        size limits for the args: and returning: lines (see
+                    bucket.log.limit): a map overriding some of :max-items 25,
+                    :max-depth 6, :max-string 200, :max-lines 40,
+                    :max-chars 4000 (nil turns one off), or false for none;
+                    or per line, {:args {...} :return {...}}
+   - :note-passed?  show \"returning: (passing previous result)\" when a
+                    call only hands up what its last nested traced call
+                    returned, shown just above (default true)
+   - :spacing       spaces per nesting level in text lines (default 4)
+
+   ```clojure
+   (spouts/spill b :log-fn (log/standard :limits {:max-lines 8}))
+   ```"
+  [& args]
+  (apply shape/standard args))
+
+(defn pipeline
+  "One log function from `parts` (log functions), run left to right:
+   (pipeline (without :args) note-passed render)."
+  [& parts]
+  (apply shape/pipeline parts))
+
+(defn each
+  "A log function from `f`, a function of one entry returning the entry to
+   print (changed or not), or nil to leave it out."
+  [f]
+  (shape/each f))
+
+(defn without
+  "A log function leaving out the recorded entries of `kinds`: :enter :args
+   :output :return :exit :skip. (without :args :return) shows only the calls."
+  [& kinds]
+  (apply shape/without kinds))
+
+(defn only
+  "A log function keeping the entries that meet every criterion, as `filter`
+   takes them: (only :level [:gte :warning]). Put it after `render` to match
+   :value against the printed text."
+  [& criteria]
+  (apply shape/only criteria))
+
+(def note-passed
+  "A log function showing \"returning: (passing previous result)\" for each
+   call that only hands up what its last nested traced call returned."
+  shape/note-passed)
+
+(defn limited
+  "A log function cutting the values of the args: and returning: lines (or
+   only those of `kind`, :args or :return) down to `limits`, as for
+   `standard`'s :limits. Put it before `render`."
+  ([limits] (shape/limited limits))
+  ([kind limits] (shape/limited kind limits)))
+
+(def render
+  "A log function turning every recorded entry into the text line printed:
+   --> f, args: [...], returning: ..., <-- f (caller). Put it after the
+   parts that look at the recorded data."
+  shape/render)
+
+(defn indented
+  "A log function giving each entry's text line `spacing` spaces per nesting
+   level, as `standard`'s :spacing."
+  [spacing]
+  (shape/indented spacing))

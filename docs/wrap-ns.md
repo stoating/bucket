@@ -34,7 +34,7 @@ The namespace must be loaded; it doesn't change. The options are those of
    namespace must already be loaded.
 2. **Wrap each one** with [`wrap`](wrap.md), named after its var
    (`legacy.signup/check-email`). The step calls through the var, so a
-   function that is redefined, or [funneled](funnel.md), later is the one
+   function that is redefined, or [traced](trace-vars.md), later is the one
    that runs.
 3. **Return a map** from each function's name, as a keyword
    (`:check-email`), to its step, sorted by name.
@@ -58,11 +58,12 @@ and the Bucket monad, it makes the same steps:
 ;; => (:check-age :check-email :create-account :register :register-all)
 
 (-> ((:check-email traced-signup) ann)  ;; call check-email: a new bucket, one log entry per event
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+    (spouts/spill))        ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   === Bucket Value ===
@@ -101,15 +102,17 @@ Wrap the namespace once, then use its steps in a bucket chain:
 (-> (b/grab ann)                          ;; a new bucket holding Ann
     (b/pass (:check-email legacy-steps))  ;; run check-email on the contents, traced; pour its result and trace in
     (b/pass (:check-age legacy-steps))    ;; run check-age on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   ... INFO    :--> legacy.signup/check-age
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-age
 ;;   === Bucket Value ===
@@ -118,7 +121,7 @@ Wrap the namespace once, then use its steps in a bucket chain:
 (-> (b/grab bob)                          ;; a new bucket holding Bob
     (b/pass (:check-email legacy-steps))  ;; run check-email on the contents: it throws; the exception is poured in as the error
     (b/pass (:check-age legacy-steps))    ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
@@ -140,22 +143,25 @@ The legacy code calling itself is unchanged:
 (legacy/register ann)
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
-Options apply to every step. For a shorter trace, leave out the arguments
-and return values:
+Options apply to every step. Every step records its whole call; for a
+shorter trace, print less of it with a
+[log function](logging.md#what-is-printed-log-functions), here leaving
+out the arguments and return values:
 
 ```clojure
-(def quiet-steps (wrap-ns {:log-args? false :log-return? false} 'legacy.signup))  ;; the same steps, logging less
-
-(-> (b/grab ann)                            ;; a new bucket holding Ann
-    (b/pass (:check-email quiet-steps))     ;; run check-email on the contents, traced; pour its result and trace in
-    (b/pass (:create-account quiet-steps))  ;; run create-account on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+(-> (b/grab ann)                             ;; a new bucket holding Ann
+    (b/pass (:check-email legacy-steps))     ;; run check-email on the contents, traced; pour its result and trace in
+    (b/pass (:create-account legacy-steps))  ;; run create-account on the contents, traced; pour its result and trace in
+    (spouts/spill :log-fn (log/pipeline (log/without :args :return) (log/standard))))  ;; print it without values; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
+;;   ... INFO    :    email ok for Ann
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   ... INFO    :--> legacy.signup/create-account
 ;;   ... INFO    :    creating account for Ann
@@ -166,6 +172,6 @@ and return values:
 
 ## See also
 
-[`wrap`](wrap.md) (one function) · [`funnel!`](funnel.md) and
+[`wrap`](wrap.md) (one function) · [`trace!`](trace-vars.md) and
 [`fill`](fill.md) (trace the calls between functions without changing
 them) · [index](README.md)

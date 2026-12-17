@@ -38,11 +38,9 @@
         (is (= (:errors failed) (:errors result)))
         (is (= [[:warning "skipped check bucket.api.check-test/adult?: the bucket has 1 error"]]
                (map (juxt :level :value) (:logs result))))))
-    (testing ":log-skip? false skips quietly"
-      (is (= failed (bucket/check failed adult? :log-skip? false))))
-    (testing "and so does *log-skips?* bound to false"
-      (is (= failed (binding [bucket.core.step/*log-skips?* false]
-                      (bucket/check failed adult?)))))))
+    (testing "the skip is recorded as a :skip entry naming the check"
+      (is (= [[:skip "bucket.api.check-test/adult?"]]
+             (map (juxt :kind :fn) (:logs (bucket/check failed adult?))))))))
 
 (deftest check-failures-escape-as-errors
   (testing "a predicate that throws fails the bucket with that exception, :thrown"
@@ -65,8 +63,8 @@
                           (bucket/check (bucket/grab 1) adult? :explain "why")))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"check: :message must be a string, got clojure.lang.Keyword"
                           (bucket/check (bucket/grab 1) adult? :message :too-young)))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":log-skip\? must be true or false"
-                          (bucket/check (bucket/grab 1) adult? :log-skip? "no")))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :log-skip\?"
+                          (bucket/check (bucket/grab 1) adult? :log-skip? false)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :message"
                           (bucket/check (bucket/grab 1) adult? :mesage "x")))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"check"

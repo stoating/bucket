@@ -1,0 +1,12 @@
+;; Mirror the bucket agent skill (plugin/) to its own repository, where
+;; Claude Code, Copilot CLI, Codex CLI and Gemini CLI install it from. Run by
+;; flow-bucket's mirror flow (stoating/flow-bucket/.github/workflows/mirror.yml)
+;; from .github/workflows/sync-skill.yml.
+;;
+;; The target becomes exactly the copies below: plugin/ (minus the skill's
+;; evals) and this repository's LICENSE. Edit the skill here, never there.
+;; The commit message and committer are the flow's defaults
+;; (flow-bucket's config/flow_bucket/mirror.edn).
+{:target "stoating/clojure-bucket-skill"
+ :copy [{:from "plugin" :to "." :exclude ["skills/bucket/evals"]}
+        {:from "LICENSE" :to "LICENSE"}]}

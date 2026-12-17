@@ -1,7 +1,8 @@
 (ns monad.error
   "MonadError: a monad whose values can fail. Optional: implement it next to
-   `monad/Monad` on the same instance. monad.instrument uses it to turn
-   exceptions into failures.")
+   `monad/Monad` on the same instance. `attempting` turns a function that throws into a
+   Kleisli arrow that fails."
+  (:require [monad]))
 
 (defprotocol MonadError
   "A monad whose values can fail. Implement it on the same instance as
@@ -19,3 +20,31 @@
   "Does the monad instance `m` implement MonadError?"
   [m]
   (satisfies? MonadError m))
+
+(defn attempt
+  "Call `thunk` and return [value nil], or [nil exception] when it throws an
+   Exception. Errors (StackOverflowError, OutOfMemoryError, ...) propagate.
+   After an InterruptedException the thread's interrupt flag is set again,
+   so code further up still sees the request to stop."
+  [thunk]
+  (try
+    [(thunk) nil]
+    (catch Exception e
+      (when (instance? InterruptedException e)
+        (.interrupt (Thread/currentThread)))
+      [nil e])))
+
+(defn attempting
+  "The plain function `f` as a Kleisli arrow that fails instead of
+   throwing: ((attempting m f) x) = (pure m (f x)), or (throw-error m e)
+   when (f x) throws e. `attempt` decides what is caught: (fn [thunk]
+   [value nil] or [nil throwable]), default `attempt` (every Exception).
+   For a monad that can't fail, use monad/arr."
+  ([m f]
+   (attempting m f attempt))
+  ([m f attempt]
+   (fn [& args]
+     (let [[value failure] (attempt (fn [] (apply f args)))]
+       (if failure
+         (throw-error m failure)
+         (monad/pure m value))))))

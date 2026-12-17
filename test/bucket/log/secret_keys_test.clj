@@ -4,7 +4,8 @@
             [bucket.wrap :as wrap]
             [clojure.pprint]
             [bucket.spouts.reserve]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [test-helpers :refer [printed]]))
 
 (defrecord Conn [host password-ish])
 
@@ -32,17 +33,18 @@
         (is (contains? secret/*secret-keys* ::token))
         (let [resp (wrap/wrap (fn [m] (count m)) (bucket/grab {::token "abc" :n 1}))]
           (is (= 2 (:value resp)))
-          (is (not (re-find #"abc" (:value (second (:logs resp)))))))
+          (is (not (re-find #"abc" (second (printed resp))))))
         (secret/unflag-keys! ::token ::other)
         (is (= before secret/*secret-keys*))
         (finally
           (alter-var-root #'secret/*secret-keys* (constantly before)))))))
 
-(deftest wrap-secret-keys-option
-  (testing ":secret-keys on wrap accepts any collection"
-    (let [resp (wrap/wrap {:secret-keys [:conn]} (fn [m] (:n m)) (bucket/grab {:conn "db://x" :n 5}))]
+(deftest wrap-flagged-keys
+  (testing "a flagged key is redacted from what wrap records"
+    (let [resp (binding [secret/*secret-keys* #{:conn}]
+                 (wrap/wrap (fn [m] (:n m)) (bucket/grab {:conn "db://x" :n 5})))]
       (is (= 5 (:value resp)))
-      (is (= "args: [{:conn <redacted>, :n 5}]" (:value (second (:logs resp))))))))
+      (is (= [{:conn '<redacted> :n 5}] (:value (second (:logs resp))))))))
 
 (deftest marked-values
   (testing "a marked value prints as <redacted> everywhere and derefs to the value"
@@ -53,14 +55,14 @@
       (is (= "plain" (secret/reveal "plain")))
       (is (identical? pw (secret/mark pw)))
       (is (= pw (secret/mark "hunter2")))))
-  (testing "wrap logs a marked argument as <redacted> and passes it unwrapped"
-    (let [resp (wrap/wrap (fn [user pw] (str user ":" (count pw)))
+  (testing "with :unmark-args :auto wrap logs a marked argument as <redacted> and passes it unwrapped"
+    (let [resp (wrap/wrap {:unmark-args :auto}
+                          (fn [user pw] (str user ":" (count pw)))
                           (bucket/grab "ann") (bucket/grab (secret/mark "correct horse")))]
       (is (= "ann:13" (:value resp)))
-      (is (= "args: [\"ann\" <redacted>]" (:value (second (:logs resp)))))))
-  (testing "with :unmark-args :never it arrives marked; secret/reveal works either way"
-    (let [resp (wrap/wrap {:unmark-args :never}
-                          (fn [user pw] (str user ":" (secret/secret? pw) ":" (count (secret/reveal pw))))
+      (is (= "args: [\"ann\" <redacted>]" (second (printed resp))))))
+  (testing "by default it arrives marked; secret/reveal works either way"
+    (let [resp (wrap/wrap (fn [user pw] (str user ":" (secret/secret? pw) ":" (count (secret/reveal pw))))
                           "ann" (secret/mark "correct horse"))]
       (is (= "ann:true:13" (:value resp)))))
   (testing "printed output inside a wrapped fn is redacted too"

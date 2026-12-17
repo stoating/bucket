@@ -32,10 +32,6 @@
   (is (= instrument/attempt (@#'instrument/attempt-for either instrument/attempt)))
   (is (= @#'instrument/run-plainly (@#'instrument/attempt-for writer-monad instrument/attempt))))
 
-(deftest outcome-in
-  (is (= [:right 3] (@#'instrument/outcome-in either [3 nil])))
-  (is (= [:left :bad] (@#'instrument/outcome-in either [nil :bad]))))
-
 (deftest instrument
   (testing "the result in the monad"
     (is (= [:right 3] ((instrument/instrument either +) 1 2)))
@@ -91,14 +87,14 @@
 (deftest call-capturing
   (testing "the outcome and the printed lines"
     (is (= [["x!" nil] ["shouting x"]]
-           (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-output? true}))))
+           (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-stdout? true}))))
   (testing "without capture, output goes to *out*"
     (is (= "shouting x\n"
-           (with-out-str (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-output? false})))))
+           (with-out-str (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-stdout? false})))))
   (testing "a failure keeps what was printed before it"
     (let [[[_ failure] printed] (@#'instrument/call-capturing (fn [] (println "before") (boom))
                                                               []
-                                                              {:attempt instrument/attempt :capture-output? true})]
+                                                              {:attempt instrument/attempt :capture-stdout? true})]
       (is (some? failure))
       (is (= ["before"] printed)))))
 
@@ -110,7 +106,7 @@
       "nothing is recorded after a failure"))
 
 (deftest run-call
-  (let [options (merge logged-options {:result (partial m/pure logged) :capture-output? true})]
+  (let [options (merge logged-options {:result (partial m/pure logged) :capture-stdout? true})]
     (is (= {:value "x!" :logs ["shouting x" "returning: \"x!\""]}
            (@#'instrument/run-call logged shout options ["x"])))
     (is (contains? (@#'instrument/run-call logged boom options []) :error))))
@@ -127,7 +123,7 @@
     (is (= "monad.instrument-test/shout" (:name options)))
     (is (= instrument/describe-event (:entry options)))
     (is (= [:right 1] ((:result options) 1)))
-    (is (true? (:capture-output? options)))
+    (is (true? (:capture-stdout? options)))
     (is (= instrument/attempt (:attempt options))))
   (is (= @#'instrument/run-plainly (:attempt (@#'instrument/traced-options writer-monad shout {})))
       "a monad that can't fail runs calls plainly")
@@ -165,9 +161,9 @@
       (is (= ["--> f" "args: [1]" "step's own" "returning: 2" "<-- f"]
              (:logs ((instrument/traced logged step {:name "f" :result unwrap}) 1))))))
 
-  (testing ":capture-output? false leaves the output alone"
+  (testing ":capture-stdout? false leaves the output alone"
     (is (= "shouting x\n"
-           (with-out-str ((instrument/traced logged shout {:capture-output? false}) "x")))))
+           (with-out-str ((instrument/traced logged shout {:capture-stdout? false}) "x")))))
 
   (testing "on the Bucket monad"
     (let [result ((instrument/traced bm/instance shout {:name "shout"}) "x")]

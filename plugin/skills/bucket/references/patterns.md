@@ -62,7 +62,7 @@ puts a failure in `:errors` with enough data to act on.
 (-> (checkout "apple:4")
     (b/stir-in add-shipping)                  ; plain function
     (b/pass (wrap charge-card))               ; existing code, traced
-    (spouts/spill :out :stdout))
+    (spouts/spill))
 ```
 
 Once a step fails, the rest are skipped and each skip is logged as
@@ -174,17 +174,18 @@ bad input without hiding bugs.
 ```clojure
 (defn -main [& paths]
   (-> (b/gather-with import-file paths)
-      (spouts/spill :dir "out/import" :name "nightly" :exit :fail)))
-;; out/import/<timestamp>-nightly.log, .err (when failed), -value.edn
+      (spouts/spill :file {:parts [:logs :errors :value] :path (spouts/path :dir "out/import" :name "nightly")}
+                    :error-exit 1)))
+;; out/import/<timestamp>-nightly-logs.jsonl, -errors.jsonl (when failed), -value.edn
 ;; exits with status 1 when anything failed
 ```
 
-`:exit :fail` calls `System/exit`, so use it only at the very end of a
+`:error-exit 1` calls `System/exit`, so use it only at the very end of a
 script. Never use it in a REPL, a library, or a test.
 
-`spill` prints a full stack trace for every exception error. That's right
-for a file, but too much for a console. Print a summary, put the details in
-files, then exit:
+`spill` prints 5 frames of each exception's stack trace. Files may want them
+all, a console less. Print a summary, put the details in files (every
+frame, with `:error-fn (error/standard :max-frames :all)`), then exit:
 
 ```clojure
 (defn report! [result]
@@ -196,8 +197,10 @@ files, then exit:
 (defn -main [& paths]
   (let [result (b/gather-with import-file paths)]
     (report! result)                                    ; short, for the console
-    (spouts/spill result :out :file :dir "logs/import"  ; everything, for later
-                  :name "nightly" :exit :fail)))
+    (spouts/spill result :stdout []                      ; everything, for later
+                  :file {:parts [:logs :errors :value] :path (spouts/path :dir "logs/import" :name "nightly")}
+                  :error-exit 1
+                  :error-fn (error/standard :max-frames :all))))
 ```
 
 ## 7. An HTTP handler or other long-running service
@@ -211,7 +214,7 @@ go:
   (if (some (fn [e] (= :not-found (:reason e))) errors) 404 422))
 
 (defn respond [bucket]
-  (spouts/spill bucket :out :none :log-out :stdout :format :json-lines)  ; one JSON line per entry
+  (spouts/spill bucket :stdout {:parts [:logs] :format :json-lines})  ; one JSON line per entry
   (if (b/failed? bucket)
     {:status (status-of (spouts/drain-errors bucket))
      :body   {:errors (map :message (spouts/drain-errors bucket))}}
@@ -281,9 +284,9 @@ writes and appears in exports.
 ## 11. Structured logs and traces
 
 ```clojure
-(spouts/spill b :out :stdout :value-out :none :format :json-lines)  ; pipe to a collector
-(spouts/spill b :out :file :format :ecs :dir "logs")                ; Elastic Common Schema
-(spouts/spill b :out :none :trace-out :file)                        ; OTLP spans of wrap/fill calls
+(spouts/spill b :stdout {:parts [:logs :errors] :format :json-lines})  ; pipe to a collector
+(spouts/spill b :stdout [] :file {:parts [:logs :errors] :format :ecs :path (spouts/path :dir "logs")})  ; Elastic Common Schema
+(spouts/spill b :stdout [] :file [:traces])                        ; OTLP spans of wrap/fill calls
 (bucket.export/traces b)                                            ; the same, as data
 ```
 
@@ -307,7 +310,7 @@ a span nested under its caller.
 - Ids and timestamps differ between runs. Compare values, error messages and
   log `:value`s, not whole buckets. If you must compare buckets, `dissoc`
   `:id` and strip `:time` from entries.
-- `spill` with default options writes files into the working directory.
-  In tests use `:out :none`, or `:out :stdout` inside `with-out-str`.
-- Wrap funnels in `b/with-funnels` so a failing test can't leave vars
-  funneled.
+- `spill` writes no files by default. In tests leave out `:file`, and use
+  `:stdout []` or `with-out-str` to keep the output quiet.
+- Wrap traces in `b/with-tracing` so a failing test can't leave vars
+  traced.

@@ -7,41 +7,58 @@
             [bucket.spouts.serialize :as serialize]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [test-helpers :refer [printed]]))
 
 (defn check-password [user pw] (and (= user "ann") (= pw "hunter2")))
 
-(defn- texts [b] (mapv :value (:logs b)))
+(defn- texts [b] (printed b))
 (defn- leaks? [b] (some (fn [x] (str/includes? x "hunter2")) (texts b)))
 
-(deftest wrap-unmarks-arguments
-  (testing "an ordinary function gets the real value; the args: line stays redacted"
-    (let [b (wrap/wrap check-password "ann" (secret/mark "hunter2"))]
-      (is (true? (:value b)))
-      (is (some #{"args: [\"ann\" <redacted>]"} (texts b)))))
-  (testing "at any depth of maps, vectors, sets and lists"
-    (let [b (wrap/wrap (fn [cfg] (check-password (:user cfg) (first (:pws cfg))))
-                       {:user "ann" :pws [(secret/mark "hunter2")]})]
-      (is (true? (:value b)))))
+(defn- wrap-unmarking
+  "wrap with :unmark-args :auto: marked arguments reach f unwrapped."
+  [f & args]
+  (apply wrap/wrap {:unmark-args :auto} f args))
 
-  (testing "lazy sequences are left alone (not realized, not unwrapped)"
-    (let [xs (map identity [(secret/mark "hunter2")])
-          b (wrap/wrap (fn [x] (identical? xs x)) xs)]
-      (is (true? (:value b)))))
-  (testing ":unmark-args :never passes them marked"
-    (let [b (wrap/wrap {:unmark-args :never} check-password "ann" (secret/mark "hunter2"))]
-      (is (false? (:value b))))
+(deftest wrap-leaves-arguments-marked-by-default
+  (testing "by default f gets the marked value: nothing to leak"
+    (let [b (wrap/wrap check-password "ann" (secret/mark "hunter2"))]
+      (is (false? (:value b)))
+      (is (some #{"args: [\"ann\" <redacted>]"} (texts b)))))
+  (testing "a function returning or keeping it keeps it marked"
+    (let [b (wrap/wrap (fn [p] {:token p}) (secret/mark "hunter2"))]
+      (is (secret/secret? (:token (:value b))))
+      (is (not (str/includes? (pr-str (:value b)) "hunter2")))))
+  (testing "secret/reveal gets the text where it is used"
+    (is (true? (:value (wrap/wrap (fn [user pw] (check-password user (secret/reveal pw)))
+                                  "ann" (secret/mark "hunter2"))))))
+  (testing ":unmark-args is checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unmark-args"
                           (wrap/wrap {:unmark-args :yes} identity 1)))))
 
+(deftest wrap-unmarks-arguments-when-asked
+  (testing "an ordinary function gets the real value; the args: line stays redacted"
+    (let [b (wrap-unmarking check-password "ann" (secret/mark "hunter2"))]
+      (is (true? (:value b)))
+      (is (some #{"args: [\"ann\" <redacted>]"} (texts b)))))
+  (testing "at any depth of maps, vectors, sets and lists"
+    (let [b (wrap-unmarking (fn [cfg] (check-password (:user cfg) (first (:pws cfg))))
+                            {:user "ann" :pws [(secret/mark "hunter2")]})]
+      (is (true? (:value b)))))
+  (testing "lazy sequences are left alone (not realized, not unwrapped)"
+    (let [xs (map identity [(secret/mark "hunter2")])
+          b (wrap-unmarking (fn [x] (identical? xs x)) xs)]
+      (is (true? (:value b))))))
+
 (deftest revealed-values-stay-hidden
+  ;; with :unmark-args :auto, the text is hidden from what is recorded during the call
   (let [pw (secret/mark "hunter2")]
     (testing "printed output"
-      (let [b (wrap/wrap (fn [p] (println "logging in with" p "and" (str p "!"))) pw)]
+      (let [b (wrap-unmarking (fn [p] (println "logging in with" p "and" (str p "!"))) pw)]
         (is (some #{"logging in with <redacted> and <redacted>!"} (texts b)))
         (is (not (leaks? b)))))
     (testing "the returning: line (the value itself is the function's result)"
-      (let [b (wrap/wrap identity pw)]
+      (let [b (wrap-unmarking identity pw)]
         (is (some #{"returning: <redacted>"} (texts b)))
         (is (= "hunter2" (:value b)))))
     (testing "long secrets aren't cut before hiding, so no prefix survives"
@@ -49,12 +66,12 @@
             b (wrap/wrap (fn [p] {:token p}) (secret/mark long-pw))]
         (is (not-any? (fn [x] (str/includes? x "kkkk")) (texts b)))))
     (testing "nested wrap calls that receive the plain value"
-      (let [b (wrap/wrap (fn [p] (wrap/wrap check-password "ann" p)) pw)]
+      (let [b (wrap-unmarking (fn [p] (wrap/wrap check-password "ann" p)) pw)]
         (is (true? (:value b)))
         (is (some #{"args: [\"ann\" <redacted>]"} (texts b)))
         (is (not (leaks? b)))))
     (testing "errors: message, data, ex-data and stack trace"
-      (let [b (wrap/wrap (fn [p] (throw (ex-info (str "bad password " p) {:pw p}))) pw)
+      (let [b (wrap-unmarking (fn [p] (throw (ex-info (str "bad password " p) {:pw p}))) pw)
             e (first (:errors b))
             printed (with-out-str (bucket/print b :out :stdout))]
         (is (bucket/failed? b))
@@ -66,16 +83,17 @@
         (is (not (str/includes? (error-print/errors-text (:errors b)) "hunter2")))
         (is (not (str/includes? printed "hunter2")))))
     (testing "short secrets are hidden only as whole values"
-      (let [b (wrap/wrap (fn [p] (println "pin" p "in about") p) (secret/mark "ab"))]
+      (let [b (wrap-unmarking (fn [p] (println "pin" p "in about") p) (secret/mark "ab"))]
         (is (some #{"pin ab in about"} (texts b)))
         (is (some #{"returning: <redacted>"} (texts b)))))
     (testing "nothing is hidden after the call"
-      (wrap/wrap identity pw)
+      (wrap-unmarking identity pw)
       (is (= ["hunter2"] (texts (log/log (bucket/grab 1) "hunter2")))))))
 
-(deftest bucketize-unmarks-arguments
-  (let [check (bucket/bucketize check-password)]
-    (is (true? (:value (check "ann" (secret/mark "hunter2")))))
-    (let [b ((bucket/bucketize (fn [p] (throw (ex-info (str "bad " p) {})))) (secret/mark "hunter2"))]
-      (is (= "bad <redacted>" (:message (first (:errors b))))))
-    (is (false? (:value ((bucket/bucketize check-password :unmark-args :never) "ann" (secret/mark "hunter2")))))))
+(deftest bucketize-leaves-arguments-marked
+  (testing "bucketize is the bare lift: marked arguments reach f marked"
+    (is (false? (:value ((bucket/bucketize check-password) "ann" (secret/mark "hunter2"))))))
+  (testing "lifting a step that unmarks unwraps them, and hides them from its errors"
+    (is (true? (:value ((bucket/bucketize (bucket/step check-password :unmark-args :auto)) "ann" (secret/mark "hunter2")))))
+    (let [b ((bucket/bucketize (bucket/step (fn [p] (throw (ex-info (str "bad " p) {}))) :unmark-args :auto)) (secret/mark "hunter2"))]
+      (is (= "bad <redacted>" (:message (first (:errors b))))))))

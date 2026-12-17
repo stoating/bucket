@@ -8,6 +8,22 @@
             [bucket.log.secret :as secret]
             [clojure.string :as str]))
 
+(defn check-error-exit!
+  "Throw unless `status` is nil or an exit status, 0 to 255."
+  [op status]
+  (when-not (or (nil? status) (and (int? status) (<= 0 status 255)))
+    (throw (ex-info (str op ": :error-exit must be an exit status from 0 to 255, or nil to keep running, got "
+                         (pr-str status))
+                    {:op op :error-exit status})))
+  status)
+
+(defn exit!
+  "End the process with `status`; nil does nothing. For a bucket that has errors."
+  [status]
+  (when status
+    (println (str "exit with status " status))
+    (System/exit status)))
+
 (defn- detail-lines
   "The indented lines under an error's heading: where it came from, its
    cause, its data and ex-data (redacted), and its stack trace."

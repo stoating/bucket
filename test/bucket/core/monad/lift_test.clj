@@ -1,11 +1,8 @@
 (ns bucket.core.monad.lift-test
-  (:require [bucket :as bucket]
-            [bucket.core.step :as step]
-            [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [test-helpers :refer [without-skips]]
+            [bucket :as bucket]
+            [clojure.test :refer [deftest is testing]]
             [bucket.core.monad :as monad]))
-
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [step/*log-skips?* false] (t))))
 
 (deftest lift-basic
   (testing "lifted function applied"
@@ -22,6 +19,6 @@
   (testing "lifted function on error"
     (let [err (bucket/grab nil :errors [{:message "nope"}])
           f (monad/lift inc)
-          r (f err)]
+          r (without-skips (f err))]
       (is (= err r)
           "lifted function short-circuits on error"))))

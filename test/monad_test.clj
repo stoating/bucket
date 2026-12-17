@@ -68,3 +68,12 @@
           g (fn [x] (type/make "test" {:value x :errors ["boom"]}))]
       (check-laws bm/instance same? 21 f g)
       (check-laws bm/instance same? 21 g f))))
+
+(deftest arr
+  (testing "a plain function as a Kleisli arrow"
+    (is (= [:just 3] ((m/arr maybe +) 1 2))))
+  (testing "composing arrows composes the functions"
+    (let [f inc
+          g (fn [x] (* 2 x))]
+      (is (= ((m/arr maybe (comp g f)) 5)
+             ((m/>=> maybe (m/arr maybe f) (m/arr maybe g)) 5))))))

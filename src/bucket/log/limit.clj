@@ -1,5 +1,6 @@
 (ns bucket.log.limit
-  "Size limits for values written into logs (wrap's args: and returning: lines).
+  "Size limits for values written into logs (the args: and returning: lines of
+   wrap and fill).
 
    A value is cut down before it is printed, so huge or infinite values stay
    cheap to log:
@@ -17,15 +18,17 @@
              exists). Logging never runs your code.
    - :shown  realize as much as is shown (up to :max-items per sequence)
    - :all    realize the whole value first (hangs on an infinite sequence)
-   With :shown and :all, wrap realizes inside its error catcher, so an
-   exception thrown while realizing becomes a bucket error. Reference types
-   (future, promise, delay, atom) are never forced; they print their state.
-   Per-value :realize is unreliable for lazy seqs: attaching metadata to one
-   (with-limits) realizes its first chunk. Use the per-call or per-line options.
+   Values are realized when they are recorded (see `kept`), with the :realize
+   of `*limits*`; wrap does it inside its error catcher, so an exception
+   thrown while realizing becomes a bucket error. Reference types (future,
+   promise, delay) are never forced; they print their state. Per-value
+   :realize is unreliable for lazy seqs: attaching metadata to one
+   (with-limits) realizes its first chunk. Bind `*limits*` instead.
 
    A limit set to nil is off. Limits come from, in increasing priority:
    1. `*limits*` (defaults below; bind or alter-var-root it to change them)
-   2. wrap's :log-limits (both lines), then :args-limits / :return-limits
+   2. the log function's, when the logs are printed (bucket.log/limited, or
+      the :limits of bucket.log/standard)
    3. metadata on a value: (with-limits v {...}) or (unlimited v), which
       applies to that value and everything inside it
    At levels 2 and 3, a map overrides the given keys and `false` turns all
@@ -249,6 +252,12 @@
          (apply list))
     unrealized-whole))
 
+(defn- limit-tagged
+  "A tagged literal (#atom {:n 1}, see bucket.wrap.recorder/snapshot) with its
+   form cut down by `limit-form`, at the same depth: the tag prints in front of it."
+  [x limit-form]
+  (tagged-literal (:tag x) (limit-form (:form x))))
+
 (defn limit
   "Return a copy of `x` cut down to `limits` (see namespace doc), ready to be
    printed. Lazy sequences are realized only as :realize allows."
@@ -260,6 +269,7 @@
      (cond
        (nil? limits) x
        (string? x) (limit-string x limits)
+       (tagged-literal? x) (limit-tagged x (fn [form] (limit form limits depth)))
        (not (collection? x)) x
        (too-deep? depth limits) depth-marker
        (record? x) (limit-record x sub)   ; before map?: records are maps
@@ -286,22 +296,32 @@
     (str (subs s 0 max-chars) "...+" (- (count s) max-chars) " chars")
     s))
 
+(defn- entry-limits
+  "The limits for the printed entry as a whole (its :max-lines and
+   :max-chars): `limits`, with `x`'s own (with-limits, unlimited) on top,
+   since they apply to x and everything inside it. nil stays nil (none)."
+  [x limits]
+  (when limits
+    (own-limits x limits)))
+
 (defn render
   "Print `x` for a log entry within `limits` (nil: none): realize it fully if
    :realize is :all, cut it down, apply `prepare` (e.g. secret redaction) to
    the cut-down copy, print it with `print-fn` (value -> string), then cap
-   lines and characters. May throw while realizing (see :realize)."
+   lines and characters, with x's own limits on top for those too. May
+   throw while realizing (see :realize)."
   [x limits prepare print-fn]
   (when (= :all (:realize limits)) (realize-all x))
-  (let [lines (-> (cond-> x
+  (let [whole (entry-limits x limits)
+        lines (-> (cond-> x
                     limits (limit limits))
                   prepare
                   print-fn
                   str/split-lines
                   vec
-                  (cap-lines (:max-lines limits)))]
+                  (cap-lines (:max-lines whole)))]
     (-> (str/join "\n" lines)
-        (cap-chars (:max-chars limits)))))
+        (cap-chars (:max-chars whole)))))
 
 (defn printable
   "`x` ready for a full printout (spill's bucket and meta output): no size
@@ -309,3 +329,43 @@
    allows (by default not at all)."
   [x]
   (limit x (layer *limits* false)))
+
+;;; what a log entry keeps of a value: cut down only when printed
+
+(defn- keep-meta
+  "`copy` with the metadata of `x`, so x's own limits (with-limits, unlimited)
+   still apply when the copy is printed."
+  [x copy]
+  (if (instance? clojure.lang.IObj copy)
+    (with-meta copy (meta x))
+    copy))
+
+(defn- kept-seq
+  "The part of sequence `xs` a log entry keeps, per :realize (see `kept`)."
+  [xs sub {:keys [realize max-items]}]
+  (case (or realize :never)
+    :never (limit-realized-part xs sub {:max-items nil})
+    :shown (limit-seq xs sub {:max-items max-items})
+    :all (limit-seq xs sub {:max-items nil})))
+
+(defn- kept-copy
+  "`x` copied as `kept` says, collections rebuilt with their metadata."
+  [x limits]
+  (let [sub (fn [child] (kept-copy child limits))]
+    (cond
+      (map-entry? x) (clojure.lang.MapEntry. (sub (key x)) (sub (val x)))
+      (record? x) (limit-record x sub)
+      (map? x) (into (empty x) (map (fn [[k v]] [(sub k) (sub v)])) x)
+      (or (vector? x) (set? x)) (into (empty x) (map sub) x)
+      (seq? x) (keep-meta x (kept-seq x sub limits))
+      :else x)))
+
+(defn kept
+  "A copy of `x` for a log entry to keep, cut down only when it is printed: no
+   size limits, and every collection keeps its own limits (metadata). Lazy
+   sequences are realized only as `limits`'s :realize allows: :never keeps the
+   part that exists, :shown realizes up to :max-items of each, :all realizes
+   everything (and hangs on an infinite sequence). May throw while realizing."
+  [x limits]
+  (when (= :all (:realize limits)) (realize-all x))
+  (kept-copy x limits))

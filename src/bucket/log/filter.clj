@@ -109,6 +109,15 @@
       (opts/check-choice! fn-name :level (keys level-order) target)))
   spec)
 
+(defn check-criteria!
+  "Throw unless `specs` (a map of criterion to [comparison target]) holds only
+   known criteria, each valid (see `check-criterion!`). Returns `specs`."
+  [fn-name specs]
+  (opts/check! fn-name (set (keys criteria)) specs)
+  (doseq [[criterion spec] specs]
+    (check-criterion! fn-name criterion spec))
+  specs)
+
 (defn keep-matching
   "The entries of `logs` that meet every criterion in `specs`, a map like
    {:level [:gte :info] :value [:neq #\"heartbeat\"]}. No criteria keep every entry."

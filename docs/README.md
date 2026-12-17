@@ -12,7 +12,7 @@ library:
    to expect in the output.
 4. **The monad underneath** (only for functions built on a monad operation:
    `grab`, `pass`, `stir-in`, `consolidate`, `brigade`, `gather`,
-   `gather-with`, `bucketize`, `wrap`, `wrap-ns`): the plain operation from
+   `gather-with`, `bucketize`, `step`, `trace`, `wrap`, `wrap-ns`): the plain operation from
    [src/monad.clj](../src/monad.clj) next to the bucket version, on the same
    input, and what the bucket version adds that isn't part of the monad.
 5. **Before**: the legacy code called as it is, with everything it prints,
@@ -56,13 +56,13 @@ unless its first argument is a bucket, which it then continues.
 ```clojure no-run
 (-> (b/grab ann)                  ;; a new bucket holding Ann
     (b/pass signup/check-email)   ;; run check-email on the contents; pour its result and logs into this bucket
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ```
 
 ## Seeing a whole bucket
 
 The examples end with [`spill`](spill.md), as a program would:
-`(spouts/spill bucket :out :stdout)` prints the bucket's logs (with a
+`(spouts/spill bucket)` prints the bucket's logs (with a
 timestamp and level), then its errors, then its value, and returns the
 value. So the output under each example is everything the bucket holds.
 
@@ -79,6 +79,9 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
   their kinds, what happens to exceptions, combining meta
 - [Logging](logging.md): log levels, nesting and filtering
 - [Secrets](secrets.md): keep passwords and tokens out of every log
+- [Legacy and bucket code, side by side](side-by-side.md): `pass`,
+  `stir-in` and `fill` on plain functions and on steps, and what each puts
+  in the bucket
 
 **Making and checking buckets**
 - [`grab`](grab.md): put a value in a bucket
@@ -91,6 +94,10 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
 - [`stir-in`](stir-in.md): apply a plain function
 - [`brigade`](brigade.md): line steps up into one
 - [`consolidate`](consolidate.md): flatten a bucket of a bucket
+- [`step`](step.md): make a plain function a step (printed lines as
+  logs, exceptions as errors)
+- [`trace`](trace.md): record a step's calls (`-->`, `args:`,
+  `returning:`, `<--`)
 - [`bucketize`](bucketize.md): make a plain function take buckets
 - [`recover`](recover.md): handle a failure, or with `:when` only the
   ones you expect
@@ -120,8 +127,8 @@ Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `exp
 - [Instrumenting a file](instrumenting-a-file.md): some functions as
   bucket steps, others as another monad (a walkthrough)
 - [`fill`](fill.md): trace a call without changing the code
-- [`funnel!` / `unfunnel!`](funnel.md): choose what `fill` traces
-- [`with-funnels`](with-funnels.md): funnel for the length of one call
+- [`trace!` / `untrace!`](trace-vars.md): choose what `fill` traces
+- [`with-tracing`](with-tracing.md): trace for the length of one call
 
 ## Keeping the pages correct
 

@@ -107,7 +107,7 @@
     (let [b (bucket/grab {:a 1} :name "n")
           res (bucket/consolidate b)]
       (is (bucket/failed? res))
-      (is (re-find #"must be a bucket" (:message (first (:errors res)))))
+      (is (re-find #"consolidate: the value is clojure.lang.PersistentArrayMap, not a bucket, so there is nothing to flatten" (:message (first (:errors res)))))
       (is (= (:id b) (:id res)))
       (is (= "n" (:name res)))
       (is (nil? (:value res))))))

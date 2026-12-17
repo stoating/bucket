@@ -37,7 +37,11 @@ It builds a map from the bucket:
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
+;;   email ok for Dee
+;;   age ok for Dee
 ;;   creating account for Dee
 ```
 
@@ -46,11 +50,11 @@ It builds a map from the bucket:
 ```clojure
 (-> (wrap legacy/register-all [ann dee])  ;; call register-all: a new bucket with the result and trace
     reserve/summarize)                    ;; describe it in a small map
-;; => {:id "...", :meta {}, :log-count 6, :error-count 0, :value-type :vector}
+;; => {:id "...", :meta {}, :log-count 10, :error-count 0, :value-type :vector}
 
 (-> (wrap legacy/register-all [ann bob])  ;; call register-all: a failed bucket with the trace
     reserve/summarize)                    ;; describe it in a small map
-;; => {:id "...", :meta {}, :log-count 4, :error-count 1, :value-type :nil}
+;; => {:id "...", :meta {}, :log-count 6, :error-count 1, :value-type :nil}
 ```
 
 The logs counted are the `-->`, `args:`, printed and `<--` lines of the

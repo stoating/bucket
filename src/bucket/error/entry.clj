@@ -144,9 +144,20 @@
   [entry]
   (= :misuse (:kind entry)))
 
-(defn- scrub-strings [entry]
+(defn hidden-strings
+  "The strings `entry` hides (see ::scrub), a set."
+  [entry]
   (let [sc (::scrub entry)]
     (if (secret/secret? sc) @sc #{})))
+
+(defn scrub-text
+  "Text about `entry`'s exception with the entry's hidden strings replaced,
+   and what looks like a secret in it redacted (see
+   bucket.log.secret/hide-secret-text)."
+  [entry s]
+  (some->> s
+           (secret/scrub-with (hidden-strings entry))
+           secret/hide-secret-text))
 
 (defn printable
   "`entry` ready to be printed whole: when it hides strings (see ::scrub), its
@@ -155,19 +166,14 @@
   [entry]
   (if-let [exception (and (::scrub entry) (:exception entry))]
     (-> entry
-        (dissoc ::scrub)
+        (dissoc ::scrub ::max-frames)
         (assoc :exception {:class (-> exception
                                       class
                                       .getName)
                            :message (->> exception
                                          ex-message
-                                         (secret/scrub-with (scrub-strings entry)))}))
-    (dissoc entry ::scrub)))
-
-(defn scrub-text
-  "Text about `entry`'s exception with the entry's hidden strings replaced."
-  [entry s]
-  (secret/scrub-with (scrub-strings entry) s))
+                                         (scrub-text entry))}))
+    (dissoc entry ::scrub ::max-frames)))
 
 (defn exception-message
   "The message of `t` (the entry's exception or one of its causes), with the
@@ -179,7 +185,7 @@
   "The ex-data of `t` (the entry's exception or one of its causes), with the
    entry's hidden strings replaced."
   [entry t]
-  (secret/scrub-data (scrub-strings entry) (ex-data t)))
+  (secret/scrub-data (hidden-strings entry) (ex-data t)))
 
 (defn- not-a-vector-error
   "The ex-info thrown when :errors isn't a vector: names the type given."
@@ -202,12 +208,45 @@
     (sequential? errors) (mapv make errors)
     :else (throw (not-a-vector-error errors))))
 
+(defn check-max-frames!
+  "Throw unless `max-frames` is a whole number, or :all (every frame)."
+  [op max-frames]
+  (when-not (or (= :all max-frames) (nat-int? max-frames))
+    (throw (ex-info (str op ": :max-frames must be a whole number, or :all for every frame, got "
+                         (pr-str max-frames))
+                    {:option :max-frames :value max-frames}))))
+
+(defn limit-frames
+  "`entry`, printing at most `max-frames` frames of its exception's stack
+   trace wherever it is printed or exported (see `stacktrace`); nil prints
+   every frame. The entry keeps its exception unchanged."
+  [max-frames entry]
+  (if (nil? max-frames)
+    (dissoc entry ::max-frames)
+    (assoc entry ::max-frames max-frames)))
+
+(defn- frames-cut?
+  "Does `max-frames` leave out some of the `frames` of a stack trace?"
+  [max-frames frames]
+  (and (some? max-frames)
+       (< max-frames frames)))
+
+(defn- stack-text
+  "The printed stack trace of `exception`: every frame, or the first
+   `max-frames` and a line counting the rest."
+  [exception max-frames]
+  (let [frames (count (.getStackTrace ^Throwable exception))]
+    (if (frames-cut? max-frames frames)
+      (str (with-out-str (st/print-stack-trace exception max-frames))
+           "    ... " (- frames max-frames) " more frames\n")
+      (with-out-str (st/print-stack-trace exception)))))
+
 (defn stacktrace
-  "Stack trace text for an entry's exception, or nil."
+  "Stack trace text for an entry's exception, or nil: every frame, or as
+   many as `limit-frames` allows."
   [{:keys [exception] :as entry}]
   (when exception
-    (->> (st/print-stack-trace exception)
-         with-out-str
+    (->> (stack-text exception (::max-frames entry))
          (scrub-text entry))))
 
 (defn describe

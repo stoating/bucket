@@ -17,18 +17,18 @@
   (testing "spill prints logs to stdout and returns value"
     (let [resp (monad/pure :ok :logs (sample-logs))
           out-str (with-out-str
-                    (let [ret (spouts/spill resp :out :none :log-out :stdout :dir th/test-temp-root)]
+                    (let [ret (spouts/spill resp :stdout [:logs])]
                       (is (= :ok ret))))]
       (is (re-find #"INFO" out-str))
       (is (re-find #"WARNING" out-str)
           "spill prints all log levels and returns the bucket value"))))
 
 (deftest spill-handles-error-without-exit-when-nil
-  (testing "spill handles errors gracefully when :require-value is false"
+  (testing "spill handles errors gracefully when :throw-on-nil? is false"
     (let [e (ex-info "boom" {})
           resp (bucket/grab nil :errors [{:exception e :message (ex-message e)}])
           out-str (with-out-str
-                    (let [ret (spouts/spill resp :out :stdout :meta-out :none :dir th/test-temp-root :exit :continue :require-value false)]
+                    (let [ret (spouts/spill resp :throw-on-nil? false)]
                       (is (nil? ret))))]
       (is (re-find #"error 1/1 \(reported\): ExceptionInfo: boom" out-str)
           "spill prints error information and returns nil without exiting"))))

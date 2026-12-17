@@ -69,3 +69,8 @@
                           (entry/append {:value "--> f" :call (entry/call-marker :enter "f")})
                           (entry/append {:value "inside"}))
                       (map :depth))))))
+
+(deftest set-keys
+  (is (= {:kind :exit :caller "g"}
+         (@#'entry/set-keys {:kind :exit :caller "g" :threw? false :passed? nil :other 1}
+                            entry/recorded-keys))))

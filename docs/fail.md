@@ -43,6 +43,8 @@ over 50 need a second check, and the old code doesn't know about it:
 (legacy/register dee)
 ;; => {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;; prints:
+;;   email ok for Dee
+;;   age ok for Dee
 ;;   creating account for Dee
 ```
 
@@ -60,16 +62,18 @@ broken:
 
 (-> (wrap legacy/register dee)    ;; call register: a new bucket with the result and trace
     needs-second-check            ;; over 50: failed
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register
 ;;   ... INFO    :    args: [{:name "Dee", :email "dee@example.com", :age 52}]
+;;   ... INFO    :    email ok for Dee
+;;   ... INFO    :    age ok for Dee
 ;;   ... INFO    :    creating account for Dee
 ;;   ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ;;   ... INFO    :<-- legacy.signup/register
 ;;   error 1/1 (reported): users over 50 need a second check
-;;     data: {:name "Dee"}
+;;   data: {:name "Dee"}
 ;;   === Bucket Value ===
 ;;   nil
 ```
@@ -81,11 +85,13 @@ who wasn't checked. A younger user passes through unchanged:
 ```clojure
 (-> (wrap legacy/register ann)    ;; call register: a new bucket with the result and trace
     needs-second-check            ;; 50 or under: unchanged
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;   ... INFO    :<-- legacy.signup/register
@@ -105,12 +111,12 @@ you are building:
 
 (-> (signup/register dee)         ;; a bucket: Dee, checked and registered
     (b/pass second-check)         ;; run second-check on the contents; pour its error into this bucket
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Dee
 ;;   ... INFO    :age ok for Dee
-;;   ... INFO    :created account for Dee
+;;   ... INFO    :creating account for Dee
 ;;   error 1/1 (reported): users over 50 need a second check
 ;;   === Bucket Value ===
 ;;   nil

@@ -1,12 +1,9 @@
 (ns bucket.core.monad.laws.right-identity-test
-  (:require [bucket :as bucket]
-            [bucket.core.step :as step]
-            [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [test-helpers :refer [without-skips]]
+            [bucket :as bucket]
+            [clojure.test :refer [deftest is testing]]
             [bucket.core.monad :as monad])
   (:import [java.time Instant]))
-
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [step/*log-skips?* false] (t))))
 
 (deftest right-identity
   (testing "m >>= pure equals m (success case)"
@@ -25,6 +22,6 @@
 
   (testing "m >>= pure equals m (error case)"
     (let [err (bucket/grab nil :errors [{:message "bad"}])
-          r (monad/bind err monad/pure)]
+          r (without-skips (monad/bind err monad/pure))]
       (is (= err r)
           "right identity holds for error cases"))))

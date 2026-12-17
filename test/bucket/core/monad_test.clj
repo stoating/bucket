@@ -1,7 +1,7 @@
 (ns bucket.core.monad-test
-  (:require [bucket :as bucket]
-            [bucket.core.step :as step]
-            [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [test-helpers :refer [without-skips]]
+            [bucket :as bucket]
+            [clojure.test :refer [deftest is testing]]
             [bucket.core.monad :as monad]
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
@@ -9,9 +9,6 @@
             [monad.error :as error]
             [monad.writer :as writer])
   (:import [java.time Instant]))
-
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [step/*log-skips?* false] (t))))
 
 (deftest pure-and-bind
   (testing "pure wraps values and optional logs"
@@ -55,7 +52,7 @@
   (testing "bind short-circuits on error"
     (let [err (bucket/grab nil :errors [{:message "boom"}])
           res (monad/bind err (fn [_] (monad/pure :never)))]
-      (is (= err res)
+      (is (= err (without-skips res))
           "bind returns error immediately without executing function"))))
 
 (deftest fmap-and-lift
@@ -91,8 +88,8 @@
     (let [err (bucket/grab nil :errors [{:message "bad"}])
           res1 (monad/fmap err inc)
           res2 ((monad/lift inc) err)]
-      (is (= err res1))
-      (is (= err res2)
+      (is (= err (without-skips res1)))
+      (is (= err (without-skips res2))
           "fmap and lift propagate errors without applying function"))))
 
 (deftest join-sequence-and-mapm
@@ -174,7 +171,7 @@
     (let [bad (fn [_] (bucket/grab nil :errors [{:message "bad"}]))
           never (fn [_] (monad/pure :never))
           h (monad/>> bad never)
-          r (h :x)]
+          r (without-skips (h :x))]
       (is (= {:id (:id r)
               :meta {}
               :value nil
@@ -319,7 +316,8 @@
     (let [mon (@#'monad/fail-fast-monad "gather")]
       (is (= "gather" (:op mon)))
       (is (false? (:log-skip? mon)))
-      (is (= "gather: the step must return a bucket (use grab), but it returned java.lang.Long"
+      (is (= (str "gather: clojure.core/inc returned java.lang.Long, not a bucket. A step must return a bucket:"
+                  " make a plain function a step with b/step or b/wrap")
              (-> (m/bind mon (bucket/grab 1) inc)
                  :errors
                  first
@@ -327,14 +325,14 @@
 
 (deftest lift-fail-fast
   (testing "the generic monad/lift: a new bucket of f's result"
-    (is (= 3 (:value (@#'monad/lift-fail-fast + [(bucket/grab 1) (bucket/grab 2)])))))
+    (is (= 3 (:value (@#'monad/lift-fail-fast "bucketize" true + [(bucket/grab 1) (bucket/grab 2)])))))
   (testing "only the first failed argument's errors, and no skip log"
-    (let [result (@#'monad/lift-fail-fast + [(bucket/grab nil :errors ["a"]) (bucket/grab nil :errors ["b"])])]
+    (let [result (@#'monad/lift-fail-fast "bucketize" true + [(bucket/grab nil :errors ["a"]) (bucket/grab nil :errors ["b"])])]
       (is (= ["a"] (map :message (:errors result))))
       (is (empty? (:logs result)))))
   (testing "a non-bucket argument throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 2 is not a bucket"
-                          (@#'monad/lift-fail-fast + [(bucket/grab 1) 2])))))
+                          (@#'monad/lift-fail-fast "bucketize" true + [(bucket/grab 1) 2])))))
 
 (deftest not-a-function-error
   (let [error (@#'monad/not-a-function-error ":explain" "why")]
@@ -343,7 +341,7 @@
 
 (deftest check-check-opts!
   (let [check-check-opts! @#'monad/check-check-opts!]
-    (is (nil? (check-check-opts! pos? {:explain str :message "m" :log-skip? false})))
+    (is (nil? (check-check-opts! pos? {:explain str :message "m"})))
     (is (nil? (check-check-opts! :email {})) "keywords and sets are predicates too")
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"the predicate must be a function" (check-check-opts! 1 {})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":explain must be a function" (check-check-opts! pos? {:explain 1})))

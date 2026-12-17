@@ -1,12 +1,9 @@
 (ns bucket.core.monad.bind-test
-  (:require [bucket :as bucket]
-            [bucket.core.step :as step]
-            [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [test-helpers :refer [without-skips]]
+            [bucket :as bucket]
+            [clojure.test :refer [deftest is testing]]
             [bucket.core.monad :as monad])
   (:import [java.time Instant]))
-
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [step/*log-skips?* false] (t))))
 
 (deftest bind-basic
   (testing "single monadic step"
@@ -63,7 +60,7 @@
   (testing "error stops computation"
     (let [err (bucket/grab nil :errors [{:message "bad"}])
           res (monad/bind err (fn [_] (monad/pure :never)))]
-      (is (= err res)
+      (is (= err (without-skips res))
           "bind short-circuits on error without calling function")))
 
   (testing "error with prior logs retained"

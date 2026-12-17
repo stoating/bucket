@@ -54,7 +54,10 @@ Registering users one by one, the legacy way to collect failures is a
 ;; => [{:user "Bob", :message "no email for Bob"}
 ;;     {:user "Cy", :message "Cy is under 18"}]
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
+;;   email ok for Cy
 ```
 
 Each failure is a message, and the stack trace and data are gone.
@@ -70,7 +73,7 @@ tag leads back to the user:
 (def results (map (fn [user] (wrap legacy/register user)) users))  ;; one bucket per user
 
 (-> (reserve/collect-errors results)  ;; every bucket's errors, each tagged with its bucket's id
-    (error/handle :out :stdout))      ;; print them as spill would
+    (error/handle :out :stdout))  ;; print them as spill would
 ;; prints:
 ;;   error 1/2 (thrown): ExceptionInfo: no email for Bob
 ;;     from bucket: ...

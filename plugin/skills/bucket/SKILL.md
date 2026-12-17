@@ -1,6 +1,6 @@
 ---
 name: bucket
-description: Guide for the Bucket Clojure library (io.github.stoating/bucket), a beginner-friendly monad that carries a value with its logs, errors and metadata. Takes a user from "how could I use buckets in this program?" through an adoption plan and the implementation to testing and monitoring the new behaviour, and helps with writing bucket code day to day. Use this skill whenever code requires `bucket`, `bucket.wrap`, `bucket.spouts` or `bucket.log`, or mentions grab, pass, stir-in, brigade, gather, gather-with, recover, spill, wrap, wrap-ns, funnel!, fill or drain-value. Also use it when a Clojure user wants errors as values instead of exceptions, wants every failure of a batch rather than the first, wants to trace or log what existing or legacy Clojure code does without rewriting it, wants to replace try/catch or {:ok/:error} plumbing in a pipeline, or wants logs and traces exported as JSON lines, ECS or OpenTelemetry from Clojure, even if they don't name bucket.
+description: Guide for the Bucket Clojure library (io.github.stoating/bucket), a beginner-friendly monad that carries a value with its logs, errors and metadata. Takes a user from "how could I use buckets in this program?" through an adoption plan and the implementation to testing and monitoring the new behaviour, and helps with writing bucket code day to day. Use this skill whenever code requires `bucket`, `bucket.wrap`, `bucket.spouts` or `bucket.log`, or mentions grab, pass, stir-in, brigade, gather, gather-with, recover, spill, wrap, wrap-ns, trace!, fill or drain-value. Also use it when a Clojure user wants errors as values instead of exceptions, wants every failure of a batch rather than the first, wants to trace or log what existing or legacy Clojure code does without rewriting it, wants to replace try/catch or {:ok/:error} plumbing in a pipeline, or wants logs and traces exported as JSON lines, ECS or OpenTelemetry from Clojure, even if they don't name bucket.
 ---
 
 # Bucket
@@ -105,8 +105,16 @@ question.
    production doesn't depend on it.
 2. **Check the installed version.** Bucket is pre-1.0 and breaks its API
    freely. This skill describes bucket 0.1.0, as of December 2026; the
-   newest additions it knows are `b/check`, the `:invalid` error kind
-   (`bucket.error/invalid?`) and running in babashka. The version is in the
+   newest additions it knows are log functions (`log/standard` and its
+   parts, spill's and log/print's `:log-fn`) and recording functions
+   (`bucket.record/standard`, wrap's and fill's `:record-fn`) replacing
+   wrap's and fill's logging options, secrets redacted when a call is recorded (including
+   likely ones), error functions (`error/standard`, spill's `:error-fn`),
+   spill's `:stdout`/`:file` part lists (replacing `:out`, `:log-out` and
+   the other `-out` options), `:bucket/show-return`, `b/check`,
+   the `:invalid` error kind (`bucket.error/invalid?`) and running in
+   babashka. An older version still has options like `:log-args?`,
+   `:log-limits`, `:secret-keys` and `:log-skip?`. The version is in the
    project's `deps.edn`, `bb.edn` or `project.clj`. Find the installed
    source with `clojure -Spath | tr ':' '\n' | grep -i bucket`: a Clojars
    jar is under `~/.m2/repository/io/github/stoating/bucket/<version>/`
@@ -149,9 +157,9 @@ question.
 | a failure to handle | `(b/recover bucket (fn [errors] bucket'))`, `:when error/reported?` to leave bugs failed | replaced, recorded |
 | a plain fn you want traced | `(wrap f args...)`, `(wrap f)` as a step | trace, captured stdout, errors |
 | a whole legacy namespace | `(wrap-ns 'ns)` → `{:fn-name wrapped}` | steps; ns unchanged |
-| legacy code to observe, unchanged | `(b/funnel! 'ns)` + `(b/fill f args...)` | the nested call tree |
+| legacy code to observe, unchanged | `(b/trace! 'ns)` + `(b/fill f args...)` | the nested call tree |
 | a plain fn of N args, on buckets | `(b/bucketize f)` | lifted fn, no trace |
-| the end of the line | `(spouts/spill b :out :stdout)` | prints, returns the value |
+| the end of the line | `(spouts/spill b)` | prints, returns the value |
 | one part | `spouts/drain-value`, `drain-errors`, `drain-logs` | plain data |
 
 Aliases used throughout: `b` = `bucket`, `log` = `bucket.log`, `spouts` =
@@ -170,7 +178,7 @@ Aliases used throughout: `b` = `bucket`, `log` = `bucket.log`, `spouts` =
    `references/instrumenting.md` lists what each signal suggests.
 2. **Try it before you claim it.** Run the program as it is today on real
    or sample input. Then, for the most promising spots, run a quick bucket
-   version outside their source tree: an observe-only trace (`with-funnels`
+   version outside their source tree: an observe-only trace (`with-tracing`
    + `fill`) or a few lines of `wrap`/`gather-with` loaded with
    `clojure -Sdeps '...'`. Keep both outputs for the report. The user's own
    program, today and with bucket, convinces far more than a description.
@@ -182,7 +190,7 @@ Aliases used throughout: `b` = `bucket`, `log` = `bucket.log`, `spouts` =
 
 The ways in, from least to most invasive, are covered in detail in
 `instrumenting.md`:
-- *observe* (`funnel!` + `fill`): no code changes, a full call tree;
+- *observe* (`trace!` + `fill`): no code changes, a full call tree;
 - *wrap the boundary* (`wrap`, `wrap-ns`, `(partial b/fill f)`): new code
   gets buckets, old callers are untouched;
 - *facade*: new bucket-returning functions next to the old ones;
@@ -259,48 +267,62 @@ Read `references/patterns.md` for the recipes. The essentials:
 These are the mistakes that waste the most time. Check them first when
 something behaves strangely.
 
-- **`pass` with a plain function** fails with "the step must return a bucket
-  (use grab)". Use `stir-in`, or make the function return `(b/grab ...)`.
+- **`pass` with a plain function** fails with "`f` returned ..., not a
+  bucket". Use `(b/step f)` or `wrap` (its output logged), `stir-in`, or
+  make the function return `(b/grab ...)`.
 - **`grab` options come after the value.** `(b/grab nil :errors ["x"])`.
   `(b/grab :meta {:a 1})` throws, and `(b/grab :meta)` holds `:meta`.
-- **`spill`'s default `:out` is `:both`, which writes files** into the
-  working directory. In a REPL, tests or services use `:out :stdout` or
-  `:out :none`.
-- **`:exit :fail` calls `System/exit`.** Use it only at the end of a script,
+- **`spill` prints to stdout only by default.** Files are opt-in:
+  `:file [:logs :errors :value]` writes them (logs and errors as JSON
+  lines, the value as EDN) into the working directory, or where `:path`
+  says. `:stdout []` prints nothing.
+- **`:error-exit 1` calls `System/exit`.** Use it only at the end of a script,
   never in a REPL or test.
-- **`wrap` takes its options map first**: `(wrap {:log-args? false} f x)`.
+- **`wrap` takes its options map first**: `(wrap {:fn-name "add"} f x)`.
   `bucketize` takes keyword options after `f`.
+- **wrap and fill take a recording function, not logging options.** By
+  default they record every call whole; `{:record-fn (record/standard
+  :return? false :limits {:max-items 5})}` records less. What is printed is
+  chosen where it is printed, by a log function:
+  `(spouts/spill b :log-fn (log/standard :limits {:max-items 5} :spacing 2))`.
+  To print less, put a filter in front of it:
+  `(log/pipeline (log/without :args :return) (log/standard))`.
 - **`(wrap f)` with no arguments returns a function; it doesn't call `f`.**
   To call a zero-argument function now, write `((wrap f))`.
 - **`fill` takes the function and its arguments**: `(b/fill f x)`, not
   `(b/fill (f x))` (that throws, because `f` already ran untraced). For a
   block of code use `(b/fill (fn [] ...))`.
-- **`funnel!` is global** and stays until `unfunnel!`. Prefer
-  `(b/with-funnels targets (fn [] ...))`. It only sees calls through vars,
+- **`trace!` is global** and stays until `untrace!`. Prefer
+  `(b/with-tracing targets (fn [] ...))`. It only sees calls through vars,
   so not direct-linked builds, inlined core fns, multimethods, protocols or
   macros.
 - **Lazy results hide exceptions.** The bucket looks fine and the exception
   fires later in the consumer. Use `doall`/`vec`, or
-  `(wrap {:return-limits {:realize :all}} f x)`.
+  `(wrap {:record-fn (record/standard :limits {:realize :all})} f x)`.
 - **Wrapped code goes quiet** because its printing is captured into the
-  logs. Pass `{:redirect-stdout? false}` to `wrap`, or
-  `{:capture-stdout? false}` to `fill`.
-- **Secrets**: `secret/mark` a value, or pass `:secret-keys #{:password}`,
-  before it reaches a traced call. A function that *returns* a secret puts
-  it plainly in `:value`, so mark it again.
-- **`fill` doesn't unwrap marked secrets.** Funneled code receives the
+  logs. Pass `{:capture-stdout? false}` to `wrap` or `fill`.
+- **Secrets**: `secret/mark` a value, or flag its key
+  (`secret/flag-keys! :password`, or bind `secret/*secret-keys*`), before
+  it reaches a traced call. Values are redacted when recorded, so no log
+  function can print them. Keys named like secrets (`:token`, `:api-key`,
+  ...) and secret-looking text (URL passwords, `password=...`,
+  `Bearer ...`) are redacted too, unless the name's last word describes
+  the secret (`:credential-source`, `:token-count`). A function that *returns* a secret puts it plainly in
+  `:value`, so mark it again.
+- **`fill` doesn't unwrap marked secrets.** Traced code receives the
   `Secret` object itself, so a real HTTP client would send `<redacted>`.
-  Only `wrap`/`bucketize` unwrap them. Under `fill`, keep the function
-  that consumes the secret out of the funnels, or pass the secret in a map
-  and use `{:secret-keys #{:token}}`.
+  Only `wrap`/`step` with `:unmark-args :auto` unwrap them. Under `fill`, keep the function
+  that consumes the secret untraced, or pass the secret in a map
+  under a flagged key.
 - **Batch errors name a bucket id, not your input.** `gather` tags each
   error with `from bucket: 01m9...`, even when the buckets have a `:name`.
   Put the row, file or id into the error itself; see "Tagging errors with
   their input" in `references/patterns.md`.
-- **`spill` prints a full stack trace for every exception error.** For a
+- **`spill` prints 5 frames of each exception's stack trace;**
+  `:error-fn (error/standard :max-frames :all)` prints them all. For a
   terminal or a job's console, print a short summary of
   `(map :message (spouts/drain-errors b))` and send the details to files
-  (`:out :file :dir ...`). See `patterns.md` section 6.
+  (`:stdout [] :dir ...`). See `patterns.md` section 6.
 - **`log/error` doesn't fail the bucket.** It's a log line at level error.
   To fail, use `b/fail` or `:errors`.
 - **Comparing buckets** in tests fails on `:id` and timestamps. Compare
@@ -311,9 +333,8 @@ something behaves strangely.
   with `defn` keep their `ns/name`. Use `defn` steps, or pass `:fn-name` to
   `wrap`/`bucketize`, when the names matter.
 - **Skip warnings** in logs (`skipped pass ns/f: the bucket has 1 error`)
-  are expected after a failure. Turn them off per call with
-  `:log-skip? false`, or with
-  `(binding [bucket.core.step/*log-skips?* false] ...)`.
+  are expected after a failure, and always recorded. Leave them out of
+  what is printed with `:log-fn (log/pipeline (log/without :skip) (log/standard))`.
 
 ## When bucket isn't the right tool
 

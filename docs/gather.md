@@ -62,32 +62,32 @@ The generic version is `monad/sequence-m`:
 ```clojure
 (let [registered (map signup/register [ann dee])]          ;; one bucket per user, registered
   (-> (monad/sequence-m bucket-monad/instance registered)  ;; sequence: a new bucket holding the vector of values
-      (spouts/spill :out :stdout)))                        ;; print the bucket; return its value
+      (spouts/spill)))                        ;; print the bucket; return its value
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... INFO    :email ok for Dee
 ;;   ... INFO    :age ok for Dee
-;;   ... INFO    :created account for Dee
+;;   ... INFO    :creating account for Dee
 ;;   === Bucket Value ===
 ;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 
 (-> (map signup/register [ann dee])  ;; one bucket per user, registered
     b/gather                         ;; a new bucket holding the vector of values
-    (spouts/spill :out :stdout))     ;; print the bucket; return its value
+    (spouts/spill))     ;; print the bucket; return its value
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... INFO    :email ok for Dee
 ;;   ... INFO    :age ok for Dee
-;;   ... INFO    :created account for Dee
+;;   ... INFO    :creating account for Dee
 ;;   === Bucket Value ===
 ;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
@@ -98,12 +98,12 @@ The same vector and logs. With two failed inputs:
 ```clojure
 (let [registered (map signup/register [ann bob cy])]       ;; one bucket per user; Bob and Cy fail
   (-> (monad/sequence-m bucket-monad/instance registered)  ;; sequence: a new bucket holding the vector of values
-      (spouts/spill :out :stdout)))                        ;; print the bucket; return its value
+      (spouts/spill)))                        ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
 ;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
 ;;   error 1/1 (reported): ExceptionInfo: no email for Bob
@@ -116,14 +116,14 @@ The same vector and logs. With two failed inputs:
 
 (-> (map signup/register [ann bob cy])  ;; one bucket per user; Bob and Cy fail
     b/gather                            ;; a new bucket holding the vector of values
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+    (spouts/spill))        ;; print the bucket; return its value
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     nil
 ;;     nil]
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
 ;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
 ;;   ... INFO    :email ok for Cy
@@ -164,6 +164,8 @@ The second bad user is never seen:
 (legacy/register-all [ann bob cy])
 ;; throws: ExceptionInfo: no email for Bob
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -179,13 +181,15 @@ buckets:
 (let [registered (map (fn [user] (wrap legacy/register user))  ;; one register call per user: one bucket each
                       [ann bob cy])]
   (-> (b/gather registered)          ;; a new bucket holding the users, with every log and error
-      (spouts/spill :out :stdout)))  ;; print the bucket; return its value
+      (spouts/spill)))  ;; print the bucket; return its value
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     nil
 ;;     nil]
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;   ... INFO    :<-- legacy.signup/register
@@ -194,23 +198,24 @@ buckets:
 ;;   ... INFO    :<-- legacy.signup/register
 ;;   ... INFO    :--> legacy.signup/register
 ;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :    email ok for Cy
 ;;   ... INFO    :<-- legacy.signup/register
 ;;   error 1/2 (thrown): ExceptionInfo: no email for Bob
-;;     from bucket: ...
-;;     ex-data: {:name "Bob"}
-;;     stacktrace:
+;;   from bucket: ...
+;;   ex-data: {:name "Bob"}
+;;   stacktrace:
 ;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   error 2/2 (thrown): ExceptionInfo: Cy is under 18
-;;     from bucket: ...
-;;     ex-data: {:name "Cy", :age 15}
-;;     stacktrace:
+;;   from bucket: ...
+;;   ex-data: {:name "Cy", :age 15}
+;;   stacktrace:
 ;;   clojure.lang.ExceptionInfo: Cy is under 18
 ;;   ...
 ;;   === Bucket Value ===
 ;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
-;;    nil
-;;    nil]
+;;   nil
+;;   nil]
 ```
 
 Both problems are reported, each with the id of the bucket it came from,

@@ -103,13 +103,14 @@ name and some meta to travel with it:
     (b/grab :name "signup" :meta {:source :legacy})  ;; a new bucket holding it, with a name and meta
     (b/print :out :stdout))                          ;; print every key of the bucket
 ;; prints:
+;;   email ok for Ann
 ;;   === Bucket ===
 ;;   {:id "...",
-;;    :meta {:source :legacy},
-;;    :value {:name "Ann", :email "ann@example.com", :age 34},
-;;    :logs [],
-;;    :errors [],
-;;    :name "signup"}
+;;   :meta {:source :legacy},
+;;   :value {:name "Ann", :email "ann@example.com", :age 34},
+;;   :logs [],
+;;   :errors [],
+;;   :name "signup"}
 ```
 
 `grab` doesn't protect the call inside it: the legacy function runs before
@@ -137,7 +138,7 @@ is written. Here is one more check in the same style:
     (b/grab nil :errors ["the user has no name"])))  ;; didn't: a new failed bucket, value nil
 
 (-> (check-name ann)              ;; the step's bucket
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :name ok for Ann
@@ -145,7 +146,7 @@ is written. Here is one more check in the same style:
 ;;   {:name "Ann", :email "ann@example.com", :age 34}
 
 (-> (check-name {:email "nobody@example.com" :age 20})  ;; the step's bucket, failed
-    (spouts/spill :out :stdout))                        ;; print the bucket; return its value
+    (spouts/spill))                        ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (reported): the user has no name

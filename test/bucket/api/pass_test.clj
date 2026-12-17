@@ -70,7 +70,7 @@
     (is (= err (assoc res :logs [])))
     (is (= [[:warning "skipped pass bucket.api.pass-test/never-called: the bucket has 2 errors"]]
            (map (juxt :level :value) (:logs res))))
-    (is (= err (bucket/pass err never-called :log-skip? false)))))
+    (is (= [:skip] (map :kind (:logs res))))))
 
 (deftest pass-metadata-behavior
   (testing "metadata preserved when only input bucket has metadata"
@@ -115,7 +115,7 @@
   (testing "a step returning a plain value fails the bucket with an explanation"
     (let [res (bucket/pass (bucket/grab 5 :name "job") (fn [x] (* x 2)))]
       (is (bucket/failed? res))
-      (is (re-find #"must return a bucket.*java.lang.Long" (:message (first (:errors res)))))
+      (is (re-find #"returned java.lang.Long, not a bucket.*b/step" (:message (first (:errors res)))))
       (is (= "job" (:name res)))))
   (testing "a step that throws fails the bucket with the exception"
     (let [res (bucket/pass (bucket/grab 5) (fn [_] (throw (ex-info "step blew up" {:k 1}))))]
@@ -137,7 +137,7 @@
   (let [warned (bucket/grab 5 :errors [{:message "stale cache" :recoverable? true}])
         broken (bucket/grab nil :errors [{:message "db down"}])]
     (testing ":skip (default) doesn't call the step"
-      (is (= 5 (:value (bucket/pass warned twice :log-skip? false :on-failure :skip))))
+      (is (= 5 (:value (bucket/pass warned twice :on-failure :skip))))
       (is (= ["stale cache"] (map :message (:errors (bucket/pass warned twice))))))
     (testing ":continue runs the step on the current value, keeping the errors"
       (let [res (bucket/pass warned twice :on-failure :continue)]
@@ -155,17 +155,15 @@
     (testing "invalid strategies throw"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :on-failure :accept"
                             (bucket/pass warned twice :on-failure :accept)))
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":log-skip\? must be true or false"
-                            (bucket/pass warned twice :log-skip? :no))))))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :log-skip\?"
+                            (bucket/pass warned twice :log-skip? false))))))
 
 (deftest pass-skip-logging
-  (testing "every skipped step leaves a :warning, unless turned off"
+  (testing "every skipped step leaves a :warning"
     (let [res (-> (bucket/grab nil :errors ["boom"])
                   (bucket/pass (fn [x] (bucket/grab x)))
                   (bucket/pass (fn [x] (bucket/grab x))))]
-      (is (= [:warning :warning] (map :level (:logs res)))))
-    (is (= [] (:logs (binding [bucket.core.step/*log-skips?* false]
-                       (bucket/pass (bucket/grab nil :errors ["boom"]) bucket/grab)))))))
+      (is (= [:warning :warning] (map :level (:logs res)))))))
 
 (deftest recover-test
   (let [failed (-> (bucket/grab 1 :name "job" :meta {:a 1})

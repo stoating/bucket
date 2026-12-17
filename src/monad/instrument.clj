@@ -17,18 +17,9 @@
             [util.opts :as opts]
             [util.vars :as vars]))
 
-(defn attempt
-  "Call `thunk` and return [value nil], or [nil exception] when it throws an
-   Exception. Errors (StackOverflowError, OutOfMemoryError, ...) propagate.
-   After an InterruptedException the thread's interrupt flag is set again,
-   so code further up still sees the request to stop."
-  [thunk]
-  (try
-    [(thunk) nil]
-    (catch Exception e
-      (when (instance? InterruptedException e)
-        (.interrupt (Thread/currentThread)))
-      [nil e])))
+(def attempt
+  "monad.error/attempt: every Exception is caught; Errors propagate."
+  error/attempt)
 
 (defn- run-plainly
   "Call `thunk` and return [value nil]; exceptions propagate."
@@ -40,14 +31,6 @@
    plainly, so exceptions propagate."
   [m attempt-fn]
   (if (error/can-fail? m) attempt-fn run-plainly))
-
-(defn- outcome-in
-  "The monadic value for the outcome [value failure] of a call: (pure m
-   value), or (error/throw-error m failure)."
-  [m [value failure]]
-  (if failure
-    (error/throw-error m failure)
-    (monad/pure m value)))
 
 (defn instrument
   "The plain function `f` made into one returning monadic values:
@@ -63,10 +46,9 @@
    (instrument m f {}))
   ([m f options]
    (opts/check! "instrument" #{:attempt} options)
-   (let [run (attempt-for m (:attempt options attempt))]
-     (fn [& args]
-       (->> (run (fn [] (apply f args)))
-            (outcome-in m))))))
+   (if (error/can-fail? m)
+     (error/attempting m f (:attempt options attempt))
+     (monad/arr m f))))
 
 ;;; traced: instrument, recording each call
 
@@ -120,11 +102,11 @@
 
 (defn- call-capturing
   "Run (apply f args) under :attempt. Returns [[value failure] printed], with
-   `printed` the non-blank lines f printed when :capture-output?, else []
+   `printed` the non-blank lines f printed when :capture-stdout?, else []
    (and the output goes where it always does)."
-  [f args {:keys [attempt capture-output?]}]
+  [f args {:keys [attempt capture-stdout?]}]
   (let [call (fn [] (attempt (fn [] (apply f args))))]
-    (if capture-output?
+    (if capture-stdout?
       (let [captured (java.io.StringWriter.)
             outcome (binding [*out* (java.io.PrintWriter. captured true)]
                       (call))]
@@ -167,7 +149,7 @@
                                       (then m (exit nil) (fn [] (monad/pure m value)))))))
 
 (def ^:private traced-keys
-  #{:name :entry :around :result :capture-output? :attempt})
+  #{:name :entry :around :result :capture-stdout? :attempt})
 
 (defn- traced-options
   "`options` with the defaults of `traced` filled in for `m` and `f`."
@@ -177,7 +159,7 @@
           :entry describe-event
           :around (fn [run args] (run args))
           :result (partial monad/pure m)
-          :capture-output? true}
+          :capture-stdout? true}
          options
          {:attempt (attempt-for m (:attempt options attempt))}))
 
@@ -206,7 +188,7 @@
                        f other arguments (default: (run args))
    - :result           (fn [value] monadic-value): puts f's return value into
                        m (default (partial monad/pure m))
-   - :capture-output?  record what f prints instead of printing it
+   - :capture-stdout?  record what f prints instead of printing it
                        (default true)
    - :attempt          as for `instrument`"
   ([m f]

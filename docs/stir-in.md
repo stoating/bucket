@@ -40,8 +40,8 @@ pours that whole bucket (value, logs, errors) into yours. `stir-in`'s
 function returns a plain value, so only the contents change.
 
 `stir-in` adds no log lines of its own, and doesn't capture what `f`
-prints: that still goes to the console. Use [`wrap`](wrap.md) to record the
-call and its output in the logs.
+prints: that still goes to the console. Use [`step`](step.md) to record
+its output in the logs, or [`wrap`](wrap.md) to trace the call too.
 
 ## The monad underneath
 
@@ -53,7 +53,7 @@ pure: `(bind m mv (fn [x] (pure m (f x))))`. The generic version is
 ```clojure
 (let [user (b/grab "Ann")                                              ;; a new bucket holding "Ann"
       shouted (monad/fmap bucket-monad/instance str/upper-case user)]  ;; fmap: run upper-case on the contents; put the result back in
-  (spouts/spill shouted :out :stdout))                                 ;; print the bucket; return its value
+  (spouts/spill shouted))                                 ;; print the bucket; return its value
 ;; => "ANN"
 ;; prints:
 ;;   === Bucket Value ===
@@ -61,7 +61,7 @@ pure: `(bind m mv (fn [x] (pure m (f x))))`. The generic version is
 
 (-> (b/grab "Ann")                ;; a new bucket holding "Ann"
     (b/stir-in str/upper-case)    ;; run upper-case on the contents; put the result back in
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => "ANN"
 ;; prints:
 ;;   === Bucket Value ===
@@ -73,7 +73,7 @@ The same on a success. On a failed bucket:
 ```clojure
 (let [no-user (b/grab nil :errors ["no user"])                            ;; a new failed bucket
       shouted (monad/fmap bucket-monad/instance str/upper-case no-user)]  ;; failed: skipped, bucket unchanged
-  (spouts/spill shouted :out :stdout))                                    ;; print the bucket; return its value
+  (spouts/spill shouted))                                    ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (reported): no user
@@ -82,7 +82,7 @@ The same on a success. On a failed bucket:
 
 (-> (b/grab nil :errors ["no user"])  ;; a new failed bucket
     (b/stir-in str/upper-case)        ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))      ;; print the bucket; return its value
+    (spouts/spill))      ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped stir-in clojure.string/upper-case: the bucket has 1 error
@@ -109,6 +109,8 @@ Bucket ideas that are not part of fmap:
     legacy/create-account)
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 
 (-> bob
@@ -128,9 +130,11 @@ no tracing, just the safety net:
     (b/stir-in legacy/check-email)     ;; run check-email on the contents; put the result back in
     (b/stir-in legacy/check-age)       ;; run check-age on the contents; put the result back in
     (b/stir-in legacy/create-account)  ;; run create-account on the contents (it prints to the console); put the result back in
-    (spouts/spill :out :stdout))       ;; print the bucket; return its value
+    (spouts/spill))       ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ;;   === Bucket Value ===
 ;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
@@ -144,7 +148,7 @@ not in the bucket's logs, which are empty. When the legacy code throws:
     (b/stir-in legacy/check-email)     ;; run check-email on the contents: it throws; the exception becomes the error
     (b/stir-in legacy/check-age)       ;; failed: skipped, with a warning
     (b/stir-in legacy/create-account)  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))       ;; print the bucket; return its value
+    (spouts/spill))       ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped stir-in legacy.signup/check-age: the bucket has 1 error
@@ -170,12 +174,12 @@ plain and stir them in between steps:
 (-> (b/grab ann)                  ;; a new bucket holding Ann
     (b/pass signup/register)      ;; run register (a step) on the contents; pour its result and logs in
     (b/stir-in signup/greeting)   ;; run greeting (a plain function) on the contents; put the result back in
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => "Welcome, Ann!"
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   === Bucket Value ===
 ;;   "Welcome, Ann!"
 ```

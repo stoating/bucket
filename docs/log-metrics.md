@@ -40,6 +40,8 @@ How long did this take? The legacy code doesn't say:
 (legacy/register ann)
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -48,14 +50,14 @@ How long did this take? The legacy code doesn't say:
 ```clojure
 (-> (wrap legacy/register ann)  ;; call register: a new bucket with the result and trace
     reserve/log-metrics)        ;; count and time its logs
-;; => {:total-logs 5,
-;;     :log-levels {:info 5},
+;; => {:total-logs 7,
+;;     :log-levels {:info 7},
 ;;     :first-timestamp ...,
 ;;     :last-timestamp ...,
 ;;     :time-span ...}
 ```
 
-The five entries are the trace of the call; the time span is how long it
+The seven entries are the trace of the call; the time span is how long it
 ran. A skipped step shows up as a warning, which makes a quick alert for a
 batch run:
 

@@ -21,7 +21,8 @@
    - print-traces          write the traces to stdout and/or a file
 
    bucket.log/print, bucket.error/handle and bucket.spouts/spill take :format,
-   and spill takes :trace-out, so most code only needs those."
+   and spill prints the traces as its :traces part, so most code only needs
+   those."
   (:require [bucket.error.entry :as error-entry]
             [bucket.error.protocol :as error-protocol]
             [bucket.export.ecs :as ecs]

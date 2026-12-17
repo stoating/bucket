@@ -48,18 +48,18 @@ Guidelines:
   `:bucket`, the id of the input's bucket.
 - **Don't compare whole buckets.** Ids and `:time` change on every run.
   Compare values, error messages and log `:value`s.
-- **No files from tests.** Don't call `spill` with defaults in tests. Use
-  `:out :none`, or capture `:out :stdout` with `with-out-str` when the
-  printed form is what you're testing.
-- **Funnels in fixtures:** `b/with-funnels` keeps a failing test from leaving
-  vars funneled for the rest of the run.
+- **No files from tests.** `spill` writes none by default; don't give it
+  `:file` parts in tests. Use `:stdout []` to print nothing, or capture the
+  output with `with-out-str` when the printed form is what you're testing.
+- **Tracing in fixtures:** `b/with-tracing` keeps a failing test from leaving
+  vars traced for the rest of the run.
 - **Characterization tests before a refactor:** trace the old code with
   `fill`, assert on the sequence of `-->` lines (the calls made) and the
   value, then refactor and keep the test green:
 
   ```clojure
   (deftest invoice-total-calls
-    (b/with-funnels ['legacy.billing]
+    (b/with-tracing ['legacy.billing]
       (fn []
         (let [result (b/fill legacy.billing/invoice-total {:country "DE" :net 100})]
           (is (= 119.0 (spouts/drain-value result)))
@@ -77,27 +77,28 @@ Guidelines:
 In the REPL:
 
 ```clojure
-(spouts/spill b :out :stdout)                       ; the whole story, no files
+(spouts/spill b)                       ; the whole story, no files
 (b/print b :out :stdout)                            ; logs, errors, meta and value
 (log/filter b :level [:gte :warning])               ; only warnings and worse
 (log/filter b :value [:eq #"--> app.billing"])      ; only calls into billing
 (bucket.spouts.reserve/summarize b)                 ; counts and value type
 ```
 
-Debugging a bad result in unfamiliar code: funnel the namespaces involved,
+Debugging a bad result in unfamiliar code: trace the namespaces involved,
 `fill` the entry point with the failing input, and read the trace. The
 `threw` markers on `<--` lines show where an exception started and which
 calls it passed through.
 
 ```clojure
-(b/with-funnels ['app.billing 'app.tax]
+(b/with-tracing ['app.billing 'app.tax]
   (fn []
     (-> (b/fill app.billing/invoice bad-input)
-        (spouts/spill :out :stdout :value-out :none))))
+        (spouts/spill :stdout [:logs :errors]))))
 ```
 
-Narrow the trace by funneling single vars (`#'app.tax/rate`), and by
-lowering `:log-limits` when the arguments are huge.
+Narrow the trace by tracing single vars (`#'app.tax/rate`), and by
+printing with lower limits when the arguments are huge
+(`:log-fn (log/standard :limits {:max-items 5})`).
 
 ## 3. Monitoring in production
 
@@ -105,22 +106,22 @@ Choose by where the user already looks. Ask if you don't know.
 
 | They use | Send |
 |---|---|
-| stdout collected by a platform (Kubernetes, Heroku, systemd/journald) | `(spouts/spill b :out :none :log-out :stdout :error-out :stdout :format :json-lines)` |
-| Elasticsearch / Kibana / Filebeat | `:format :ecs`, to stdout or to files under a `:dir` that Filebeat watches |
-| an OpenTelemetry Collector | `:format :otel` for logs, `:trace-out :file` (or `:stdout`) for spans; or build from `bucket.export/logs`, `errors`, `traces` and post them |
+| stdout collected by a platform (Kubernetes, Heroku, systemd/journald) | `(spouts/spill b :stdout {:parts [:logs :errors] :format :json-lines})` |
+| Elasticsearch / Kibana / Filebeat | `:format :ecs` in `:stdout` or `:file`, files under a `spouts/path` `:dir` that Filebeat watches |
+| an OpenTelemetry Collector | `:format :otel` for logs, `:file [:traces]` (or `:stdout`) for spans; or build from `bucket.export/logs`, `errors`, `traces` and post them |
 | an existing logging library (tools.logging, timbre, mulog) | forward `drain-logs` / `drain-errors` entries to it after each unit of work (see patterns.md section 7) |
-| cron / CI jobs | `spill :dir "logs/<job>" :name "<job>" :exit :fail`: files with a timestamp per run, and a failing exit status the scheduler can alert on |
+| cron / CI jobs | `spill :file {:parts [:logs :errors :value] :path (spouts/path :dir "logs/<job>" :name "<job>")} :error-exit 1`: files with a timestamp per run, and a failing exit status the scheduler can alert on |
 
 What to alert on:
 - **The failure itself:** a failed bucket at the end of a unit of work (a
   request, a job run, a message). Error records are at level `error` in
-  every structured format, and a failed job exits 1 with `:exit :fail`.
+  every structured format, and a failed job exits 1 with `:error-exit 1`.
 - **Error counts and rates:** `(count (spouts/drain-errors b))`, or
   `(bucket.spouts.reserve/log-metrics b)` for counts per level and time
   span. Emit these as metrics if the user has a metrics system.
 - **Skips:** `WARNING skipped ...` lines mean steps didn't run. A sudden
   rise points at an upstream failure.
-- **Slow calls:** OTLP spans from `:trace-out` carry start and end times per
+- **Slow calls:** OTLP spans from the `:traces` part carry start and end times per
   traced call, so a tracing UI (Jaeger, Tempo, Honeycomb) shows where the
   time went. A bucket is one trace and its id is the trace id, so put the
   bucket id (`drain-id`) in user-facing error responses to make reports
@@ -136,12 +137,17 @@ in the exported records.
   any traced call.
 - Remember what isn't redacted: a function's *returned* secret in `:value`,
   and flagged keys inside text a function prints itself.
-- `wrap` logs args and return values. For big payloads, lower the limits
-  (`:log-limits {:max-items 5}`) or turn off `:log-args?` / `:log-return?` on
+- `wrap` records args and return values whole, as copies with secrets
+  redacted, and cuts them when printed. For big payloads, record them cut
+  (`{:record-fn (record/standard :limits {:max-items 5})}`) or without
+  them (`(record/standard :args? false :return? false)`), print with lower
+  limits (`:log-fn (log/standard :limits {:max-items 5})`), leave the values
+  out of what is printed (`(log/pipeline (log/without :args :return)
+  (log/standard))`), give the var a `:bucket/show-return` view, or don't trace
   hot or bulky calls.
 - Tracing costs microseconds per wrapped call. Keep it out of tight loops,
   and measure if in doubt.
-- Funnels in production: only if the user wants them. Calls outside `fill`
+- Traced vars in production: only if the user wants them. Calls outside `fill`
   pay one check, but direct-linked builds won't trace anyway.
 - Clean up file output: `spill` to files makes one set of files per run, so
-  agree on a `:dir` and a retention policy with the user.
+  agree on a directory (`spouts/path`'s `:dir`) and a retention policy with the user.

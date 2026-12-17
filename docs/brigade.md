@@ -11,7 +11,9 @@ or run it over a batch.
   when a check fails.
 - `signup/check-email`, `signup/check-age` and `signup/create-account`: the
   same steps written for bucket, logging what they did.
-- `wrap`: turns a legacy function into a step (see [`wrap`](wrap.md)).
+- `b/step`: turns a legacy function into a step, its printed lines as
+  logs (see [`step`](step.md)).
+- `wrap`: turns a legacy function into a traced step (see [`wrap`](wrap.md)).
 - `b/brigade`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
@@ -48,7 +50,7 @@ version is `monad/>=>`, which composes two steps:
 ```clojure
 (let [check (monad/>=> bucket-monad/instance signup/check-email signup/check-age)]  ;; >=>: one step, check-email then check-age
   (-> (check ann)                                                                   ;; run it on Ann: a new bucket
-      (spouts/spill :out :stdout)))                                                 ;; print the bucket; return its value
+      (spouts/spill)))                                                 ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :email ok for Ann
@@ -58,7 +60,7 @@ version is `monad/>=>`, which composes two steps:
 
 (let [check (b/brigade signup/check-email signup/check-age)]  ;; brigade: one step, check-email then check-age
   (-> (check ann)                                             ;; run it on Ann: a new bucket
-      (spouts/spill :out :stdout)))                           ;; print the bucket; return its value
+      (spouts/spill)))                           ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :email ok for Ann
@@ -82,7 +84,7 @@ The same result. Bucket ideas that are not part of `>=>`:
 
 (let [check (b/brigade broken-step signup/create-account)]  ;; the same steps, as a brigade
   (-> (check ann)                                           ;; the first step throws: its exception becomes the error
-      (spouts/spill :out :stdout)))                         ;; print the bucket; return its value
+      (spouts/spill)))                         ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
@@ -111,6 +113,8 @@ The same result. Bucket ideas that are not part of `>=>`:
     legacy/create-account)
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 
 (-> cy
@@ -118,12 +122,50 @@ The same result. Bucket ideas that are not part of `>=>`:
     legacy/check-age
     legacy/create-account)
 ;; throws: ExceptionInfo: Cy is under 18
+;; prints:
+;;   email ok for Cy
 ```
 
 ## After: with `brigade`
 
-Wrap the legacy functions as steps and line them up. Each wrapped call is
-traced in the logs:
+Make each legacy function a step with [`step`](step.md) and line them up.
+What they print becomes the bucket's log lines, and a throw becomes its
+error:
+
+```clojure
+(def register-stepped
+  (b/brigade (b/step legacy/check-email)       ;; step 1: check-email; what it prints is logged
+             (b/step legacy/check-age)         ;; step 2: check-age
+             (b/step legacy/create-account)))  ;; step 3: create-account
+
+(-> (register-stepped ann)        ;; run the three steps: one bucket, their printed lines as logs
+    (spouts/spill))  ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
+;;   ... INFO    :creating account for Ann
+;;   === Bucket Value ===
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+
+(-> (register-stepped cy)         ;; check-age throws: the exception becomes the error
+    (spouts/spill))  ;; print the bucket; return its value
+;; => nil
+;; prints:
+;;   ... INFO    :email ok for Cy
+;;   ... WARNING :skipped pass legacy.signup/create-account: the bucket has 1 error
+;;   error 1/1 (thrown): ExceptionInfo: Cy is under 18
+;;   ex-data: {:name "Cy", :age 15}
+;;   stacktrace:
+;;   clojure.lang.ExceptionInfo: Cy is under 18
+;;   ...
+;;   === Bucket Value ===
+;;   nil
+```
+
+These are the same logs as `signup/register`'s, the steps written for
+bucket (see below). To see each call as well, wrap the legacy functions
+instead: [`wrap`](wrap.md) makes each a step and traces it:
 
 ```clojure
 (def register-legacy
@@ -132,15 +174,17 @@ traced in the logs:
              (wrap legacy/create-account)))  ;; step 3: create-account, traced
 
 (-> (register-legacy ann)         ;; run the three steps: one bucket, three traces
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   ... INFO    :--> legacy.signup/check-age
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-age
 ;;   ... INFO    :--> legacy.signup/create-account
@@ -152,11 +196,12 @@ traced in the logs:
 ;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 
 (-> (register-legacy cy)          ;; check-age throws: the exception becomes the error
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Cy", :email "cy@example.com", :age 15}]
+;;   ... INFO    :    email ok for Cy
 ;;   ... INFO    :    returning: {:name "Cy", :email "cy@example.com", :age 15}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   ... INFO    :--> legacy.signup/check-age
@@ -186,7 +231,7 @@ Brigades nest, so a bigger process can build on it:
 (def onboard (b/brigade signup/register send-welcome))  ;; a brigade inside a brigade
 
 (-> (onboard dee)                 ;; check, create, welcome: one bucket
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Dee",
 ;;     :email "dee@example.com",
 ;;     :age 52,
@@ -195,7 +240,7 @@ Brigades nest, so a bigger process can build on it:
 ;; prints:
 ;;   ... INFO    :email ok for Dee
 ;;   ... INFO    :age ok for Dee
-;;   ... INFO    :created account for Dee
+;;   ... INFO    :creating account for Dee
 ;;   ... INFO    :sent welcome to dee@example.com
 ;;   === Bucket Value ===
 ;;   {:name "Dee",
@@ -205,7 +250,7 @@ Brigades nest, so a bigger process can build on it:
 ;;    :welcomed? true}
 
 (-> (onboard bob)                 ;; check-email fails: every later step is skipped, with a warning
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped pass signup/check-age: the bucket has 1 error
@@ -219,6 +264,45 @@ Brigades nest, so a bigger process can build on it:
 ;;   === Bucket Value ===
 ;;   nil
 ```
+
+Steps written for bucket are already steps, so they need no `step`.
+`wrap` works on them too: making a step of a step changes nothing, so all
+it adds is the trace, the function called, its arguments and what it
+returned. That is why `wrap` fits either kind of code: on a legacy function
+it also makes the step, on a step written for bucket it only traces:
+
+```clojure
+(def register-traced
+  (b/brigade (wrap signup/check-email)       ;; already a step: wrap only adds the trace
+             (wrap signup/check-age)
+             (wrap signup/create-account)))
+
+(-> (register-traced ann)         ;; run the three steps: one bucket, three traces around their own logs
+    (spouts/spill))  ;; print the bucket; return its value
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :--> signup/check-email
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- signup/check-email
+;;   ... INFO    :--> signup/check-age
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    age ok for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :<-- signup/check-age
+;;   ... INFO    :--> signup/create-account
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :<-- signup/create-account
+;;   === Bucket Value ===
+;;   {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+```
+
+The same trace as `register-legacy` above, but for the namespace in the
+names: `step` is what legacy code needs to become a step, and `wrap` puts
+the trace on either kind.
 
 ## See also
 

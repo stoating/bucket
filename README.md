@@ -44,8 +44,8 @@ is created, Bob's missing email throws, Cy's problem is never reported, and
 Dee is never signed up.
 
 Before you change anything, bucket can show you what that code actually
-does. `funnel!` marks its functions to be recorded, and `fill` calls one and
-records every funneled call it makes: the arguments, what was printed, what
+does. `trace!` marks its functions to be recorded, and `fill` calls one and
+records every traced call it makes: the arguments, what was printed, what
 came back and where the exception was thrown. The code itself is unchanged,
 and outside `fill` it behaves exactly as before.
 
@@ -60,11 +60,13 @@ The existing code:
 (defn check-email [{:keys [name email] :as user}]
   (when-not email
     (throw (ex-info (str "no email for " name) {:name name})))
+  (println "email ok for" name)
   user)
 
 (defn check-age [{:keys [name age] :as user}]
   (when (< age 18)
     (throw (ex-info (str name " is under 18") {:name name :age age})))
+  (println "age ok for" name)
   user)
 
 (defn create-account [user]
@@ -90,7 +92,9 @@ Calling it today:
 (def dee {:name "Dee" :email "dee@example.com" :age 52})
 
 (legacy.signup/register-all [ann bob cy dee])
-;; prints: creating account for Ann
+;; prints: email ok for Ann
+;;         age ok for Ann
+;;         creating account for Ann
 ;; throws: ExceptionInfo: no email for Bob
 ```
 
@@ -100,12 +104,12 @@ The same call, watched by bucket:
 (require '[bucket :as b]
          '[bucket.spouts :as spouts])
 
-(b/funnel! 'legacy.signup)                                   ; record legacy.signup's functions, inside fill
+(b/trace! 'legacy.signup)                                   ; record legacy.signup's functions, inside fill
 
 (-> (b/fill legacy.signup/register-all [ann bob cy dee])     ; call it as usual, but into a bucket
-    (spouts/spill :out :stdout))                             ; print what happened
+    (spouts/spill))                             ; print what happened
 
-(b/unfunnel!)                                                ; stop recording
+(b/untrace!)                                                ; stop recording
 ```
 
 ```
@@ -118,10 +122,12 @@ The same call, watched by bucket:
 ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
 ... INFO    :        --> legacy.signup/check-email
 ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+... INFO    :            email ok for Ann
 ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34}
 ... INFO    :        <-- legacy.signup/check-email (legacy.signup/register)
 ... INFO    :        --> legacy.signup/check-age
 ... INFO    :            args: [{:name "Ann", :email "ann@example.com", :age 34}]
+... INFO    :            age ok for Ann
 ... INFO    :            returning: {:name "Ann", :email "ann@example.com", :age 34}
 ... INFO    :        <-- legacy.signup/check-age (legacy.signup/register)
 ... INFO    :        --> legacy.signup/create-account
@@ -177,11 +183,16 @@ error, and the checks after it are skipped, each skip logged.
       (b/stir-in legacy.signup/create-account)))
 
 (-> (b/gather-with register [ann bob cy dee])        ; register every user
-    (spouts/spill :out :stdout))                     ; print what happened
+    (spouts/spill))                     ; print what happened
 ```
 
 ```
+email ok for Ann
+age ok for Ann
 creating account for Ann
+email ok for Cy
+email ok for Dee
+age ok for Dee
 creating account for Dee
 ... WARNING :skipped stir-in legacy.signup/check-age: the bucket has 1 error
 ... WARNING :skipped stir-in legacy.signup/create-account: the bucket has 1 error
@@ -210,9 +221,10 @@ clojure.lang.ExceptionInfo: Cy is under 18
 
 That's a lot for no change to the checks. What you give up is what the checks could tell you:
 
-- The checks can't add log lines, so the log doesn't say what passed.
-- Printed output isn't captured: "creating account for" goes straight to
-  the terminal. Use [`wrap`](docs/wrap.md) to get it into the logs.
+- What the checks print isn't captured: "email ok for", "creating account
+  for" go straight to the terminal, so the log doesn't say what passed.
+  Use [`b/step`](docs/step.md) to get it into the logs, or
+  [`wrap`](docs/wrap.md) to trace the calls too.
 - A failure is an exception, so the errors are `thrown`, with a stack
   trace, rather than `reported`. That matters for `recover`'s `:when` (see
   [Recovering from a failure](#recovering-from-a-failure)).
@@ -258,7 +270,7 @@ a bucket pipeline while you replace them one by one (see
 
 (defn create-account [user]
   (-> (b/grab (assoc user :active? true))
-      (log/info (str "created account for " (:name user)))))
+      (log/info (str "creating account for " (:name user)))))
 ```
 
 Then `register`, in one of two ways. They do exactly the same, so pick one.
@@ -286,20 +298,20 @@ Either way, register every user:
 
 ```clojure
 (-> (b/gather-with signup/register [ann bob cy dee])   ; register every user
-    (spouts/spill :out :stdout))                        ; print what happened
+    (spouts/spill))                        ; print what happened
 ```
 
 ```
 ... INFO    :email ok for Ann
 ... INFO    :age ok for Ann
-... INFO    :created account for Ann
+... INFO    :creating account for Ann
 ... WARNING :skipped pass signup/check-age: the bucket has 1 error
 ... WARNING :skipped pass signup/create-account: the bucket has 1 error
 ... INFO    :email ok for Cy
 ... WARNING :skipped pass signup/create-account: the bucket has 1 error
 ... INFO    :email ok for Dee
 ... INFO    :age ok for Dee
-... INFO    :created account for Dee
+... INFO    :creating account for Dee
 error 1/2 (reported): ExceptionInfo: no email for Bob
   from bucket: 01m9rpcqsq3khz5rx3gc2zxq7y
   ex-data: {:name "Bob"}
@@ -375,7 +387,7 @@ Either way, register every user:
 
 ```clojure
 (-> (b/gather-with register [ann bob cy dee])           ; register every user
-    (spouts/spill :out :stdout))                        ; print what happened
+    (spouts/spill))                        ; print what happened
 ```
 
 ```
@@ -393,7 +405,7 @@ Either way, register every user:
 ... INFO    :    <-- signup/check-age (signup/register)
 ... INFO    :    --> signup/create-account
 ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
-... INFO    :        created account for Ann
+... INFO    :        creating account for Ann
 ... INFO    :        returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ... INFO    :    <-- signup/create-account (signup/register)
 ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
@@ -432,7 +444,7 @@ Either way, register every user:
 ... INFO    :    <-- signup/check-age (signup/register)
 ... INFO    :    --> signup/create-account
 ... INFO    :        args: [{:name "Dee", :email "dee@example.com", :age 52}]
-... INFO    :        created account for Dee
+... INFO    :        creating account for Dee
 ... INFO    :        returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
 ... INFO    :    <-- signup/create-account (signup/register)
 ... INFO    :    returning: {:name "Dee", :email "dee@example.com", :age 52, :active? true}
@@ -518,7 +530,7 @@ plain monad, and `gather-with` doesn't run the step on the items after it.
 - **Code you don't control.** `wrap` calls any plain function, logs its
   arguments and result, captures what it prints, and keeps secrets out of
   the logs.
-- **Legacy code.** `funnel!` and `fill` show what existing code calls and
+- **Legacy code.** `trace!` and `fill` show what existing code calls and
   with which arguments, without changing it. Then you can replace it one
   piece at a time.
 - **Scripts and jobs.** `spill` writes the logs, errors and result to the
@@ -546,7 +558,7 @@ the source and the changes of the version you use.
 [io.github.stoating/bucket "0.1.0"]
 ```
 
-To only observe code with `funnel!` and `fill`, put it in a `:dev` alias so
+To only observe code with `trace!` and `fill`, put it in a `:dev` alias so
 production doesn't depend on it.
 
 The only runtime dependencies are Clojure, clj-ulid and cheshire.
@@ -641,14 +653,14 @@ keyword arguments, and an unknown one throws right away with a suggestion:
     (b/pass signup/check-age)
     (b/pass signup/create-account)
     (b/stir-in greeting)                  ; a plain function on the value
-    (spouts/spill :out :stdout))          ; print the logs; return the value
+    (spouts/spill))          ; print the logs; return the value
 ;; => "Welcome, Ann!"
 ```
 
 ```
 ... INFO    :email ok for Ann
 ... INFO    :age ok for Ann
-... INFO    :created account for Ann
+... INFO    :creating account for Ann
 
 === Bucket Value ===
 "Welcome, Ann!"
@@ -659,7 +671,7 @@ The same with Bob, who has no email:
 ```clojure
 (-> (signup/register bob)
     (b/stir-in greeting)
-    (spouts/spill :out :stdout))
+    (spouts/spill))
 ;; => nil
 ```
 
@@ -686,8 +698,9 @@ nil
 `wrap` calls an ordinary function, such as a client library, and returns a
 bucket. It traces the call, logs the arguments and the result, captures
 what the function prints, and turns an exception into an error. A value
-marked secret reaches the function unchanged but is logged as `<redacted>`
-(see [Secrets](docs/secrets.md)).
+marked secret is logged as `<redacted>` and reaches the function still
+marked, so nothing can leak; a function that needs the text asks for it
+with `{:unmark-args :auto}` (see [Secrets](docs/secrets.md)).
 
 `wrap-ns` does the same for every public function of a namespace and
 returns the wrapped functions in a map. The namespace itself doesn't change,
@@ -708,14 +721,14 @@ Saving Ann's password after she signs up:
 (def password (secret/mark "correct horse battery"))
 
 (-> (signup/register ann)
-    (b/pass (fn [user] (wrap save-password (:email user) password)))   ; a wrapped call as a step
-    (spouts/spill :out :stdout))
+    (b/pass (fn [user] (wrap {:unmark-args :auto} save-password (:email user) password)))   ; a wrapped call as a step; it needs the password's text
+    (spouts/spill))
 ```
 
 ```
 ... INFO    :email ok for Ann
 ... INFO    :age ok for Ann
-... INFO    :created account for Ann
+... INFO    :creating account for Ann
 ... INFO    :--> user/save-password
 ... INFO    :    args: ["ann@example.com" <redacted>]
 ... INFO    :    hashing password for ann@example.com
@@ -734,7 +747,7 @@ The legacy functions as steps, with `wrap-ns`:
 (-> (b/grab ann)
     (b/pass (:check-email legacy-steps))
     (b/pass (:create-account legacy-steps))
-    (spouts/spill :out :stdout))
+    (spouts/spill))
 ;; => Ann with :active? true, with a --> / <-- trace of both calls
 ```
 
@@ -743,7 +756,7 @@ The legacy functions as steps, with `wrap-ns`:
 ### Replacing legacy code piece by piece
 
 `wrap` changes what a function returns, so it can't go inside code that
-expects the original. To look inside such code, funnel it and call it
+expects the original. To look inside such code, trace it and call it
 through `fill`, as in [Leave the old code alone and watch it](#leave-the-old-code-alone-and-watch-it).
 
 `(partial b/fill f)` is a step, so legacy code can sit in the middle of a
@@ -756,7 +769,7 @@ that are still old.
 The checks are new; creating the account is still the legacy code:
 
 ```clojure
-(b/funnel! 'legacy.signup)
+(b/trace! 'legacy.signup)
 
 (def register (b/brigade signup/check-email                                ; new code
                          signup/check-age
@@ -801,7 +814,7 @@ Falling back to the free plan when the plans service is down:
 (-> (fetch-plan ann)
     (b/recover (fn [errors] (b/grab {:plan :free}))    ; fall back to the free plan
                :when error/reported?)                  ; only for failures fetch-plan reported
-    (spouts/spill :out :stdout))
+    (spouts/spill))
 ;; => {:plan :free}
 ```
 
@@ -837,7 +850,7 @@ exception, a validation library's included, stays `:thrown`.
 (-> (b/grab cy)
     (b/check adult? :message "must be 18 or older")   ; Cy is 15: failed
     (b/pass signup/create-account)                    ; skipped
-    (spouts/spill :out :stdout))
+    (spouts/spill))
 ;; => nil
 ```
 
@@ -855,8 +868,8 @@ With malli: `(b/check bucket (m/validator User) :explain (m/explainer User))`.
 
 ### Scripts and scheduled jobs
 
-At the end of a script, `spill` prints what happened and writes it to
-files, so a cron job or CI run leaves a record. With `:exit :fail`, a failed
+At the end of a script, `spill` prints what happened and, given `:file`
+parts, writes them to files, so a cron job or CI run leaves a record. With `:error-exit 1`, a failed
 bucket ends the process with status 1, so the scheduler sees the failure.
 
 <details>
@@ -865,10 +878,11 @@ bucket ends the process with status 1, so the scheduler sees the failure.
 ```clojure
 (defn -main [& paths]
   (-> (b/gather-with signup/register (read-users paths))   ; read-users: your own loader
-      (spouts/spill :dir "out/signups" :name "nightly" :exit :fail)))
-;; out/signups/<timestamp>-nightly.log         the logs
-;; out/signups/<timestamp>-nightly.err         the errors, when there are any
-;; out/signups/<timestamp>-nightly-value.edn   the result
+      (spouts/spill :file {:parts [:logs :errors :value] :path (spouts/path :dir "out/signups" :name "nightly")}
+                    :error-exit 1)))
+;; out/signups/<timestamp>-nightly-logs.jsonl     the logs
+;; out/signups/<timestamp>-nightly-errors.jsonl   the errors, when there are any
+;; out/signups/<timestamp>-nightly-value.edn      the result
 ```
 
 </details>
@@ -879,7 +893,7 @@ bucket ends the process with status 1, so the scheduler sees the failure.
 text: JSON lines, the Elastic Common Schema (`:ecs`) or an OpenTelemetry
 logs document (`:otel`). A bucket is one trace: its id becomes the trace id,
 and each call that `wrap` or `fill` recorded becomes a span, which
-`:trace-out :file` writes as OpenTelemetry spans. See
+spill's `:traces` part writes as OpenTelemetry spans. See
 [docs/export.md](docs/export.md).
 
 <details>
@@ -887,7 +901,7 @@ and each call that `wrap` or `fill` recorded becomes a span, which
 
 ```clojure
 (-> (signup/register bob)
-    (spouts/spill :out :stdout :format :json-lines :value-out :none))
+    (spouts/spill :stdout {:parts [:logs :errors] :format :json-lines}))
 ```
 
 ```
@@ -926,7 +940,7 @@ true.
   [`collect-logs`](docs/collect-logs.md)
 - **Calling and tracing existing code**: [`wrap`](docs/wrap.md),
   [`wrap-ns`](docs/wrap-ns.md), [`fill`](docs/fill.md),
-  [`funnel!`](docs/funnel.md), [`with-funnels`](docs/with-funnels.md),
+  [`trace!`](docs/trace-vars.md), [`with-tracing`](docs/with-tracing.md),
   [instrumenting a file](docs/instrumenting-a-file.md)
 
 ## Developing bucket
@@ -949,7 +963,9 @@ live in `*_jvm_test.clj` files, which `bb test:lib` skips.
 
 GitHub runs the same checks on every push to `main` and every pull request
 (the [Test workflow](.github/workflows/test.yml)): both test suites, the
-babashka scripts' tests, the docs pages and lint.
+babashka scripts' tests, the docs pages and lint, as listed in
+[.github/flow/checks.edn](.github/flow/checks.edn) and run by
+[flow-bucket](https://github.com/stoating/flow-bucket)'s checks flow.
 
 Coding agents can evaluate code in that REPL through
 [clojure-mcp](https://github.com/bhauman/clojure-mcp). Choose the ones you
@@ -984,6 +1000,7 @@ the layout rules, the behaviour that must not change, and the code style.
 ```
 bucket/
 ├── .github/workflows/      CI: the tests (test.yml), and mirroring the skill (sync-skill.yml)
+├── .github/flow/           what CI runs, for flow-bucket's flows: checks.edn, sync-skill.edn
 ├── src/
 │   ├── monad.clj           a plain monad: the Monad protocol (pure, bind) and derived ops
 │   ├── monad/              MonadError, MonadWriter, and instrument (instrument, traced, instrument-ns)
@@ -995,7 +1012,7 @@ bucket/
 │   │   ├── log.clj    log/       log entries, filters, size limits, printing, secrets
 │   │   ├── meta.clj   meta/      meta printing
 │   │   ├── spouts.clj spouts/    spill, pour-in, drain-*, serialize, summarize
-│   │   └── wrap.clj   wrap/      wrap, wrap-ns, funnel! and fill
+│   │   └── wrap.clj   wrap/      wrap, wrap-ns, trace! and fill
 │   ├── util/               option checks, formatting, output modes, JSON, time
 │   └── schemas/            the shapes of a bucket and its entries, as plain data
 ├── test/                   mirrors src/

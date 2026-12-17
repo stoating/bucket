@@ -41,12 +41,30 @@ Options come after the bucket, in pairs:
 
 `consolidate` is the monad operation **join**. In
 [src/monad.clj](../src/monad.clj) it is bind with `identity` as the step:
-`(bind m mmv identity)`. The generic version is `monad/join`:
+`(bind m mmv identity)`. The generic version is `monad/join`.
+
+Without a join, a bucket of a bucket stays nested: its value is the whole
+inner bucket:
+
+```clojure
+(-> (b/grab (b/grab "Ann"))  ;; a bucket whose value is a bucket holding "Ann"
+    (spouts/spill))          ;; print the bucket; return its value: the inner bucket
+;; prints:
+;;   === Bucket Value ===
+;;   {:id "...",
+;;    :meta {},
+;;    :value "Ann",
+;;    :logs [],
+;;    :errors []}
+```
+
+Joined, generically and with `consolidate`, the inner bucket's value comes
+up into the outer bucket:
 
 ```clojure
 (let [nested (b/grab (b/grab "Ann"))]            ;; a bucket whose value is a bucket holding "Ann"
   (-> (monad/join bucket-monad/instance nested)  ;; join: the inner bucket's value, in the outer bucket
-      (spouts/spill :out :stdout)))              ;; print the bucket; return its value
+      (spouts/spill)))              ;; print the bucket; return its value
 ;; => "Ann"
 ;; prints:
 ;;   === Bucket Value ===
@@ -54,7 +72,7 @@ Options come after the bucket, in pairs:
 
 (-> (b/grab (b/grab "Ann"))       ;; a bucket whose value is a bucket holding "Ann"
     (b/consolidate)               ;; pour the inner bucket into this one
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => "Ann"
 ;; prints:
 ;;   === Bucket Value ===
@@ -66,27 +84,28 @@ The same on a bucket of a bucket. On a value that isn't a bucket:
 ```clojure
 (let [flat (b/grab "Ann")]                     ;; a bucket holding a string, not a bucket
   (-> (monad/join bucket-monad/instance flat)  ;; join: fails
-      (spouts/spill :out :stdout)))            ;; print the bucket; return its value
+      (spouts/spill)))            ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (misuse): bind: the step must return a bucket (use grab), but it returned java.lang.String
+;;   error 1/1 (misuse): bind: clojure.core/identity returned java.lang.String, not a bucket. A step must return a bucket: make a plain function a step with b/step or b/wrap
 ;;   === Bucket Value ===
 ;;   nil
 
 (-> (b/grab "Ann")                ;; a bucket holding a string, not a bucket
     (b/consolidate)               ;; fails, saying why
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (misuse): consolidate: the value must be a bucket, but it is java.lang.String
+;;   error 1/1 (misuse): consolidate: the value is java.lang.String, not a bucket, so there is nothing to flatten. Consolidate a bucket whose value is a bucket, such as (grab (grab x))
 ;;   === Bucket Value ===
 ;;   nil
 ```
 
 Bucket ideas that are not part of join:
-- **The error says what went wrong in your terms.** The generic join only
-  knows it called a step (`identity`) that didn't return a bucket; the
-  bucket version names `consolidate` and what the value was.
+- **The error says what went wrong in your terms.** The generic join is
+  bind with `identity` as the step, so its error is a step's error:
+  `identity` didn't return a bucket. `consolidate` says the value itself
+  isn't a bucket, so there is nothing to flatten.
 - **`:meta`** chooses how the outer and inner meta combine.
 
 ## Before: the legacy code
@@ -94,6 +113,8 @@ Bucket ideas that are not part of join:
 ```clojure
 (legacy/check-email ann)
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
+;; prints:
+;;   email ok for Ann
 ```
 
 ## After: with `consolidate`
@@ -105,7 +126,7 @@ function returns in as the value:
 ```clojure
 (-> (b/grab ann)                           ;; a new bucket holding Ann
     (b/stir-in (wrap legacy/check-email))  ;; run the wrapped check-email on the contents; put its whole bucket back in as the value
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+    (spouts/spill))           ;; print the bucket; return its value
 ;; prints:
 ;;   === Bucket Value ===
 ;;   {:id "...",
@@ -115,22 +136,34 @@ function returns in as the value:
 ;;    [{:depth 0,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "--> legacy.signup/check-email",
+;;      :value nil,
+;;      :kind :enter,
+;;      :fn "legacy.signup/check-email",
 ;;      :call {:event :enter, :fn "legacy.signup/check-email"}}
 ;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value
-;;      "args: [{:name \"Ann\", :email \"ann@example.com\", :age 34}]"}
+;;      :value [{:name "Ann", :email "ann@example.com", :age 34}],
+;;      :kind :args,
+;;      :fn "legacy.signup/check-email"}
 ;;     {:depth 1,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value
-;;      "returning: {:name \"Ann\", :email \"ann@example.com\", :age 34}"}
+;;      :value "email ok for Ann",
+;;      :kind :output,
+;;      :fn "legacy.signup/check-email"}
+;;     {:depth 1,
+;;      :time ...,
+;;      :level :info,
+;;      :value {:name "Ann", :email "ann@example.com", :age 34},
+;;      :kind :return,
+;;      :fn "legacy.signup/check-email"}
 ;;     {:depth 0,
 ;;      :time ...,
 ;;      :level :info,
-;;      :value "<-- legacy.signup/check-email",
+;;      :value nil,
+;;      :kind :exit,
+;;      :fn "legacy.signup/check-email",
 ;;      :call {:event :exit, :fn "legacy.signup/check-email"}}],
 ;;    :errors []}
 ```
@@ -143,11 +176,12 @@ into the outer bucket:
 (-> (b/grab ann)                           ;; a new bucket holding Ann
     (b/stir-in (wrap legacy/check-email))  ;; run the wrapped check-email on the contents; put its whole bucket back in as the value
     b/consolidate                          ;; pour the inner bucket (value and logs) into this one
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+    (spouts/spill))           ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   === Bucket Value ===
@@ -161,7 +195,7 @@ into the outer bucket:
 (-> (b/grab bob)                           ;; a new bucket holding Bob
     (b/stir-in (wrap legacy/check-email))  ;; run the wrapped check-email on the contents; put its whole bucket back in as the value
     b/consolidate                          ;; pour the inner bucket (error and logs) into this one
-    (spouts/spill :out :stdout))           ;; print the bucket; return its value
+    (spouts/spill))           ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email

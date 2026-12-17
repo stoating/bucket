@@ -1,8 +1,13 @@
 # Bucket API reference
 
 Every public function, with its arguments and options. Written for bucket
-0.1.0, as of December 2026 (newest additions: `b/check`, the `:invalid`
-error kind, and running in babashka). The library is pre-1.0: if the user's
+0.1.0, as of December 2026 (newest additions: log functions, `log/standard`
+and its parts, as spill's and log/print's `:log-fn`, replacing wrap's and
+fill's logging options; secrets redacted when recorded, including likely
+ones; recording functions, wrap's and fill's `:record-fn`; error
+functions, spill's and error/handle's `:error-fn`; spill's `:stdout` and
+`:file` part lists with a format each; `:bucket/show-return`; `b/check`; the
+`:invalid` error kind; running in babashka). The library is pre-1.0: if the user's
 installed version disagrees with this page, its docstrings win (see "Checking
 the installed version" in SKILL.md).
 
@@ -10,8 +15,8 @@ Contents
 - Namespaces and aliases
 - The data: bucket, log entry, error entry
 - `bucket`: grab, fail, failed?, bucket?, pass, stir-in, brigade, consolidate,
-  bucketize, recover, check, gather, gather-with, print, funnel!, unfunnel!, fill,
-  with-funnels
+  bucketize, recover, check, gather, gather-with, print, trace!, untrace!, fill,
+  with-tracing
 - `bucket.wrap`: wrap, wrap-ns
 - `bucket.log`: log, debug/info/warning/error/critical, filter, print
 - `bucket.spouts`: spill, drain-*, pour-in
@@ -32,6 +37,7 @@ Contents
          '[bucket.wrap :refer [wrap wrap-ns]]
          '[bucket.log.secret :as secret]    ; mark, flag-keys!
          '[bucket.log.limit :as limit]      ; size limits for logged values
+         '[bucket.record :as record]        ; recording functions (wrap's and fill's :record-fn)
          '[bucket.spouts.reserve :as reserve]
          '[bucket.error :as error]
          '[bucket.export :as export])
@@ -91,9 +97,11 @@ The bucket with errors appended and `:value` nil.
 `step` takes the value and returns a bucket. Its value and errors are taken,
 its logs appended; the result keeps the incoming bucket's `:id`/`:name`.
 A step that throws or returns a non-bucket makes the bucket fail with an
-explanatory error (`pass: the step must return a bucket (use grab), but it
-returned ...`). Options: `:meta` (default `:merge`), `:on-failure` (`:skip`
-default, `:continue`, `[:continue-if pred]`), `:log-skip?` (default true).
+explanatory error (`pass: legacy.signup/check-email returned ..., not a
+bucket. A step must return a bucket: make a plain function a step with b/step
+or b/wrap`). Options: `:meta` (default `:merge`), `:on-failure` (`:skip`
+default, `:continue`, `[:continue-if pred]`). A skipped step is always
+recorded as a `:warning` entry of `:kind :skip`.
 
 ### `(b/stir-in bucket f)`  (fmap)
 Apply a plain function to the value. Exceptions become errors. Skipped (with a
@@ -108,15 +116,42 @@ Brigades nest and work anywhere a step does.
 Flatten a bucket holding a bucket. Non-bucket value: fails with an error.
 Option `:meta`.
 
+`:throw-if pred`, in `step`, `trace`, `bucketize`, `wrap` and `fill`: an
+exception propagates when `(pred exception)` is truthy, else it becomes the
+error. Without it every exception becomes the error, as with every bucket
+operation; `:throw-if any?` lets them all through.
+
+### `(b/step f & opts)`  (a Kleisli arrow)
+`((b/step f) x)` calls `(f x)` and returns a bucket: its value what `f`
+returned, its logs the lines `f` printed (`:output` entries), its error
+what `f` threw (`thrown`). A bucket `f` returns is joined. Marked
+arguments reach `f` unwrapped, their text hidden from its logs and errors.
+No trace (add one with `b/trace`). Turns legacy functions into steps that
+read like ones written for bucket: `(b/pass b (b/step legacy/check-email))`,
+or lined up with `brigade`. Options after `f`: `:capture-stdout?` (true),
+`:throw-if`, `:record-fn`, `:fn-name`, `:unmark-args` (`:never` default,
+`:auto`). It is `monad.error/attempting` on the Bucket monad plus stdout
+capture.
+
+### `(b/trace step & opts)`
+The step with each call recorded: `--> name`, `args:`, the step's own
+logs (nested), `returning:` (none when it failed), `<-- name`. A step in,
+a step out; works on steps written for bucket and on `(b/step f)` alike,
+and they read the same. Options after the step: `:record-fn`, `:fn-name`,
+`:throw-if`. It is `monad.instrument/traced` on the Bucket
+monad. `wrap` is `(b/bucketize (b/trace (b/step f)))`.
+
 ### `(b/bucketize f & opts)`  (lift)
 `((b/bucketize f) b1 b2 ...)` calls `(f v1 v2 ...)`; plain arguments are
 grabbed; the result continues `b1`; skipped if any argument failed;
-exceptions become errors; `f` may return a value or a bucket. Options:
-`:meta`, `:log-skip?`, `:grab-args` (`:auto` default, `:never`, `:always`),
-`:unmark-args` (`:auto` default, `:never`), `:fn-name`, and `:fail-fast? true`
+exceptions become errors; `f` may return a value or a bucket (joined).
+What `f` prints isn't captured and marked arguments reach it marked: lift a
+step, `(b/bucketize (b/step f))`, for those. Options:
+`:meta`, `:grab-args` (`:auto` default, `:never`, `:always`),
+`:throw-if` (`any?`: like `monad/lift`), `:fn-name`, and `:fail-fast? true`
 (exactly the plain monad's lift: a new bucket with only the first failed
 argument's errors, no skip warning, `f`'s result as the value as it is; not
-combinable with `:meta`/`:log-skip?`). Options come **after** `f` (unlike
+combinable with `:meta`). Options come **after** `f` (unlike
 `wrap`).
 
 ### `(b/recover bucket f & opts)`  (catchError)
@@ -137,8 +172,7 @@ the bucket fails (value `nil`) with one entry `{:kind :invalid :message ...
 :data ...}`. A failed bucket skips the check (logged, like `pass`). If
 `valid?` or `:explain` throws, the bucket fails with that exception
 (`:thrown`). Options: `:message` string (default `"check failed: <name of
-valid?>"`), `:explain` fn of the value whose result becomes `:data`,
-`:log-skip?`. Any predicate works, so do schema libraries, with no bucket
+valid?>"`), `:explain` fn of the value whose result becomes `:data`. Any predicate works, so do schema libraries, with no bucket
 dependency on them: malli `(b/check b (m/validator User) :explain
 (m/explainer User))`, spec `(b/check b (partial s/valid? ::user) :explain
 (partial s/explain-data ::user))`. Not a schema stored on the bucket: check
@@ -165,28 +199,36 @@ failure).
 Print the whole bucket, secrets redacted. `:out` (`:both` default,
 `:stdout`, `:file`, `:none`), `:dir`, `:name`, `:timestamp?`.
 
-### `(b/funnel! & targets)`, `(b/unfunnel! & targets)`
-Targets: namespace symbols (`'my.ns`) or vars (`#'my.ns/f`). Funneled
+### `(b/trace! & targets)`, `(b/untrace! & targets)`
+Targets: namespace symbols (`'my.ns`) or vars (`#'my.ns/f`). Traced
 functions behave exactly as before; inside `fill` their calls are recorded.
-Global (all threads see it). `unfunnel!` with no arguments undoes everything.
+Global (all threads see it). `untrace!` with no arguments undoes everything.
 Skips macros, multimethods, protocol methods; `clojure.*` and bucket's own
-namespaces can't be funneled. Returns the vars changed.
+namespaces can't be traced. Returns the vars changed.
 
 ### `(b/fill f & args)`, `(b/fill opts f & args)`
 Call `(f args...)` and return a **new** bucket: the value (or the exception
-that escaped `f` as the error), captured stdout, and every funneled call made
-inside, as a nested `-->`/`<--` trace. Exceptions propagate through the
+that escaped `f` as the error), captured stdout, and every traced call made
+inside, as a nested `-->`/`<--` trace. A traced function that returns a
+bucket (code written for bucket) is traced as `wrap` traces it: its log
+lines inside the call, `returning:` its value, its errors on the `<--`
+line; the call's lines travel in that bucket, so `pass` keeps them in
+order. When `f` returns a bucket, `fill` pours it in (no bucket in a
+bucket). Exceptions propagate through the
 user's code as before (their try/catch still works). Follows `future` and
-`pmap`. Options map first: `:name`, `:meta`, `:log-limits`, `:args-limits`,
-`:return-limits`, `:secret-keys`, `:check-secrets?`, `:log-return?`,
-`:capture-stdout?`. Unlike `wrap`, `fill` does **not** unwrap
-`secret/mark`ed arguments: funneled code gets the `Secret` object. Pass the
+`pmap`. Options map first: `:name`, `:meta`, `:capture-stdout?`,
+`:record-fn` (see "Recording functions"). What is printed is the log
+function's choice (see "Log functions"); a traced function's `:bucket/show-return` var metadata
+says what its `returning:` line shows. Like `wrap` by default, `fill` does
+**not** unwrap `secret/mark`ed arguments: traced code gets the `Secret`
+object. Pass the
 function, not its result: `(b/fill (f x))`
 throws. A block of code: `(b/fill (fn [] ...))`. As a step:
-`(partial b/fill f)`.
+`(partial b/fill f)`. With nothing traced, `(b/fill f x)` is
+`((b/step f) x)`; what you trace decides what else is traced.
 
-### `(b/with-funnels targets thunk)`
-Funnel `targets` while calling `thunk` (a zero-argument fn), then undo.
+### `(b/with-tracing targets thunk)`
+Trace `targets` while calling `thunk` (a zero-argument fn), then undo.
 
 ## `bucket.wrap`
 
@@ -197,9 +239,10 @@ Funnel `targets` while calling `thunk` (a zero-argument fn), then undo.
 (wrap f)                ; reusable fn of values/buckets -> bucket (a step)
 (wrap opts f)
 ```
+`(b/bucketize (b/trace (b/step f)))`, with the options shared out.
 Grabs plain arguments; skips (with a warning) when an argument bucket failed;
-logs `--> name`, `args: [...]`, captured stdout, `returning: ...`,
-`<-- name`; exceptions become errors; a returned bucket is merged like
+records `--> name`, the arguments, captured stdout, the returned value and
+`<-- name` as data entries (values copied, secrets already redacted); exceptions become errors; a returned bucket is merged like
 `pass`. The result continues the first argument bucket if there is one,
 otherwise it's a new bucket. Wrapped calls inside a wrapped call nest.
 Because options come first, a map argument is never mistaken for options:
@@ -210,16 +253,46 @@ Because options come first, a map argument is never mistaken for options:
 |---|---|---|
 | `:meta` | `:merge` | how argument and returned meta combine |
 | `:grab-args` | `:auto` | `:never` requires buckets, `:always` grabs buckets too |
-| `:catch-error?` | true | exceptions become `:errors` |
-| `:log-args?` | true | `args:` line |
-| `:log-return?` | true | `returning:` line |
-| `:log-function?` | true | `-->`/`<--` lines |
-| `:redirect-stdout?` | true | capture printed output into the logs |
-| `:log-limits`, `:args-limits`, `:return-limits` | `{}` | size limits, see `bucket.log.limit` |
-| `:check-secrets?` | true | redact password-like values in args/return lines |
-| `:secret-keys` | `#{}` | map keys always logged as `<redacted>` |
-| `:unmark-args` | `:auto` | pass marked secrets unwrapped; `:never` passes them marked |
+| `:throw-if` | none | exceptions become `:errors`, except those `(pred e)` lets through; `any?` lets all through |
+| `:capture-stdout?` | true | capture printed output into the logs |
+| `:unmark-args` | `:never` | marked secrets reach `f` still marked; `:auto` unwraps them, for plain functions that use one |
+| `:record-fn` | `(record/standard)` | what is recorded of args, printed lines, the return (see "Recording functions") |
 | `:fn-name` | from `f` | name in trace lines and skip warnings (in babashka, an anonymous or local `f` is named `fn`: pass this to name it) |
+
+A var with `{:bucket/show-return f}` metadata, `(fn [value] shown)` such as
+`count`, records that instead of the returned value. A view that throws
+records `<could not be logged: ...>`; the call still succeeds.
+
+### Recording functions
+A recording function decides what `wrap` and `fill` (`:record-fn`) record
+of each `:args`, `:output` and `:return` entry: a function of one entry
+(`:kind`, `:fn`, `:depth`, the raw `:value`) returning it, changed or not,
+with `:limits` to cut the value to, or nil to leave it out. `-->`/`<--`
+are always recorded; secrets are redacted after it, whatever it returns;
+if it throws, the entry is `<could not be logged: ...>`.
+- `(record/standard & opts)`: `:args?`, `:output?`, `:return?` (default
+  true), `:limits` (a limits map, or `{:args {...} :output {...} :return
+  {...}}`; includes `:realize`). Default: every value whole.
+
+### Log functions
+A log function takes the log entries and returns the entries to print.
+`spill` and `log/print` take one as `:log-fn`, default `(log/standard)`.
+- `(log/standard & opts)`: `:limits` (a limits map over the defaults, `false`
+  for none, or `{:args {...} :return {...}}`), `:note-passed?` (default true:
+  `returning: (passing previous result)` when a call only hands up the
+  collection a nested traced call just returned), `:spacing` (default 4,
+  spaces per nesting level in text lines).
+- Parts, to build your own: `(log/pipeline & parts)` left to right;
+  `(log/without & kinds)` (kinds `:enter :args :output :return :exit :skip`);
+  `(log/only & criteria)` (as `log/filter`); `(log/each f)` (`f` of one entry,
+  nil drops it); `(log/limited limits)` / `(log/limited :args|:return limits)`;
+  `log/note-passed`; `log/render` (entries to lines; parts after it see text);
+  `(log/indented spacing)`.
+  `log/standard` is `(log/pipeline log/note-passed (log/limited ...) log/render (log/indented ...))`.
+- Usually: a filter in front of the standard one.
+  `(log/pipeline (log/without :args :return) (log/standard))` for only
+  `-->`/`<--` and printed output; `(log/pipeline (log/without :skip) (log/standard))`
+  to hide skip warnings.
 
 ### `(wrap-ns 'my.ns)`, `(wrap-ns opts 'my.ns)`
 A sorted map from each public function's name (keyword) to its wrapped
@@ -247,28 +320,35 @@ level error; it does **not** fail the bucket (use `b/fail` or `:errors`).
 `(log/filter b :level [:gte :warning])`. Returns the same kind of sink.
 
 `(log/print sink & opts)`: `:out`, `:dir`, `:name`, `:timestamp?`,
-`:format` (`:text` `:json-lines` `:ecs` `:otel`), `:spacing`.
+`:format` (`:text` `:json-lines` `:ecs` `:otel`), `:log-fn`.
 
 ## `bucket.spouts`
 
 ### `(spouts/spill bucket & opts)`
-Print/write the parts and **return the value**. Each part option takes
-`:none` `:stdout` `:file` `:both`.
+Print/write the parts and **return the value**. `:stdout` and `:file` each
+take a map, or just its vector of `:parts`: the bucket's keys (`:id :name
+:logs :meta :errors :value`, or any other key it has), `:bucket` (the whole
+bucket) and `:traces` (OTLP spans). `:format` (`:text`, `:json-lines`,
+`:ecs`, `:otel`) is for logs and errors; other parts are EDN. Errors are
+printed only when there are any.
 
 | Option | Default | Notes |
 |---|---|---|
-| `:out` | `:both` | sets value, logs and errors at once. **`:both` writes files** |
-| `:value-out`, `:log-out`, `:error-out` | `:out` | errors only printed when there are any |
-| `:meta-out`, `:id-out`, `:name-out`, `:bucket-out`, `:trace-out` | `:none` | `:trace-out` writes OTLP spans |
-| `:format` | `:text` | `:json-lines`, `:ecs`, `:otel` for logs and errors |
-| `:exit` | `:continue` | `:fail`/`:success`: **System/exit** when the bucket has errors (scripts only) |
-| `:dir` | `out/<name>/` or `./logs` etc. | directory for files |
-| `:name` | bucket's name, else id | base file name |
-| `:timestamp?` | true | prefix file names with a timestamp |
-| `:require-value` | false | throw when `:value` is nil |
-| `:spacing` | 4 | spaces per nesting level in text logs |
+| `:stdout` | `{:parts [:logs :errors :value] :format :text}` | what is printed to stdout |
+| `:file` | `{:parts [] :format :json-lines :path (spouts/path)}` | what is written to files: none by default |
+| `:error-exit` | nil | an exit status (0-255): **System/exit** with it when the bucket has errors, after everything is printed (scripts only) |
+| `:throw-on-nil?` | false | throw when `:value` is nil |
+| `:log-fn` | `(log/standard)` | a log function, entries -> entries to print, any `:format` and the traces (see "Log functions"). Only printed logs change (the `:bucket` part keeps all) |
+| `:error-fn` | `(error/standard)` | an error function, error entries -> entries to print, any `:format` and the traces (see "Error functions") |
 
-Output order: id, name, logs, meta, errors, value, whole bucket, traces.
+`:path` is a path function, `{:bucket :part :ext :time}` -> the file's path
+(`:time` is the spill's, the same for every part). `(spouts/path & opts)` is
+the standard one: `<dir>/<timestamp>-<name>-<part>.<ext>`, with `:dir`
+(default `"."`, the working directory), `:name` (default the bucket's name, else id) and
+`:timestamp?` (default true). Each written file's path is printed.
+
+Output order, whatever the vectors' order: id, name, logs, meta, errors,
+value, other keys, whole bucket, traces; each to stdout, then its file.
 Text log line format: `<timestamp> INFO    :message`.
 
 ### Drains
@@ -295,7 +375,14 @@ sequential → from's items then to's; set union; nil → the other; else
 ## `bucket.error`
 
 - `(error/handle sink & opts)`: report errors of a bucket or error vector;
-  `:out`, `:exit`, `:format`, file options. What `spill` uses for errors.
+  `:out`, `:error-exit`, `:format`, `:error-fn`, file options. What `spill` uses
+  for errors.
+- Error functions: `(error/standard & opts)`, `:max-frames` (default 5,
+  `:all` for every frame; the rest is `... N more frames`). Parts:
+  `(error/pipeline & parts)`, `(error/each f)` (`f` of one entry, nil
+  drops it), `(error/without & kinds)`, `(error/frames n)`. Entries in,
+  entries out, before the format renders them; secrets they hid stay hidden
+  and secret-looking text in messages is redacted, whatever it returns.
 - `(error/? sink)`: any errors?
 - `(error/reported? entry)`, `(error/thrown? entry)`, `(error/invalid? entry)`,
   `(error/misuse? entry)`: the entry's `:kind`; made for `recover`'s `:when`.
@@ -312,9 +399,11 @@ each `wrap`/`fill` call is a span, nested by caller; every record carries
 
 - `(secret/mark v)`: prints as `<redacted>` everywhere (pr, str, logs,
   spill, serialization). `@marked` or `(secret/reveal x)` to use it
-  (`reveal` works on plain values too). `wrap`/`bucketize` unwrap marked
-  arguments at any depth of maps/vectors/sets/lists (not lazy seqs) and hide
-  the revealed strings from everything recorded during the call.
+  (`reveal` works on plain values too). `wrap`/`step` pass marked arguments
+  still marked by default, so nothing leaks; with `:unmark-args :auto` they
+  unwrap them at any depth of maps/vectors/sets/lists (not lazy seqs) and
+  hide the revealed strings from everything recorded during the call (not
+  from what the function returns).
 - `(secret/flag-keys! :k ...)`, `(secret/unflag-keys! :k ...)`,
   `(binding [secret/*secret-keys* #{:k}] ...)`: keys always redacted.
   Exact match (`:pw` ≠ `"pw"`).
@@ -329,10 +418,16 @@ Defaults: `:max-items 25`, `:max-depth 6`, `:max-string 200`,
 `:max-lines 40`, `:max-chars 4000`, `:realize :never`. A map overrides the
 keys it names (`nil` turns one off), `false` turns all off.
 `(limit/unlimited x)`, `(limit/with-limits x {...})` per value (collections
-only); `(binding [limit/*limits* ...] ...)` per scope.
+only; on the logged value itself they also set the line's `:max-lines` and
+`:max-chars`, so a `:bucket/show-return` view returning `(limit/with-limits v
+{:max-lines nil})` is never cut); `(binding [limit/*limits* ...] ...)` per scope.
 `:realize` `:never` (default; lazy values shown as `<lazy, unrealized>`),
 `:shown`, `:all` (realize the whole value, so exceptions inside a lazy
-result land in the bucket; never finishes on infinite seqs).
+result land in the bucket; never finishes on infinite seqs). `:realize`
+applies when a call is recorded (`(record/standard :limits {:realize :all})`
+as `:record-fn`, or bind `limit/*limits*`); size limits apply when it is
+recorded if the recording function sets them, and when it is printed (the
+log function's `:limits`).
 
 ## The generic monad layer
 
@@ -341,8 +436,11 @@ say):
 
 - `monad/Monad` protocol: `(pure [m v])`, `(bind [m mv f])`. Derived ops
   take the instance first: `monad/fmap`, `monad/join`, `monad/>=>`,
+  `monad/arr` (a plain function as a Kleisli arrow, `pure` after `f`),
   `monad/sequence-m`, `monad/map-m`, `monad/lift`.
-- `monad.error/MonadError`: `throw-error`, `catch-error`.
+- `monad.error/MonadError`: `throw-error`, `catch-error`;
+  `monad.error/attempting` (a plain function as an arrow that fails
+  instead of throwing).
   `monad.writer/MonadWriter`: `tell`.
 - `monad.instrument/instrument [m f]`: f returning monadic values
   (exceptions become failures if `m` implements MonadError).
@@ -361,4 +459,5 @@ say):
 | `:on-failure` (pass) | `:skip` (default), `:continue`, `[:continue-if pred]` (pred gets the errors) |
 | `:grab-args` (wrap, bucketize) | `:auto` (default), `:never`, `:always` |
 
-Skip warnings everywhere: `(binding [bucket.core.step/*log-skips?* false] ...)`.
+Skip warnings are always recorded; hide them where they are printed with
+`(log/without :skip)` in the log function.

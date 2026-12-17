@@ -26,28 +26,30 @@ non-empty.
 ```
 src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
-  monad/                error.clj (MonadError), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
-  bucket.clj            public API (grab, pass, stir-in, gather, bucketize, recover, print, tracing)
+  monad/                error.clj (MonadError, attempt, attempting), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
+  bucket.clj            public API (grab, pass, stir-in, gather, bucketize, step, trace, recover, print, tracing)
   util/                 option validation (opts), formatting (format), stdout/file output modes and writing files (output), JSON text (json), time, defaults, a namespace's functions (vars)
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
       type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, try-catching, attempt, tag
-      step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke, *log-skips?*
+      step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke
       monad.clj         Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls
       strategy.clj      :meta / :logs / :errors combining strategies
-    error.clj  error/   error entries, printing, handle
+    error.clj  error/   error entries, printing, handle; shape (error functions: standard and its parts)
     export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel
-    log.clj    log/     log entries, filters, size limits, printing, secrets
+    log.clj    log/     log entries, filters, size limits, printing, secrets; shape (log functions: standard and its parts)
     meta.clj   meta/    meta printing
-    spouts.clj spouts/  spill, pour-in, drain-*; formatter (spill's machinery), pour, part (value/id/name printing), print; reserve (summarize, ...) and serialize
-    wrap.clj   wrap/    wrap, wrap-ns (on instrument/traced), recorder (event -> log entry), trace (funnel!/fill)
+    record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
+    spouts.clj spouts/  spill, path, pour-in, drain-*; render (a part's text, for spill), pour, print; reserve (summarize, ...) and serialize
+    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted), trace (trace!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp; lib_tests: the test suite under babashka); bb.edn runs them
 build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`)
-.github/workflows/      test.yml (CI: both test suites, docs, lint) and sync-skill.yml (mirrors plugin/)
-plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Codex, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml (evals/ stays here)
+.github/workflows/      test.yml (CI: flow-bucket's checks flow) and sync-skill.yml (mirrors plugin/)
+.github/flow/           the flows' starting contexts: checks.edn (the checks CI runs), sync-skill.edn (what the skill mirror copies)
+plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Codex, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml, as .github/flow/sync-skill.edn says (evals/ stays here)
 ```
 
 Rules for the layout:
@@ -55,7 +57,7 @@ Rules for the layout:
   door to `foo/`. New internals go into the directory they belong to.
 - Public namespaces people `require` are `bucket`, `bucket.log`,
   `bucket.error`, `bucket.meta`, `bucket.spouts`, `bucket.wrap`,
-  `bucket.export`, `bucket.log.secret`, `bucket.spouts.reserve`. Don't
+  `bucket.export`, `bucket.record`, `bucket.log.secret`, `bucket.spouts.reserve`. Don't
   rename them casually.
 - Tests mirror the source path (`src/bucket/core/type.clj` ->
   `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`).
@@ -63,7 +65,7 @@ Rules for the layout:
 ## The monad layering
 
 - `src/monad.clj` stays vanilla: the `Monad` protocol plus `fmap`, `join`,
-  `>=>`, `sequence-m`, `map-m`, `lift` derived only from `pure`/`bind`. Every
+  `>=>`, `arr`, `sequence-m`, `map-m`, `lift` derived only from `pure`/`bind`. Every
   op takes the instance first, `(monad/bind m mv f)`, because buckets are plain
   maps and can't be dispatched on. Don't add bucket concerns here.
   Keep it short and approachable: anything beyond Monad and its derived ops
@@ -85,7 +87,8 @@ Rules for the layout:
   `:merge`); it satisfies the monad laws exactly (`test/monad_test.clj`
   checks them, comparing buckets without `:id`).
 - `bucket.core.monad/monad-with` builds an instance configured from options
-  (`:meta-strategy`, `:on-failure`, `:op`, `:log-skip?`, `:catch?`,
+  (`:meta-strategy`, `:on-failure`, `:op`, `:log-skip?` (true unless the
+  bare instance's), `:catch?`,
   `:log-recovery?`). The instance also implements `monad.error/MonadError`
   (catch-error is `recover`) and `monad.writer/MonadWriter` (tell makes a
   bucket with one entry). The extended
@@ -133,21 +136,62 @@ Rules for the layout:
   destructuring: options that don't pair up then throw a clear message
   instead of Clojure's "Don't know how to create ISeq from ...". The message
   shows keywords but never values (they may be secrets).
-- Skipped steps on a failed bucket log a `:warning` unless `:log-skip?` is
-  false or `bucket.core.step/*log-skips?*` is bound to false. The message
-  names the operation and the function (`util.format/fn-name`), and tests
-  assert on it, including the test namespace name.
+- Skipped steps on a failed bucket always log a `:warning` entry of `:kind
+  :skip` (only the bare instance and wrap's internal one don't, for the
+  monad laws); a log function leaves them out of what is printed. The
+  message names the operation and the function (`util.format/fn-name`),
+  and tests assert on it, including the test namespace name.
+- Logging has two stages, each a function with a standard default.
+  Recording (wrap, fill, skips): entries are data (`:kind`, `:fn`, the
+  values). `-->`, `<--` and skips are always recorded; the `:args`,
+  `:output` and `:return` entries go through a recording function
+  (`:record-fn` of wrap and fill, default `bucket.record/standard`), then
+  `bucket.wrap.recorder/recorded`, which keeps the raw entry's `:kind`,
+  `:fn` and `:depth` and puts the value through `recorder/snapshot`: a
+  copy within the `:limits` the recording function set (`:realize` from
+  them, else `*limits*`), mutable values frozen (`#atom {...}`), secrets
+  redacted (marked, flagged, revealed, and likely ones:
+  `secret/redact-likely`). Redaction always comes after the recording
+  function. Printing is a log function, entries in, entries out
+  (`bucket.log.shape`): spill and log/print take one as `:log-fn`,
+  default `log/standard`. Choices about what is recorded go in the
+  recording function, about what is shown in a log function or its
+  parts, never in a new option of wrap or fill.
+- Errors have no recording function: they are the result (a bucket failed
+  when `:errors` isn't empty), and exceptions stay whole for callers. What
+  is printed of them is an error function, entries in, entries out
+  (`bucket.error.shape`), spill's and error/handle's `:error-fn`, default
+  `error/standard` (5 frames). `error.shape/shown` hides the strings the
+  errors hid and redacts likely secrets in messages after it runs, so no
+  error function can print one.
+- spill has two destinations, `:stdout` and `:file`, each a map of
+  `:parts` and `:format` (`:file` also `:path`, a path function, default
+  `spouts/path`) or just the vector of parts. The parts are the bucket's
+  keys (any key, so a new key needs no option) plus `:bucket` and
+  `:traces`, printed in a fixed order. spill renders each part to text
+  itself (`bucket.spouts.render`) and writes it; it doesn't call the
+  print functions (log/print, error/handle, b/print, meta/print), which
+  keep their own `:out` and file options. A choice about files goes in the
+  path function, never in a new spill option; don't add a per-part one.
 - Secrets: marked values (`bucket.log.secret/mark`) and flagged keys must
   never reach logs, printed output, serialization or error entries.
-  Anything printed goes through `secret/redact` and `limit/printable` or
-  `limit/render`.
+  Recorded values are redacted when recorded (`recorder/snapshot`), so no
+  log function can show them; anything else printed goes through
+  `secret/redact` and `limit/printable` or `limit/render`.
 - The `-->` and `<--` entries of wrap and fill carry a `:call` marker
   (`bucket.log.entry/call-marker`); `bucket.export.span` rebuilds the call
   tree from those, never from the text of the messages. Keep them on any
   new kind of traced call.
+- What a `returning:` entry holds is decided in one place,
+  `bucket.wrap.recorder/return-data` (with `view-of` and `noted-passed?`),
+  for both wrap and fill: a function's view (`:bucket/show-return`
+  metadata) else the value, and `:passed?`; the passing note is the log
+  function's (`log/note-passed`). A view that throws only changes the
+  entry (`:unloggable`, printed `<could not be logged: ...>`); a snapshot
+  that throws still fails a wrapped call, as `:realize` promises.
 - `bucket.wrap.trace/tracer-namespaces` matches the library's own top-level
   namespace prefixes (`bucket|monad|util|schemas`) so they can't be
-  funneled. Update it when adding or renaming a top-level namespace.
+  traced. Update it when adding or renaming a top-level namespace.
 - Bucket loads and runs in babashka, as a plain dependency. `src` uses
   only what babashka has: no library built on compiled Java classes
   (cheshire, not jsonista; JSON goes through `util.json`), and no Java class
@@ -198,7 +242,7 @@ construct, even if it is a few lines longer.
 - No macros. A function taking a thunk does the same job and is easier to
   read, test and compose: `(type/try-catching handler (fn [] ...))`,
   `(type/attempt (fn [] ...))`, `(secret/with-revealed values (fn [] ...))`,
-  `(bucket/with-funnels vars (fn [] ...))`. Functions that take a thunk check it
+  `(bucket/with-tracing vars (fn [] ...))`. Functions that take a thunk check it
   up front (`fn?`) so passing code by mistake throws a clear error. Where the
   work is usually one call, take the function and its arguments instead,
   like `apply`: `(bucket/fill f x y)` (a thunk is then the zero-argument case). The only
@@ -300,7 +344,7 @@ construct, even if it is a few lines longer.
   also. The example code (and the users `ann`, `bob`, `cy`, `dee`) is in
   `docs/setup.clj`.
 - Show whole outputs, as a program would produce them: end examples with
-  `(spouts/spill bucket :out :stdout)` and give its complete `;; prints:`
+  `(spouts/spill bucket)` and give its complete `;; prints:`
   block, rather than picking parts out of a bucket with `map`/`filter`.
   Results are `;; =>`, throws `;; throws: Class: message`; `...` stands for
   timestamps, ids and stack traces. Write each example as a `->` chain
@@ -388,13 +432,19 @@ bash, so they don't depend on the platform's shell.
      `https://cljdoc.org/d/io.github.stoating/bucket/<version>`.
   A version on Clojars can't be replaced or deleted: a fix is a new
   version.
-- CI: `.github/workflows/test.yml` runs both test suites, `bb test:bb`, the
-  docs check and lint on every push and pull request. It pins the Clojure
-  CLI and babashka to the versions in `devenv.lock`: when devenv updates
-  them, update the workflow too.
+- CI: `.github/workflows/test.yml` calls flow-bucket's reusable checks
+  workflow on every push and pull request; the checks it runs (both test
+  suites, `bb test:bb`, the docs check, lint) are listed in
+  `.github/flow/checks.edn`. A new check is a line there. The flow pins the
+  Clojure CLI and babashka to the versions in `devenv.lock`: when devenv
+  updates them, set the new versions in `.github/flow/checks.edn`
+  (`:tools {:clojure-cli ... :bb ...}`, over flow-bucket's defaults).
+  Run the same checks locally with
+  `bb --config ../flow-bucket/bb.edn flow start checks .github/flow/checks.edn`,
+  then `... flow checks/run` and `... flow checks/report`.
 - Docs pages are checked, not generated: run `clojure -M docs/check.clj`
   after changing behaviour; it should end with "0 failing".
 - Moving namespaces: use `git mv`, then update every reference (`src`,
   `test`, `docs`, README, docstrings, fully qualified symbols like
-  `bucket.core.step/*log-skips?*`), and also strings that embed namespace
+  `bucket.log.secret/*secret-keys*`), and also strings that embed namespace
   names (expected skip/trace messages in tests, `tracer-namespaces`).

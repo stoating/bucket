@@ -8,7 +8,7 @@
             [bucket.log.secret :as secret]
             [clojure.pprint :as pp]))
 
-(defn- printable
+(defn printable
   "`bucket` ready to print: printable errors, lazy values cut down, secrets redacted."
   [bucket]
   (-> bucket

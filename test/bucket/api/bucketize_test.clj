@@ -49,7 +49,7 @@
     (is (= err (assoc result :logs [])))
     (is (= [[:warning "skipped bucketize bucket.api.bucketize-test/times-2: the bucket has 2 errors"]]
            (map (juxt :level :value) (:logs result))))
-    (is (= [] (:logs ((bucket/bucketize times-2 :log-skip? false) err))))))
+    (is (= [:skip] (map :kind (:logs result))))))
 
 (deftest bucketize-metadata-behavior
   (testing "metadata preserved when input bucket has metadata"
@@ -116,6 +116,19 @@
       (is (empty? (:logs result)))))
   (testing "plain values are still grabbed"
     (is (= 3 (:value ((bucket/bucketize + :fail-fast? true) 1 2)))))
-  (testing "can't be combined with :meta or :log-skip?"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :log-skip\?"
-                          (bucket/bucketize + :fail-fast? true :log-skip? false)))))
+  (testing "can't be combined with :meta"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :meta"
+                          (bucket/bucketize + :fail-fast? true :meta :take-first)))))
+
+(deftest bucketize-throw-if
+  (let [boom (fn [kind] (throw (ex-info "boom" {:kind kind})))]
+    (testing "by default the exception is the error"
+      (is (bucket/failed? ((bucket/bucketize boom) :minor))))
+    (testing "any? lets it through, as the generic lift does"
+      (is (thrown? clojure.lang.ExceptionInfo ((bucket/bucketize boom :throw-if any?) :minor))))
+    (testing ":throw-if lets through what pred accepts"
+      (let [lifted (bucket/bucketize boom :throw-if (fn [e] (= :fatal (:kind (ex-data e)))))]
+        (is (thrown? clojure.lang.ExceptionInfo (lifted :fatal)))
+        (is (bucket/failed? (lifted :minor)))))
+    (testing "the same with :fail-fast?"
+      (is (thrown? clojure.lang.ExceptionInfo ((bucket/bucketize boom :throw-if any? :fail-fast? true) :minor))))))

@@ -51,11 +51,11 @@ While reading, note for each candidate:
 | a loop that stops at the first bad input, or collects errors by hand | `gather-with`: every failure, each tagged with its input |
 | `println` debugging, or a logging library inside business logic | wrap/fill capture the printing; new steps log into the bucket with `log/info` |
 | calls to HTTP clients, DBs, SDKs | `wrap` at the boundary: traced, exceptions as errors, secrets redacted |
-| "why did this return that?" questions, hard-to-reproduce bugs | `funnel!` + `fill`: the whole call tree with args and results, code unchanged |
-| `-main`, cron jobs, CI scripts | end with `spill :exit :fail` and a `:dir`/`:name`: a record on disk and a failing exit status |
+| "why did this return that?" questions, hard-to-reproduce bugs | `trace!` + `fill`: the whole call tree with args and results, code unchanged |
+| `-main`, cron jobs, CI scripts | end with `spill :error-exit 1` and a `:file` `:path` (`spouts/path :dir ... :name ...`): a record on disk and a failing exit status |
 | fallback/default/retry logic in catch blocks | `recover` |
 | `{:ok ..}`/`{:error ..}` result maps passed around by hand | buckets replace the convention; `pass` does the plumbing |
-| need for logs in Elasticsearch / OpenTelemetry | `spill :format :ecs`/`:otel`, `:trace-out`, or `bucket.export` |
+| need for logs in Elasticsearch / OpenTelemetry | spill's `:file {:parts [:logs :errors] :format :ecs}` (or `:otel`), the `:traces` part, or `bucket.export` |
 | pure lookups whose callers just want "value or reason" | maybe not a bucket at all: an Either via `instrument-ns` (section 5) |
 
 ## 3. The four levels of adoption
@@ -63,17 +63,17 @@ While reading, note for each candidate:
 From least to most invasive. A codebase can sit at different levels in
 different places.
 
-**Level 0: observe (`funnel!` + `fill`).** No code changes. Funnel the
+**Level 0: observe (`trace!` + `fill`).** No code changes. Trace the
 namespaces of interest, call an entry point through `fill`, read the trace.
 Good for debugging, onboarding to unfamiliar code, writing characterization
 tests, and checking what a refactor must preserve. Typically done in a REPL
 or a dev-only namespace (`dev/user.clj`), not shipped.
 
 ```clojure
-(b/with-funnels ['legacy.billing 'legacy.tax]
+(b/with-tracing ['legacy.billing 'legacy.tax]
   (fn []
     (-> (b/fill legacy.billing/invoice-total {:country "DE" :net 100})
-        (spouts/spill :out :stdout))))
+        (spouts/spill))))
 ```
 
 **Level 1: wrap at the boundary (`wrap`, `wrap-ns`, `(partial b/fill f)`).**
@@ -89,7 +89,7 @@ pipeline that must use existing functions, and for third-party calls.
              (:line-total legacy)))
 ```
 
-`wrap` traces one call. `(partial b/fill f)` traces `f` *and* every funneled
+`wrap` traces one call. `(partial b/fill f)` traces `f` *and* every traced
 function it calls, which suits a legacy function with interesting internals.
 
 **Level 2: a bucket-returning facade.** Keep the old functions, add new ones
@@ -112,11 +112,11 @@ other levels as options, not as the plan.
 |---|---|---|
 | a step in a business pipeline | wrap (L1) → step (L3) | the trace and short-circuiting pay off |
 | an orchestrator calling the others | `fill` it (L0/L1), or rewrite as a `brigade` (L3) | its callees appear nested in the trace |
-| a side-effecting boundary (HTTP, DB) | `wrap` with `:secret-keys` | the record of the call is what you want when it breaks |
+| a side-effecting boundary (HTTP, DB) | `wrap`, with its secret keys flagged | the record of the call is what you want when it breaks |
 | a pure helper / predicate / lookup | leave it, or `stir-in` it | tracing it is noise; it rarely fails |
 | a hot inner loop | leave it | wrap costs ~30 µs per call, bucketize ~8 µs, vs ns for a plain call |
-| a multimethod / protocol method | trace its callers | funnel! and wrap-ns skip them |
-| a macro | leave it | can't be wrapped or funneled |
+| a multimethod / protocol method | trace its callers | trace! and wrap-ns skip them |
+| a macro | leave it | can't be wrapped or traced |
 
 ## 5. Mixing: some functions as buckets, some as another monad
 
@@ -154,34 +154,39 @@ Check these before you promise the user a trace:
 - **Only calls through the var are seen.** Inlined functions (`+`, `inc`,
   most of `clojure.core`), code compiled with **direct linking**
   (`-Dclojure.compiler.direct-linking=true`, common in uberjar builds), local
-  fns and `letfn` are invisible to `funnel!`. Trace in a REPL or dev build.
+  fns and `letfn` are invisible to `trace!`. Trace in a REPL or dev build.
 - **Skipped:** macros, multimethods, protocol methods. `clojure.*` and
-  bucket's own namespaces can't be funneled.
-- **Funneling is global**: every thread sees the changed vars. Use
-  `with-funnels` in tests and scripts so it always undoes itself. Outside
-  `fill`, a funneled function costs one check per call.
+  bucket's own namespaces can't be traced.
+- **Tracing is global**: every thread sees the changed vars. Use
+  `with-tracing` in tests and scripts so it always undoes itself. Outside
+  `fill`, a traced function costs one check per call.
 - **Threads:** `fill` follows `future` and `pmap`; work handed to other
   executors (core.async, thread pools) isn't traced.
 - **Laziness:** a lazy result isn't realized by logging. An exception inside
   it surfaces later, outside the bucket, and the bucket looks successful.
-  Use `{:return-limits {:realize :all}}` on `wrap`/`fill`, or `doall`/`vec`
-  in the function.
+  Pass `{:record-fn (record/standard :limits {:realize :all})}` to
+  `wrap`/`fill`, or `doall`/`vec` in the function.
 - **Printing** is captured into the logs while wrapped/filled, so the console
-  goes quiet. Pass `{:redirect-stdout? false}` (`wrap`) or
-  `{:capture-stdout? false}` (`fill`) if output must still reach the
-  terminal.
-- **Big values** are truncated in the log lines (never in the value). Adjust
-  with `:log-limits` / `:args-limits` / `:return-limits`.
+  goes quiet. Pass `{:capture-stdout? false}` to `wrap` or `fill` if output
+  must still reach the terminal.
+- **Big values** are recorded whole (a copy) and cut when printed (never
+  in the value). Adjust with the log function:
+  `:log-fn (log/standard :limits {:max-items 5})` on `spill`. To keep the
+  bucket small, cut them when recorded:
+  `{:record-fn (record/standard :limits {:max-items 5})}`. For a function
+  whose values are too big to copy, give its var a `:bucket/show-return`
+  view (such as `count`), or leave it untraced.
 - **Secrets** in arguments: mark them (`secret/mark`) or flag their keys
-  (`:secret-keys`, `secret/flag-keys!`) *before* the first traced call. The
-  heuristic `:check-secrets?` hides whole lines and isn't reliable.
+  (`secret/flag-keys!`, or bind `secret/*secret-keys*`) *before* the first
+  traced call. Keys named like secrets and secret-looking text are
+  redacted too, but that heuristic isn't a guarantee.
 
 ## 7. Rolling it out safely
 
 - Add the dependency in a dev alias first if the user is only observing:
   `:dev {:extra-deps {io.github.stoating/bucket {:mvn/version "0.1.0"}}}`.
-- Keep funnels out of production code paths unless the user wants them
-  there. A `dev/` namespace with `with-funnels` helpers is a good home.
+- Keep traced vars out of production code paths unless the user wants them
+  there. A `dev/` namespace with `with-tracing` helpers is a good home.
 - When a function's contract changes (it now returns a bucket), find every
   caller (`grep -rn "ns-alias/fn-name"`) and update them in the same change,
   or keep the old function and add a new one (level 2).
@@ -189,4 +194,4 @@ Check these before you promise the user a trace:
   `(map :value (spouts/drain-logs b))`, the log messages without
   timestamps, or on the value and `b/failed?`.
 - Verify by running it: evaluate in the user's REPL or with
-  `clojure -M -e`, and show the `spill :out :stdout` output to the user.
+  `clojure -M -e`, and show the `spill` output to the user.

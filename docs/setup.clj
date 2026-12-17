@@ -16,6 +16,7 @@
   [{:keys [name email] :as user}]
   (when-not email
     (throw (ex-info (str "no email for " name) {:name name})))
+  (println "email ok for" name)
   user)
 
 (defn check-age
@@ -23,6 +24,7 @@
   [{:keys [name age] :as user}]
   (when (< age 18)
     (throw (ex-info (str name " is under 18") {:name name :age age})))
+  (println "age ok for" name)
   user)
 
 (defn create-account
@@ -70,7 +72,7 @@
   "Step: a bucket holding the user, active."
   [user]
   (-> (b/grab (assoc user :active? true))
-      (log/info (str "created account for " (:name user)))))
+      (log/info (str "creating account for " (:name user)))))
 
 (def register
   "Step: check a user, then create their account."

@@ -6,11 +6,12 @@
             [bucket.core.monad :as bucket-monad]
             [bucket.core.type :as type]
             [bucket.wrap :as wrap]
-            [bucket.wrap.recorder :as recorder]
+            [bucket.record :as record]
             [clojure.string :as str]
             [monad]
             [monad.instrument :as instrument]
-            [clojure.test :refer [deftest is testing]])
+            [clojure.test :refer [deftest is testing]]
+            [test-helpers :refer [outputs printed printed-logs]])
   (:import [java.time Instant]))
 
 (defn add [x y] (+ x y))
@@ -19,8 +20,10 @@
 
 (defn boom [& _] (throw (ex-info "explode" {:code 500})))
 
-(defn values+depths [resp]
-  (mapv (juxt :depth :value) (:logs resp)))
+(defn values+depths
+  "The depth and printed message of each of the bucket's log entries."
+  [resp]
+  (mapv (juxt :depth :value) (printed-logs resp)))
 
 ;;; Helper functions for stdout capture
 
@@ -57,26 +60,26 @@
       (is (= 0 (entry/next-depth (:logs resp))) "after the call, back at its depth"))))
 
 (deftest wrap-returns-fn-without-buckets
-  (testing "(wrap f) and (wrap f opts) return a reusable variadic fn"
+  (testing "(wrap f) and (wrap opts f) return a reusable variadic fn"
     (let [plus (wrap/wrap add)
-          quiet (wrap/wrap {:log-function? false :log-args? false :log-return? false} add)]
+          named (wrap/wrap {:fn-name "plus"} add)]
       (is (fn? plus))
       (is (= 7 (:value (plus (bucket/grab 3) (bucket/grab 4)))))
-      (is (= [] (:logs (quiet (bucket/grab 3) (bucket/grab 4))))))))
+      (is (= "plus" (:fn (first (:logs (named (bucket/grab 3) (bucket/grab 4))))))))))
 
 (deftest wrap-with-opts-and-buckets
-  (testing "(wrap f opts b1 b2) calls immediately with options"
-    (let [resp (wrap/wrap {:log-args? false} add (bucket/grab 1) (bucket/grab 2))]
+  (testing "(wrap opts f b1 b2) calls immediately with options"
+    (let [resp (wrap/wrap {:fn-name "plus"} add (bucket/grab 1) (bucket/grab 2))]
       (is (= 3 (:value resp)))
-      (is (= ["--> bucket.wrap.wrap-test/add" "returning: 3" "<-- bucket.wrap.wrap-test/add"]
-             (map :value (:logs resp)))))))
+      (is (= ["--> plus" "args: [1 2]" "returning: 3" "<-- plus"]
+             (printed resp))))))
 
 (deftest wrap-single-and-zero-args
   (testing "unary and nullary functions"
     (is (= 6 (:value (wrap/wrap inc (bucket/grab 5)))))
     (let [resp ((wrap/wrap (constantly :hi)))]
       (is (= :hi (:value resp)))
-      (is (= "args: []" (:value (second (:logs resp))))))))
+      (is (= "args: []" (second (printed resp)))))))
 
 (deftest wrap-rejects-plain-values
   (testing "with :grab-args :never, non-bucket arguments raise a helpful error"
@@ -89,10 +92,10 @@
 (deftest wrap-uses-fn-name-metadata
   (testing ":name metadata overrides the class-derived name"
     (let [resp (wrap/wrap (with-meta add {:name 'plus}) (bucket/grab 1) (bucket/grab 2))]
-      (is (= "--> plus" (:value (first (:logs resp))))))))
+      (is (= "plus" (:fn (first (:logs resp))))))))
 
 (defn- traced-name [f & args]
-  (subs (:value (first (:logs (apply wrap/wrap f args)))) 4))
+  (:fn (first (:logs (apply wrap/wrap f args)))))
 
 (deftest wrap-names-functions
   (testing "clojure.core's functions, named from their compiled class"
@@ -143,7 +146,7 @@
           resp (wrap/wrap add b1 b2)]
       (is (= 14 (:value resp)))
       (is (= ["args: [1 1]" "args: [2 10]" "args: [2 12]"]
-             (filter (fn [x] (str/starts-with? x "args")) (map :value (:logs resp)))))
+             (filter (fn [x] (str/starts-with? x "args")) (printed resp))))
       (is (= [0 1 1 0 0 1 1 0 0 1 1 0] (map :depth (:logs resp)))
           "sequential calls stay at the same level"))))
 
@@ -170,8 +173,16 @@
 
 (deftest wrap-rejects-unknown-options
   (testing "a misspelled option throws with a suggestion"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :log-args\?"
-                          (wrap/wrap {:log-arg? false} add (bucket/grab 1) (bucket/grab 2))))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :throw-if\?"
+                          (wrap/wrap {:throw-iff any?} add (bucket/grab 1) (bucket/grab 2)))))
+  (testing ":catch-error? is now :throw-if"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :catch-error\?"
+                          (wrap/wrap {:catch-error? false} add 1 2))))
+  (testing "the logging options are gone: printing decides what is shown"
+    (doseq [option [:log-args? :log-return? :log-function? :log-limits :args-limits :return-limits
+                    :check-secrets? :secret-keys :show-return :note-passed? :log-skip?]]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option"
+                            (wrap/wrap {option false} add 1 2))))))
 
 (deftest wrap-meta-strategy
   (testing ":meta controls how argument and returned meta combine"
@@ -195,9 +206,8 @@
       (is (nil? (:value resp)) "no value: f never returned one")
       (is (= [[:warning "skipped wrap bucket.wrap.wrap-test/add-three: the bucket has 2 errors"]]
              (map (juxt :level :value) (:logs resp)))
-          "no trace logs (no --> line): the call never ran, only the skip")))
-  (testing ":log-skip? false leaves no log"
-    (is (= [] (:logs (wrap/wrap {:log-skip? false} inc (bucket/grab nil :errors ["x"])))))))
+          "no trace logs (no --> line): the call never ran, only the skip")
+      (is (= [[:skip "bucket.wrap.wrap-test/add-three"]] (map (juxt :kind :fn) (:logs resp)))))))
 
 (deftest wrap-catches-exceptions
   (testing "exceptions become :error, keeping identity, meta and trace logs"
@@ -209,7 +219,7 @@
       (is (= "job" (:name resp)))
       (is (= {:user "bob"} (:meta resp)))
       (is (= ["--> bucket.wrap.wrap-test/boom" "args: [1 2]" "<-- bucket.wrap.wrap-test/boom"]
-             (map :value (:logs resp)))))))
+             (printed resp))))))
 
 (deftest wrap-propagates-returned-error
   (testing "an error bucket returned by f becomes the result's error"
@@ -218,12 +228,12 @@
       (is (= [{:kind :reported :exception ex :message "nope"} {:kind :reported :message "nope"}] (:errors resp))))))
 
 (deftest wrap-redacts-secret-args
-  (testing "argument logging redacts password-like values by default"
-    (let [resp (wrap/wrap (fn [_ _] :ok) (bucket/grab "user") (bucket/grab "password=hunter2"))]
-      (is (= "* log redacted *" (:value (second (:logs resp))))))
-    (let [resp (wrap/wrap {:check-secrets? false} (fn [_ _] :ok)
-                          (bucket/grab "user") (bucket/grab "password=hunter2"))]
-      (is (= "args: [\"user\" \"password=hunter2\"]" (:value (second (:logs resp))))))))
+  (testing "what looks like a secret is redacted when recorded, the rest kept"
+    (let [resp (wrap/wrap (fn [& _] :ok) "user" "password=hunter2" {:api-key "k" :host "db"} :token "t")]
+      (is (= [["user" "password=<redacted>" {:api-key '<redacted> :host "db"} :token '<redacted>]]
+             (keep (fn [entry] (when (= :args (:kind entry)) (:value entry))) (:logs resp))))
+      (is (not (re-find #"hunter2|\"k\"|\"t\"" (pr-str (:logs resp))))
+          "the bucket's own logs never hold them"))))
 
 ;;; Nesting
 
@@ -288,29 +298,25 @@
              (values+depths resp))))))
 
 (deftest wrap-log-return
-  (testing ":log-return? false turns it off"
-    (is (not-any? (fn [x] (re-find #"^returning" (:value x)))
-                  (:logs (wrap/wrap {:log-return? false} + (bucket/grab 1) (bucket/grab 2))))))
-  (testing "by default the value is logged between args and <--, at the args depth"
+  (testing "the value is recorded between args and <--, at the args depth"
     (let [resp (wrap/wrap + (bucket/grab 1) (bucket/grab 2))
           logs (:logs resp)]
       (is (= ["--> clojure.core/+" "args: [1 2]" "returning: 3" "<-- clojure.core/+"]
-             (map :value logs)))
+             (printed resp)))
       (is (= (:depth (nth logs 1)) (:depth (nth logs 2))))))
   (testing "large values are pretty-printed with continuation lines aligned"
     (let [v (into (sorted-map) (map (fn [i] [(keyword (str "item-" i)) (apply str (repeat 10 i))]) (range 8)))
-          line (:value (nth (:logs (wrap/wrap {:log-return? true} identity (bucket/grab v))) 2))]
+          line (nth (printed (wrap/wrap identity (bucket/grab v))) 2)]
       (is (re-find #"^returning: \{:item-0 \"0000000000\",\n            :item-1" line))))
-  (testing "secrets are redacted"
-    (let [line (fn [opts v] (:value (nth (:logs (wrap/wrap (merge {:log-return? true} opts) identity (bucket/grab v))) 2)))]
-      (is (= "returning: {:user \"ann\", :pw <redacted>}"
-             (line {:secret-keys #{:pw} :check-secrets? false} {:user "ann" :pw "x"})))
-      (is (= "* log redacted *" (line {} {:user "ann" :pw "x"}))
-          "the password heuristic hides the whole line, like it does for args")
-      (is (= "returning: <redacted>" (line {} (secret/mark "t0k"))))))
-  (testing "nothing is logged when the call failed"
-    (let [resp ((wrap/wrap {:log-return? true} (fn [] (throw (ex-info "boom" {})))))]
-      (is (not-any? (fn [x] (re-find #"^returning" (:value x))) (:logs resp))))))
+  (testing "secrets are redacted, the rest of the value kept"
+    (let [line (fn [v] (nth (printed (wrap/wrap identity (bucket/grab v))) 2))]
+      (is (= "returning: {:user \"ann\", :pw <redacted>}" (line {:user "ann" :pw "x"})))
+      (binding [secret/*secret-keys* #{:conn}]
+        (is (= "returning: {:conn <redacted>}" (line {:conn "postgres://u@h/db"}))))
+      (is (= "returning: <redacted>" (line (secret/mark "t0k"))))))
+  (testing "nothing is recorded when the call failed"
+    (let [resp ((wrap/wrap (fn [] (throw (ex-info "boom" {})))))]
+      (is (not-any? (fn [entry] (= :return (:kind entry))) (:logs resp))))))
 
 (deftest wrap-grab-args
   (testing ":auto (default) grabs plain values; buckets pass through"
@@ -319,7 +325,7 @@
       (is (= 5/2 (:value resp)))
       (is (= {:from :b4} (:meta resp)))
       (is (= ["four" "args: [10 4]" "returning: 5/2"]
-             (remove (fn [x] (re-find #"^(-->|<--)" x)) (map :value (:logs resp)))))))
+             (remove (fn [x] (re-find #"^(-->|<--)" x)) (printed resp))))))
   (testing "a reusable function that takes plain values"
     (let [safe-div (wrap/wrap /)]
       (is (= 5/2 (:value (safe-div 10 4))))
@@ -345,7 +351,7 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :grab-args :sometimes"
                           (wrap/wrap {:grab-args :sometimes} inc 1)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: expected a function after the options map"
-                          (wrap/wrap {:log-args? false} 1 2)))))
+                          (wrap/wrap {:fn-name "f"} 1 2)))))
 
 (deftest split-options
   (let [split-options @#'wrap/split-options]
@@ -357,32 +363,25 @@
 
 ;;; Recording options (ported from the tests of the old wrapper pipeline)
 
-(def ^:private quiet
-  "wrap's options that leave only printed output in the logs."
-  {:log-function? false :log-args? false :log-return? false})
-
 (deftest wrap-catch-error-off
-  (testing ":catch-error? false lets exceptions propagate"
+  (testing ":throw-if any? lets exceptions propagate"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"explode"
-                          (wrap/wrap {:catch-error? false} boom 1)))))
+                          (wrap/wrap {:throw-if any?} boom 1)))))
 
 (deftest wrap-secret-keys
   (let [cfg {:host "db.local" :conn-str "postgres://u@h/db" :opts {:conn-str "again" :retries 3}}
-        args-line (fn [resp] (:value (second (:logs resp))))]
-    (testing "values under :secret-keys are redacted at any depth, the rest of the line kept"
-      (is (= (str "args: [{:host \"db.local\",\n"
-                  "        :conn-str <redacted>,\n"
-                  "        :opts {:conn-str <redacted>, :retries 3}}\n"
-                  "       7]")
-             (args-line (wrap/wrap {:secret-keys #{:conn-str}} (fn [_ _] :ok) cfg 7)))))
-    (testing "flagged keys apply even when :check-secrets? is off"
-      (is (not (re-find #"postgres"
-                        (args-line (wrap/wrap {:secret-keys #{:conn-str} :check-secrets? false} (fn [_] :ok) cfg))))))
-    (testing "keys in bucket.log.secret/*secret-keys* are redacted without options"
+        args-line (fn [resp] (second (printed resp)))]
+    (testing "flagged keys are redacted at any depth, the rest of the line kept"
       (binding [secret/*secret-keys* #{:conn-str}]
-        (let [line (args-line (wrap/wrap (fn [_] :ok) cfg))]
-          (is (not (re-find #"postgres|again" line)))
-          (is (re-find #"db\.local" line)))))))
+        (is (= (str "args: [{:host \"db.local\",\n"
+                    "        :conn-str <redacted>,\n"
+                    "        :opts {:conn-str <redacted>, :retries 3}}\n"
+                    "       7]")
+               (args-line (wrap/wrap (fn [_ _] :ok) cfg 7))))))
+    (testing "flagged once, redacted from then on: printing later can't bring them back"
+      (let [recorded (binding [secret/*secret-keys* #{:conn-str}] (wrap/wrap (fn [_] :ok) cfg))]
+        (is (not (re-find #"postgres|again" (args-line recorded))))
+        (is (re-find #"db\.local" (args-line recorded)))))))
 
 (deftest wrap-records-depths
   (testing "the body is one level deeper than the --> / <-- lines"
@@ -403,34 +402,41 @@
                      (printf "\n%d items, %s%% done\n" 42 98.5)
                      :done)]
       (is (= ["Line 1" "{:status \"processing\"}" "first part second part" "42 items, 98.5% done"]
-             (map :value (:logs ((wrap/wrap quiet printing))))))))
+             (outputs ((wrap/wrap printing)))))))
   (testing "blank lines are dropped"
     (is (= ["a" "b"]
-           (map :value (:logs ((wrap/wrap quiet (fn [] (println "a") (println "") (println "  ") (println "b")))))))))
-  (testing "printed output is not redacted as password-like: it is what f wrote"
-    (is (= ["password=secret123"]
-           (map :value (:logs ((wrap/wrap quiet (fn [] (println "password=secret123")))))))))
-  (testing "without --> / <-- lines, output is at the caller's depth, before f's own logs"
+           (outputs ((wrap/wrap (fn [] (println "a") (println "") (println "  ") (println "b"))))))))
+  (testing "printed output is kept as f wrote it, secrets redacted, an :output entry of the call"
+    (is (= [[:output "bucket.wrap.wrap-test/fn" "password=<redacted>"]]
+           (->> (:logs ((wrap/wrap {:fn-name "bucket.wrap.wrap-test/fn"} (fn [] (println "password=secret123")))))
+                (filter (fn [entry] (= :output (:kind entry))))
+                (map (juxt :kind :fn :value))))))
+  (testing "output is in the call's body, before f's own logs"
     (let [own-log (fn [] (println "printed") (bucket/grab :ok :logs (log/log [] "own" :level :warning)))
-          resp ((wrap/wrap quiet own-log))]
-      (is (= [[0 :info "printed"] [0 :warning "own"]]
-             (map (juxt :depth :level :value) (:logs resp))))))
-  (testing "after an argument's logs, at their depth"
-    (let [resp (wrap/wrap quiet (fn [_] (println "printed")) (bucket/grab 1 :logs [{:depth 4 :time 0 :level :info :value "pre"}]))]
-      (is (= [[4 "pre"] [4 "printed"]] (values+depths resp)))))
-  (testing ":redirect-stdout? false leaves the output on the console"
-    (is (= "out\n" (with-out-str ((wrap/wrap {:redirect-stdout? false} (fn [] (println "out"))))))))
+          resp ((wrap/wrap own-log))]
+      (is (= [[1 :info "printed"] [1 :warning "own"]]
+             (->> (:logs resp)
+                  (filter (fn [entry] (contains? #{:output nil} (:kind entry))))
+                  (map (juxt :depth :level :value)))))))
+  (testing "after an argument's logs, one level deeper"
+    (let [resp (wrap/wrap (fn [_] (println "printed")) (bucket/grab 1 :logs [{:depth 4 :time 0 :level :info :value "pre"}]))]
+      (is (= [[4 "pre"] [5 "printed"]]
+             (->> (printed-logs resp)
+                  (filter (fn [entry] (contains? #{:output nil} (:kind entry))))
+                  (map (juxt :depth :value)))))))
+  (testing ":capture-stdout? false leaves the output on the console"
+    (is (= "out\n" (with-out-str ((wrap/wrap {:capture-stdout? false} (fn [] (println "out"))))))))
   (testing "output printed from future and pmap is captured, because they convey bindings"
     (let [from-other-threads (fn []
                                (doall (pmap (fn [x] (println "pmap" x)) [1]))
                                @(future (println "future")))]
       (is (= ["pmap 1" "future"]
-             (map :value (:logs ((wrap/wrap quiet from-other-threads))))))))
+             (outputs ((wrap/wrap from-other-threads)))))))
   (testing "*err* is not captured: it stays where it was"
     (let [err (java.io.StringWriter.)
           to-stderr (fn [] (binding [*out* *err*] (println "careful!")))
-          resp (binding [*err* err] ((wrap/wrap quiet to-stderr)))]
-      (is (empty? (:logs resp)))
+          resp (binding [*err* err] ((wrap/wrap to-stderr)))]
+      (is (empty? (outputs resp)))
       (is (= "careful!\n" (str err))))))
 
 (deftest wrap-is-traced
@@ -439,8 +445,8 @@
                            :logs
                            (map :value))
           wrapped-logs (->> (wrap/wrap add 1 2)
-                            :logs
-                            (map (fn [entry] (str/trim (:value entry)))))]
+                            printed
+                            (map str/trim))]
       (is (= traced-logs wrapped-logs)))))
 
 ;;; Whole namespaces
@@ -451,9 +457,10 @@
           resp ((:upper-case string-steps) "pear")]
       (is (= "PEAR" (:value resp)))
       (is (= ["--> clojure.string/upper-case" "args: [\"pear\"]" "returning: \"PEAR\"" "<-- clojure.string/upper-case"]
-             (map :value (:logs resp))))))
+             (printed resp)))))
   (testing "options apply to every function"
-    (is (= [] (:logs ((:upper-case (wrap/wrap-ns quiet 'clojure.string)) "pear")))))
+    (is (thrown? NullPointerException
+                 ((:upper-case (wrap/wrap-ns {:throw-if any?} 'clojure.string)) nil))))
   (testing "the namespace itself is unchanged"
     (wrap/wrap-ns 'bucket.wrap.wrap-test)
     (is (= 3 (add 1 2))))
@@ -488,22 +495,106 @@
   (is (nil? (@#'wrap/check-ns-target! 'clojure.string)))
   (is (thrown? clojure.lang.ExceptionInfo (@#'wrap/check-ns-target! :clojure.string))))
 
+(defn- boom-thunk [] (throw (ex-info "boom" {})))
+
 (deftest traced-options
-  (let [call (bucket/grab [1] :logs [{:depth 2 :time 0 :level :info :value "pre"}])
-        options (@#'wrap/traced-options "f" call recorder/defaults)]
+  (let [options (@#'wrap/traced-options inc "f" nil nil)]
     (is (= "f" (:name options)))
-    (is (= {:value "--> f" :depth 2 :call {:event :enter :fn "f"}} ((:entry options) [:enter "f"])))
-    (is (true? (:capture-output? options)))
+    (is (= {:kind :enter :fn "f" :value nil :depth 0 :call {:event :enter :fn "f"}}
+           ((:entry options) [:enter "f"])))
+    (is (false? (:capture-stdout? options)) "the step captures what f prints, not the trace")
     (is (= type/attempt (:attempt options)))
-    (is (= @#'wrap/run-plainly (:attempt (@#'wrap/traced-options "f" call (assoc recorder/defaults :catch-error? false)))))))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 ((:attempt (@#'wrap/traced-options inc "f" nil any?)) boom-thunk)))))
 
-(deftest run-plainly
-  (is (= [1 nil] (@#'wrap/run-plainly (fn [] 1))))
-  (is (thrown? clojure.lang.ExceptionInfo (@#'wrap/run-plainly boom))))
+(deftest trace
+  (testing "a step in, a step out: the trace lines around the step's own logs"
+    (let [checked (fn [x] (log/info (bucket/grab x) "checked"))
+          made ((wrap/trace checked :fn-name "check") 1)]
+      (is (= 1 (:value made)))
+      (is (= ["--> check" "args: [1]" "checked" "returning: 1" "<-- check"] (printed made)))))
+  (testing "a failed step: no returning: line, the <-- line names the error"
+    (let [made ((wrap/trace (wrap/step boom) :fn-name "boom") 1)]
+      (is (bucket/failed? made))
+      (is (= ["--> boom" "args: [1]" "<-- boom"] (printed made)))))
+  (testing "a step that throws: the exception is the error"
+    (is (= [:thrown] (map :kind (:errors ((wrap/trace (fn [_] (throw (ex-info "out" {})))) 1))))))
+  (testing ":throw-if any? lets it through"
+    (is (thrown? clojure.lang.ExceptionInfo ((wrap/trace (fn [_] (throw (ex-info "out" {}))) :throw-if any?) 1))))
+  (testing "secrets in the arguments stay marked and are hidden from what is recorded"
+    (let [made ((wrap/trace (fn [pw] (log/info (bucket/grab (secret/secret? pw)) (str "got " (secret/reveal pw)))))
+                (secret/mark "hunter22"))]
+      (is (true? (:value made)))
+      (is (not (str/includes? (pr-str (:logs made)) "hunter22")))))
+  (testing "options are checked"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"trace: unknown option :capture-stdout\?"
+                          (wrap/trace inc :capture-stdout? true)))))
 
-(deftest call-traced
-  (testing "the call bucket continues with the traced call's value and logs"
-    (let [call (bucket/grab [1 2] :name "job")
-          resp (@#'wrap/call-traced add "add" call {})]
-      (is (= [(:id call) "job" 3] ((juxt :id :name :value) resp)))
-      (is (= ["--> add" "args: [1 2]" "returning: 3" "<-- add"] (map :value (:logs resp)))))))
+(defn- counted-pair {:bucket/show-return count} [x] [x x])
+
+(deftest wrap-return-views
+  (let [returning (fn [lines] (filter (fn [message] (str/starts-with? message "returning: ")) lines))
+        inner (wrap/wrap {:fn-name "inner"} (fn [x] [x x]))
+        outer (wrap/wrap {:fn-name "outer"} (fn [x] (inner x)))]
+    (testing "a call handing up its nested call's value says so"
+      (is (= ["returning: [1 1]" "returning: (passing previous result)"] (returning (printed (outer 1))))))
+    (testing "the log function can show it again"
+      (is (= ["returning: [1 1]" "returning: [1 1]"]
+             (->> (:logs (outer 1))
+                  ((log/standard :note-passed? false))
+                  (map :value)
+                  returning))))
+    (testing "a var's :bucket/show-return picks what the line shows, as wrap-ns passes it"
+      (is (= ["returning: 2"] (returning (printed (wrap/wrap #'counted-pair 1))))))
+    (testing "and so does a function's"
+      (is (= ["returning: 2"] (returning (printed (wrap/wrap (with-meta (fn [x] [x x]) {:bucket/show-return count}) 1))))))
+    (testing "a view that throws: the line says so, the call succeeds"
+      (let [result (wrap/wrap (with-meta (fn [x] (inc x)) {:bucket/show-return (fn [_] (throw (ex-info "no" {})))}) 1)]
+        (is (= 2 (:value result)))
+        (is (empty? (:errors result)))
+        (is (= ["returning: <could not be logged: ExceptionInfo>"] (returning (printed result))))))))
+
+(deftest step
+  (testing "the value, the printed lines as logs, no trace"
+    (let [made ((wrap/step (fn [x] (println "working on" x) (inc x))) 1)]
+      (is (= 2 (:value made)))
+      (is (= ["working on 1"] (map :value (:logs made))))
+      (is (= [:output] (map :kind (:logs made))))))
+  (testing "a throw becomes the error, as thrown"
+    (let [made ((wrap/step (fn [] (throw (ex-info "boom" {})))))]
+      (is (nil? (:value made)))
+      (is (= [[:thrown "boom"]] (map (juxt :kind :message) (:errors made))))))
+  (testing "a bucket returned is joined"
+    (let [made ((wrap/step (fn [x] (log/info (bucket/grab x) "logged"))) 1)]
+      (is (= 1 (:value made)))
+      (is (= ["logged"] (map :value (:logs made))))))
+  (testing ":capture-stdout? false lets the output through"
+    (is (= "out\n" (with-out-str ((wrap/step (fn [] (println "out")) :capture-stdout? false))))))
+  (testing ":throw-if lets through what pred accepts, catches the rest"
+    (let [let-through (fn [e] (= :fatal (:kind (ex-data e))))
+          made (wrap/step (fn [kind] (throw (ex-info "boom" {:kind kind}))) :throw-if let-through)]
+      (is (thrown? clojure.lang.ExceptionInfo (made :fatal)))
+      (is (bucket/failed? (made :minor)))))
+  (testing "a throw-if pred that throws catches the original failure"
+    (is (bucket/failed? ((wrap/step boom-thunk :throw-if (fn [_] (throw (ex-info "pred" {}))))))))
+  (testing ":throw-if must be a function"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"step: :throw-if must be a function"
+                          (wrap/step inc :throw-if :fatal?))))
+  (testing ":throw-if any? lets the exception through"
+    (is (thrown? clojure.lang.ExceptionInfo ((wrap/step (fn [] (throw (ex-info "boom" {}))) :throw-if any?)))))
+  (testing ":record-fn keeps what it keeps of the printed lines"
+    (is (empty? (:logs ((wrap/step (fn [] (println "out")) :record-fn (record/standard :output? false)))))))
+  (testing "printed secrets are redacted"
+    (is (not (str/includes? (pr-str (:logs ((wrap/step (fn [] (println "Bearer abc.def.ghi"))))))
+                            "abc.def.ghi"))))
+  (testing "by default marked arguments reach f still marked"
+    (is (true? (:value ((wrap/step secret/secret?) (secret/mark "hunter22"))))))
+  (testing ":unmark-args :auto unwraps them, hidden from what f prints and throws"
+    (let [made ((wrap/step (fn [pw] (println "using" pw) (throw (ex-info (str "bad " pw) {}))) :unmark-args :auto)
+                (secret/mark "hunter22"))]
+      (is (false? (secret/secret? (:value ((wrap/step identity :unmark-args :auto) (secret/mark "hunter22"))))))
+      (is (not (str/includes? (pr-str (:logs made)) "hunter22")))
+      (is (= "bad <redacted>" (:message (first (:errors made)))))))
+  (testing "options are checked"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"step: unknown option :capture"
+                          (wrap/step inc :capture true)))))

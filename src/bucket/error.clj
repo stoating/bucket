@@ -5,24 +5,17 @@
    bucket has failed when it is non-empty. Each entry's :kind says where it
    came from: :reported, :thrown, :invalid or :misuse. `reported?`,
    `thrown?`, `invalid?` and `misuse?` test one entry, for bucket/recover's
-   :when."
+   :when.
+
+   What is printed of the errors is chosen by an error function (`standard`
+   and its parts, see bucket.error.shape), handle's and spill's :error-fn."
   (:require [util.opts :as opts]
             [bucket.error.entry :as entry]
             [bucket.error.print :as print]
+            [bucket.error.shape :as shape]
             [bucket.export :as export]
             [bucket.error.protocol :as protocol]
             [util.output :as output]))
-
-(defn- exit-per!
-  "End the process for `exit` :success (status 0) or :fail (status 1);
-   :continue does nothing."
-  [exit]
-  (case exit
-    :success (do (println "exit with status success")
-                 (System/exit 0))
-    :fail (do (println "exit with status fail")
-              (System/exit 1))
-    nil))
 
 (defn handle
   "Report the errors of a sink (error vector or bucket) and optionally exit.
@@ -31,23 +24,61 @@
    - sink: error vector or bucket
    - out: :none, :stdout, :file, or :both (default :both)
    - dir, name, timestamp?: file options, see bucket.error.print/->file
-   - exit: :continue (default), :success or :fail - what to do when there
-     are errors. :success and :fail end the process with System/exit (status
-     0 or 1); only use them in scripts, never in a REPL
+   - error-exit: when there are errors, end the process with System/exit and
+     this status (0 to 255); nil (default) keeps running. Only in scripts,
+     never in a REPL
    - format: :text (default) the human-readable report | :json-lines | :ecs |
      :otel, the structured formats of bucket.export (files get the .jsonl
-     extension)"
+     extension)
+   - error-fn: an error function, (fn [errors] errors-to-print): what of
+     the errors is printed, in every format (default (standard): at most 5
+     frames of each stack trace). Secrets the errors hide stay hidden
+     whatever it returns. Leaving every error out prints nothing;
+     :error-exit still applies"
   [sink & args]
-  (let [{:keys [out exit format] :or {out :both exit :continue format :text} :as options} (opts/keyword-args "error/handle" args)]
-    (output/check-options! "error/handle" #{:exit :format} options)
-    (opts/check-choice! "error/handle" :exit [:continue :success :fail] exit)
+  (let [{:keys [out error-exit format error-fn] :or {out :both format :text} :as options} (opts/keyword-args "error/handle" args)]
+    (output/check-options! "error/handle" #{:error-exit :format :error-fn} options)
+    (print/check-error-exit! "error/handle" error-exit)
     (export/check-format! "error/handle" format :text)
-    (let [errors (protocol/-current-errors sink)]
-      (when (seq errors)
-        (output/emit! out
-                      (fn [] (print/->stdout sink format))
-                      (fn [] (apply print/->file sink :format format (output/file-args options))))
-        (exit-per! exit)))))
+    (shape/check-error-fn! "error/handle" error-fn)
+    (when (seq (protocol/-current-errors sink))
+      (let [shown (shape/shown error-fn sink)]
+        (when (seq (protocol/-current-errors shown))
+          (output/emit! out
+                        (fn [] (print/->stdout shown format))
+                        (fn [] (apply print/->file shown :format format (output/file-args options))))))
+      (print/exit! error-exit))))
+
+(defn standard
+  "The standard error function: each error with at most :max-frames frames
+   of its stack trace printed (default 5; :all for every frame). Example:
+   (spill b :error-fn (error/standard :max-frames :all))."
+  [& options]
+  (apply shape/standard options))
+
+(defn pipeline
+  "One error function from `parts`, run left to right:
+   (error/pipeline (error/without :misuse) (error/standard))."
+  [& parts]
+  (apply shape/pipeline parts))
+
+(defn each
+  "An error function from `f`, a function of one error entry returning the
+   entry to print, or nil to leave it out."
+  [f]
+  (shape/each f))
+
+(defn without
+  "An error function leaving out the errors of `kinds` (:reported, :thrown,
+   :invalid, :misuse)."
+  [& kinds]
+  (apply shape/without kinds))
+
+(defn frames
+  "An error function printing at most `max-frames` frames of each stack
+   trace, or every frame for :all."
+  [max-frames]
+  (shape/frames max-frames))
 
 (defn ?
   "True when the sink (error vector or bucket) has any errors."

@@ -1,5 +1,6 @@
 (ns bucket.log.limit-test
   (:require [bucket :as bucket]
+            [bucket.log :as log]
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
@@ -8,8 +9,12 @@
 
 (defrecord Pair [a b])
 
-(defn- line [resp prefix]
-  (some (fn [x] (when (str/starts-with? (:value x) prefix) (:value x))) (:logs resp)))
+(defn- line
+  "The printed line of `resp`'s logs that starts with `prefix`, as `log-fn`
+   (default bucket.log/standard) prints them."
+  ([resp prefix] (line resp prefix (log/standard)))
+  ([resp prefix log-fn]
+   (some (fn [x] (when (str/starts-with? (:value x) prefix) (:value x))) (log-fn (:logs resp)))))
 
 (deftest limit-values
   (let [lim {:max-items 3 :max-depth 2 :max-string 5}]
@@ -66,7 +71,18 @@
 (deftest render-caps
   (testing "lines and characters"
     (is (= "a\nb\n...+2 lines" (limit/render "a\nb\nc\nd" {:max-lines 2} identity str)))
-    (is (= "abc...+3 chars" (limit/render "abcdef" {:max-chars 3} identity str)))))
+    (is (= "abc...+3 chars" (limit/render "abcdef" {:max-chars 3} identity str))))
+  (testing "a value's own limits apply to the whole entry too"
+    (let [four-lines (fn [x] (str/join "\n" x))]
+      (is (= "a\nb\nc\nd" (limit/render (limit/with-limits ["a" "b" "c" "d"] {:max-lines nil})
+                                          {:max-lines 2} identity four-lines)))
+      (is (= "a\nb\nc\nd" (limit/render (limit/unlimited ["a" "b" "c" "d"])
+                                          {:max-lines 2} identity four-lines))))))
+
+(deftest entry-limits
+  (is (= {:max-lines nil :max-chars 9} (@#'limit/entry-limits (limit/with-limits [1] {:max-lines nil}) {:max-lines 2 :max-chars 9})))
+  (is (= {:max-lines 2} (@#'limit/entry-limits [1] {:max-lines 2})))
+  (is (nil? (@#'limit/entry-limits (limit/unlimited [1]) nil)) "no limits stay none"))
 
 (deftest wrap-applies-limits
   (testing "defaults cut large args and return values"
@@ -77,20 +93,22 @@
       (is (str/includes? (line resp "returning:") "...+75"))
       (is (= (vec (range 100)) (:value resp)) "the value itself is untouched")))
   (testing "the default line cap"
-    (let [resp ((wrap/wrap {:return-limits {:max-items nil}}
-                           (fn [] (zipmap (range 60) (repeat (str/join (repeat 40 "x")))))))]
-      (is (str/ends-with? (line resp "returning:") "lines"))
-      (is (= 41 (count (str/split-lines (line resp "returning:")))))))
+    (let [resp ((wrap/wrap (fn [] (zipmap (range 60) (repeat (str/join (repeat 40 "x")))))))
+          no-item-cap (log/standard :limits {:return {:max-items nil}})]
+      (is (str/ends-with? (line resp "returning:" no-item-cap) "lines"))
+      (is (= 41 (count (str/split-lines (line resp "returning:" no-item-cap)))))))
   (testing "infinite values no longer hang"
     (let [resp (wrap/wrap identity (range))]
       (is (= "args: [(0 <unrealized>)]" (line resp "args:")))
       (is (= "returning: (0 <unrealized>)" (line resp "returning:")))))
-  (testing "per line options"
-    (let [resp (wrap/wrap {:args-limits {:max-items 2} :return-limits false} identity (vec (range 30)))]
-      (is (= "args: [[0 1 ...+28]]" (line resp "args:")))
-      (is (not (str/includes? (line resp "returning:") "..."))))
-    (let [resp (wrap/wrap {:log-limits {:max-items 3}} identity (vec (range 30)))]
-      (is (= "args: [[0 1 2 ...+27]]" (line resp "args:")))))
+  (testing "the log function's limits, per line or for both"
+    (let [resp (wrap/wrap identity (vec (range 30)))
+          per-line (log/standard :limits {:args {:max-items 2} :return false})]
+      (is (= "args: [[0 1 ...+28]]" (line resp "args:" per-line)))
+      (is (not (str/includes? (line resp "returning:" per-line) "...")))
+      (is (= "args: [[0 1 2 ...+27]]" (line resp "args:" (log/standard :limits {:max-items 3}))))))
+  (testing "recorded whole: only the printing cuts"
+    (is (= 30 (count (first (:value (second (:logs (wrap/wrap identity (vec (range 30)))))))))))
   (testing "global defaults"
     (binding [limit/*limits* (assoc limit/default-limits :max-items 1)]
       (is (= "args: [[0 ...+9]]" (line (wrap/wrap identity (vec (range 10))) "args:")))))
@@ -98,16 +116,15 @@
     (let [resp (wrap/wrap identity (limit/unlimited (vec (range 30))))]
       (is (not (str/includes? (line resp "args:") "...")))))
   (testing "secrets are still redacted after cutting"
-    (let [resp (wrap/wrap {:secret-keys #{:pw} :check-secrets? false}
-                          identity {:user "ann" :pw "hunter2" :token (secret/mark "t")})]
-      (is (= "args: [{:user \"ann\", :pw <redacted>, :token <redacted>}]" (line resp "args:")))))
+    (let [resp (wrap/wrap identity {:user "ann" :pw "hunter2" :id (secret/mark "t")})]
+      (is (= "args: [{:user \"ann\", :pw <redacted>, :id <redacted>}]" (line resp "args:")))))
   (testing "invalid limits throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :max-items"
-                          (wrap/wrap {:log-limits {:max-item 3}} identity 1)))
+                          (log/standard :limits {:max-item 3})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a positive integer or nil"
-                          (wrap/wrap {:args-limits {:max-items 0}} identity 1)))
+                          (log/standard :limits {:args {:max-items 0}})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a map of limits or false"
-                          (wrap/wrap {:return-limits true} identity 1)))))
+                          (log/limited :return true)))))
 
 (deftest laziness
   (let [lim limit/default-limits]
@@ -147,23 +164,25 @@
         (is (= "returning: <lazy, unrealized>" (line resp "returning:")))
         (is (thrown? ArithmeticException (doall (:value resp))))))
     (testing ":realize :all catches the error in the bucket"
-      (let [resp (wrap/wrap {:return-limits {:realize :all}} bad [1 0 2])]
+      (let [resp (binding [limit/*limits* (assoc limit/default-limits :realize :all)]
+                   (wrap/wrap bad [1 0 2]))]
         (is (bucket/failed? resp))
         (is (instance? ArithmeticException (:exception (first (:errors resp)))))
         (is (nil? (line resp "returning:")))))
     (testing ":realize :shown catches errors in the shown part"
-      (let [resp (wrap/wrap {:return-limits {:realize :shown}} bad [1 0 2])]
+      (let [resp (binding [limit/*limits* (assoc limit/default-limits :realize :shown)]
+                   (wrap/wrap bad [1 0 2]))]
         (is (bucket/failed? resp))))
     (testing ":realize :all on a lazy argument fails the call before f runs"
       (let [called (atom false)
-            resp (wrap/wrap {:args-limits {:realize :all}}
-                            (fn [_] (reset! called true))
-                            (map (fn [x] (/ 10 x)) [0]))]
+            resp (binding [limit/*limits* (assoc limit/default-limits :realize :all)]
+                   (wrap/wrap (fn [_] (reset! called true))
+                              (map (fn [x] (/ 10 x)) [0])))]
         (is (bucket/failed? resp))
         (is (false? @called))))
     (testing "the value itself is returned as-is: realizing is shared, not copied"
-      (let [resp (wrap/wrap {:return-limits {:realize :all}} (fn [] (map inc [1 2 3])))
-            resp (resp)]
+      (let [resp (binding [limit/*limits* (assoc limit/default-limits :realize :all)]
+                   ((wrap/wrap (fn [] (map inc [1 2 3])))))]
         (is (= [2 3 4] (:value resp)))
         (is (= "returning: (2 3 4)" (line resp "returning:")))))))
 
@@ -178,3 +197,42 @@
       (is (= 0 @calls))))
   (testing "an infinite value prints without hanging"
     (is (str/includes? (with-out-str (bucket/print (bucket/grab (range)) :out :stdout)) "(0 <unrealized>)"))))
+
+(deftest limit-tagged
+  (is (= "#atom [0 1 ...+8]"
+         (pr-str (limit/limit (tagged-literal 'atom (vec (range 10))) {:max-items 2}))))
+  (is (= "[#atom #]" (pr-str (limit/limit [(tagged-literal 'atom [1])] {:max-depth 1})))
+      "a tagged value at the depth limit is cut like what it tags"))
+
+(deftest keep-meta
+  (is (= {:a 1} (meta (@#'limit/keep-meta (with-meta [1] {:a 1}) [2]))))
+  (is (= 'x (@#'limit/keep-meta (with-meta [1] {:a 1}) 'x)) "a symbol keeps none it didn't have")
+  (is (= 3 (@#'limit/keep-meta [1] 3)) "a value that takes no metadata as it is"))
+
+(deftest kept-seq
+  (let [sub identity
+        xs (map inc (range 100))]
+    (is (= 1 (first xs)) "realizes one chunk of 32")
+    (is (= 33 (count (@#'limit/kept-seq xs sub {:realize :never}))) "the realized part, then <unrealized>")
+    (is (= 3 (count (@#'limit/kept-seq (map inc (range 100)) sub {:realize :shown :max-items 2}))))
+    (is (= 100 (count (@#'limit/kept-seq (doall (map inc (range 100))) sub {:realize :all}))))))
+
+(deftest kept-copy
+  (let [copy (fn [x] (@#'limit/kept-copy x {:realize :never}))]
+    (is (= {:a [1 2] :b #{3}} (copy {:a [1 2] :b #{3}})))
+    (is (= (first {:a 1}) (copy (first {:a 1}))) "a map entry stays one")
+    (is (instance? Pair (copy (->Pair 1 2))))
+    (is (sorted? (copy (sorted-map :b 1 :a 2))) "collections keep their kind")
+    (is (= {:x 1} (meta (copy (with-meta [1] {:x 1})))) "and their metadata")))
+
+(deftest kept
+  (testing "no size limits"
+    (is (= (vec (range 100)) (limit/kept (vec (range 100)) limit/default-limits))))
+  (testing "lazy parts as :realize allows"
+    (is (= "<lazy, unrealized>" (pr-str (limit/kept (map inc [1 2]) limit/default-limits))))
+    (is (= "(2 3)" (pr-str (limit/kept (map inc [1 2]) (assoc limit/default-limits :realize :all)))))
+    (is (= "(0 1 ...)" (pr-str (limit/kept (range) (assoc limit/default-limits :realize :shown :max-items 2))))
+        "an infinite sequence is realized only as far as :max-items"))
+  (testing "a value's own limits are kept, to apply when it is printed"
+    (is (= [0 1 '...+8] (limit/limit (limit/kept (limit/with-limits (vec (range 10)) {:max-items 2}) limit/default-limits)
+                                     limit/default-limits)))))

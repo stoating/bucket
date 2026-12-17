@@ -60,15 +60,16 @@ deals with buckets:
 
 (-> (legacy/check-email ann)      ;; a plain map
     (as-bucket)                   ;; grabbed into a new bucket
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
+;;   email ok for Ann
 ;;   === Bucket Value ===
 ;;   {:name "Ann", :email "ann@example.com", :age 34}
 
 (-> (signup/check-email ann)      ;; a bucket, with a log line
     (as-bucket)                   ;; used as it is
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :email ok for Ann
@@ -87,10 +88,10 @@ that a step returned a bucket, and records an error when it didn't:
 ```clojure
 (-> (b/grab ann)                  ;; a new bucket holding Ann
     (b/pass signup/greeting)      ;; run greeting on the contents: it returns a string, not a bucket to pour in, so an error
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
-;;   error 1/1 (misuse): pass: the step must return a bucket (use grab), but it returned java.lang.String
+;;   error 1/1 (misuse): pass: signup/greeting returned java.lang.String, not a bucket. A step must return a bucket: make a plain function a step with b/step or b/wrap
 ;;   === Bucket Value ===
 ;;   nil
 ```

@@ -70,6 +70,8 @@ happened:
 (register-or-none [ann bob])
 ;; => []
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -81,12 +83,14 @@ that Ann's account was created before the batch failed.
 ```clojure
 (-> (wrap legacy/register-all [ann bob])    ;; call register-all: a failed bucket with the trace
     (b/recover (fn [_errors] (b/grab [])))  ;; failed: pour the handler's bucket ([]) in instead; log what it recovered from
-    (spouts/spill :out :stdout))            ;; print the bucket; return its value
+    (spouts/spill))            ;; print the bucket; return its value
 ;; => []
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
-;;                            {:name "Bob", :age 40}]]
+;;   {:name "Bob", :age 40}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   ... INFO    :recovered from 1 error: ExceptionInfo: no email for Bob
@@ -110,7 +114,7 @@ picks the errors to recover from; any other error leaves the bucket failed:
                  :when under-age?)))         ;; any other error: the bucket stays failed
 
 (-> (register-adults-or-none [bob])  ;; a missing email, not a user under 18
-    (spouts/spill :out :stdout))     ;; print the bucket; return its value
+    (spouts/spill))     ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
@@ -146,12 +150,12 @@ Fall back to a second source and keep going:
 (-> (b/grab bob)                        ;; a new bucket holding Bob
     (b/pass check-email-with-fallback)  ;; run check-email-with-fallback on the contents (no email, so the directory); pour its result and logs in
     (b/pass signup/create-account)      ;; run create-account on the contents; pour its result and logs in
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+    (spouts/spill))        ;; print the bucket; return its value
 ;; => {:name "Bob", :age 40, :email "bob@old.example.com", :active? true}
 ;; prints:
 ;;   ... INFO    :recovered from 1 error: ExceptionInfo: no email for Bob
 ;;   ... INFO    :found the email for Bob in the old directory
-;;   ... INFO    :created account for Bob
+;;   ... INFO    :creating account for Bob
 ;;   === Bucket Value ===
 ;;   {:name "Bob", :age 40, :email "bob@old.example.com", :active? true}
 ```
@@ -170,7 +174,7 @@ carrying on with an old address:
     (b/pass broken-check)                                 ;; the step throws: this bucket fails with a :thrown error
     (b/recover (fn [_errors] (email-from-directory bob))  ;; not a reported failure, so the handler isn't called
                :when error/reported?)                     ;; the same bucket, still failed
-    (spouts/spill :out :stdout))                          ;; print the bucket; return its value
+    (spouts/spill))                          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (thrown): ExceptionInfo: mail server down

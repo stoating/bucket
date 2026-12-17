@@ -32,7 +32,7 @@
   (testing "the print options and the extra keys are accepted"
     (is (= {:out :stdout :dir "d" :name "n" :timestamp? false}
            (output/check-options! "f" #{} {:out :stdout :dir "d" :name "n" :timestamp? false})))
-    (is (= {:exit :fail} (output/check-options! "f" #{:exit} {:exit :fail})))
+    (is (= {:error-exit 1} (output/check-options! "f" #{:error-exit} {:error-exit 1})))
     (is (= {} (output/check-options! "f" #{} nil))))
   (testing "unknown keys and an invalid :out throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: unknown option :outt"

@@ -17,6 +17,9 @@
    - gather      - combine Buckets into a Bucket of a vector (monad/sequence-m)
    - gather-with - call a step on each item and gather (monad/map-m)
    - bucketize   - turn a plain function of N args into one on N Buckets (monad/lift)
+   - step        - turn a plain function into a step: output as logs, exceptions
+                   as errors (monad.error/attempting)
+   - trace       - record a step's calls: -->, args:, returning:, <--
    - recover     - replace a failure with the bucket a handler returns (catchError)
    - check       - fail the bucket when its value doesn't pass a predicate
    - fail, failed?, bucket?
@@ -29,15 +32,13 @@
    non-bucket arguments) throws immediately.
 
    Output helpers live in bucket.spouts (spill, pour-in, drain-*), logging in
-   bucket.log, calling plain functions with tracing in bucket.wrap. `print`
-   and the tracing helpers (`funnel!`, `fill`) are also here."
+   bucket.log, wrap (step, traced, lifted) and wrap-ns in bucket.wrap. `print`
+   and the tracing helpers (`trace!`, `fill`) are also here."
   (:refer-clojure :exclude [print])
-  (:require [util.format :as format]
-            [util.opts :as opts]
+  (:require [util.opts :as opts]
             [util.output :as output]
             [bucket.core.step :as step]
             [bucket.core.type :as type]
-            [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
             [bucket.spouts.print :as print]
             [bucket.wrap.trace :as trace]
@@ -74,8 +75,8 @@
                   :skip (default) don't call f
                   :continue call f on the current value anyway, keeping the errors
                   [:continue-if pred] continue when (pred errors) is truthy
-   - :log-skip?   log a :warning when the step is skipped (default true; see
-                  bucket.core.step/*log-skips?* to turn it off everywhere)
+   A skipped step is logged as a :warning, an entry of :kind :skip (leave
+   them out of printed logs with bucket.log/without).
 
    Schema:
    ```clojure
@@ -95,7 +96,7 @@
 (defn stir-in
   "Apply a plain function to the bucket's value (monadic fmap).
 
-   A failed bucket skips `f` (with a :warning log, see bucket.core.step/*log-skips?*).
+   A failed bucket skips `f` (with a :warning log of :kind :skip).
    If `f` throws, the exception is added to the bucket's :errors instead of
    escaping.
 
@@ -132,65 +133,107 @@
   [bucket & args]
   (monad/join bucket (opts/keyword-args "consolidate" args)))
 
-(defn- revealing
-  "`f` taking marked arguments unwrapped. Exceptions are caught while the
-   secrets are still known, so they are hidden in the error entry."
-  [f fname]
-  (with-meta
-    (fn [& args]
-      (let [[plain revealed] (secret/reveal-all (vec args))]
-        (if (empty? revealed)
-          (apply f args)
-          (secret/with-revealed revealed
-                                (fn []
-                                  (type/try-catching type/caught-failure
-                                                     (fn [] (apply f plain))))))))
-    {:name fname}))
+(defn step
+  "Turn a plain function into a step: a function returning a Bucket, its
+   value what f returned, its logs the lines f printed, its error the
+   exception f threw. A Bucket f returns is joined, so a step stays a step.
+   No tracing: wrap is a step, traced.
+
+   ((step legacy/check-email) user)   ; => a bucket, like a function written for bucket
+   (pass b (step legacy/check-email))
+
+   It is monad.error/attempting on the Bucket monad, with f's output
+   captured as logs. Composed with brigade, steps made this way compose as
+   the plain functions do.
+
+   Options:
+   - :capture-stdout? true (default): record what f prints as log lines |
+                      false: let it through to the terminal
+   - :throw-if        a predicate on an exception f throws: truthy lets it
+                      propagate, else it becomes the error (default: none,
+                      every exception becomes the error). any? lets all
+                      through
+   - :record-fn       a recording function: what is kept of each printed
+                      line (default bucket.record/standard; secrets are
+                      redacted after it)
+   - :fn-name         the name its log lines are recorded under (default:
+                      from f, see util.format/fn-name)
+   - :unmark-args     :never (default): marked arguments
+                      (bucket.log.secret/mark) reach f still marked, so
+                      nothing can leak | :auto: they reach f unwrapped, for
+                      plain functions that use a secret, their text hidden
+                      from every log and error made while f runs (not from
+                      what f returns)"
+  [f & args]
+  (apply wrap/step f args))
+
+(defn trace
+  "The step `f` (a function returning a Bucket) with each call recorded in
+   the Bucket it returns:
+
+   --> name
+       args: [...]
+       ...            f's own logs, and traced calls made inside f, nested
+       returning: ... (or nothing, when it failed)
+   <-- name
+
+   A step in, a step out: trace only adds those lines. Use it on a step
+   written for bucket, or on a plain function made a step:
+   (trace (step legacy/check-email)), which is what `wrap` does.
+
+   Options:
+   - :record-fn  what is recorded of the arguments and the returned value
+                 (default bucket.record/standard; secrets are redacted
+                 after it)
+   - :fn-name    the name in the --> and <-- lines (default: from f, see
+                 util.format/fn-name)
+   - :throw-if   a predicate on an exception (from f, or from recording its
+                 value, say realizing a lazy result): truthy lets it
+                 propagate, else it becomes the error (default: none, every
+                 exception becomes the error). any? lets all through"
+  [f & args]
+  (apply wrap/trace f args))
 
 (defn bucketize
-  "Turn a plain function of any number of arguments into one that takes Buckets
-   (or plain values, which are grabbed).
+  "Lift a plain function of any number of arguments to take Buckets (or
+   plain values, which are grabbed): the monad's liftM.
 
    ((bucketize f) b1 b2 ...) calls (f v1 v2 ...) and returns a Bucket that
-   continues b1. If any argument failed, f is not called. Exceptions thrown by
-   f become :errors. f may return a plain value or a Bucket.
+   continues b1. If any argument failed, f is not called (a skip warning is
+   logged). f may return a plain value or a Bucket, which is joined.
+   Exceptions thrown by f become :errors, as with every bucket operation.
 
-   This is `bucket.wrap/wrap` without tracing, argument logging or stdout
-   capture. grab, by contrast, turns a *value* into a Bucket.
-
-   Marked arguments (bucket.log.secret/mark) are passed to f unwrapped, as in
-   `wrap`, and hidden from logs and errors made while f runs.
+   That is all: what f prints goes to the terminal, and marked arguments
+   reach it marked. To log the output and unwrap marked arguments, lift a
+   step: (bucketize (step f)). `wrap` is (bucketize (trace (step f))).
 
    Options:
    - :meta        combine the arguments' meta (default :merge)
-   - :log-skip?   log a :warning when f is skipped (default true)
    - :grab-args   :auto (default) grab each argument that isn't a bucket |
                   :never arguments must be buckets | :always grab every one
-   - :unmark-args :auto (default) pass marked arguments unwrapped |
-                  :never pass them marked
    - :fn-name     the name shown in skip warnings (default: from f, see
                   util.format/fn-name)
+   - :throw-if    a predicate on an exception f throws: truthy lets it
+                  propagate, else it becomes the error (default: none,
+                  every exception becomes the error, as with every bucket
+                  operation). any? lets all through, as monad/lift does
    - :fail-fast?  false (default) | true: behave exactly like the plain
                   monad's lift (monad/lift): a new bucket carrying only the
                   first failed argument's errors, no skip warning, and f's
                   result as the value as it is. Can't be combined with :meta
-                  or :log-skip?
 
    Schema:
    ```clojure
-   [:=> [:cat PureFunction [:* :any]] ifn?]
+   [:=> [:cat ifn? [:* :any]] ifn?]
    ```"
   {:malli/schema [:=> [:cat ifn? [:* :any]] ifn?]}
   [f & args]
-  (let [{:keys [unmark-args fn-name] :or {unmark-args :auto} :as options} (opts/keyword-args "bucketize" args)]
-    (opts/check-choice! "bucketize" :unmark-args [:auto :never] unmark-args)
+  (let [{:keys [fn-name] :as options} (opts/keyword-args "bucketize" args)]
     (when (contains? options :fn-name) (wrap/check-fn-name! "bucketize" fn-name))
-    (let [fname (or fn-name (format/fn-name f))
-          g (cond
-              (not= :never unmark-args) (revealing f fname)
-              fn-name (with-meta (fn [& args] (apply f args)) {:name fname})
-              :else f)]
-      (->> (dissoc options :unmark-args :fn-name)
+    (let [g (if fn-name
+              (with-meta (fn [& args] (apply f args)) {:name fn-name})
+              f)]
+      (->> (dissoc options :fn-name)
            (merge {:grab-args :auto})
            (monad/lift g)))))
 
@@ -242,8 +285,7 @@
                  (m/explainer Schema) or (partial s/explain-data ::spec); its
                  result becomes the entry's :data (default: none)
    - :message    the entry's :message (default \"check failed: <name of valid?>\")
-   - :log-skip?  log a :warning when the check is skipped (default true; see
-                 bucket.core.step/*log-skips?*)
+   A skipped check is logged as a :warning (:kind :skip).
 
    Example:
    ```clojure
@@ -277,7 +319,7 @@
 
    ((brigade f g h) x) is (-> (f x) (pass g) (pass h)): logs accumulate, meta
    is merged (later steps win), and once a step fails the rest are skipped
-   (each skip logged, see bucket.core.step/*log-skips?*). An exception or a
+   (each skip logged as a :warning). An exception or a
    non-bucket return from any step fails the bucket instead of escaping.
    Throws up front if a step isn't a function.
 
@@ -382,22 +424,22 @@
 
 ;;; tracing existing code (see bucket.wrap.trace)
 
-(defn funnel!
+(defn trace!
   "Funnel vars or whole namespaces so their calls are recorded inside
    `fill`, without changing what they take, return or throw. See
-   `bucket.wrap.trace/funnel!`."
+   `bucket.wrap.trace/trace!`."
   [& targets]
-  (apply trace/funnel! targets))
+  (apply trace/trace! targets))
 
-(defn unfunnel!
-  "Undo `funnel!` for `targets`, or for everything when called without
-   arguments. See `bucket.wrap.trace/unfunnel!`."
+(defn untrace!
+  "Undo `trace!` for `targets`, or for everything when called without
+   arguments. See `bucket.wrap.trace/untrace!`."
   [& targets]
-  (apply trace/unfunnel! targets))
+  (apply trace/untrace! targets))
 
 (defn fill
   "Fill a bucket by calling `f` with `args`: its value (or error), what it
-   printed, and every funneled call it made. An options map may come first.
+   printed, and every traced call it made. An options map may come first.
 
    ```clojure
    (fill legacy/checkout cart)
@@ -410,8 +452,8 @@
   [& arguments]
   (apply trace/fill arguments))
 
-(defn with-funnels
+(defn with-tracing
   "Funnel `targets` while calling `thunk`, then undo it. See
-   `bucket.wrap.trace/with-funnels`."
+   `bucket.wrap.trace/with-tracing`."
   [targets thunk]
-  (trace/with-funnels targets thunk))
+  (trace/with-tracing targets thunk))

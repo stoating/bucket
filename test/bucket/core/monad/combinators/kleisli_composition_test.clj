@@ -1,11 +1,8 @@
 (ns bucket.core.monad.combinators.kleisli-composition-test
-  (:require [bucket :as bucket]
-            [bucket.core.step :as step]
-            [clojure.test :refer [deftest is testing use-fixtures]]
+  (:require [test-helpers :refer [without-skips]]
+            [bucket :as bucket]
+            [clojure.test :refer [deftest is testing]]
             [bucket.core.monad :as monad]))
-
-;; The monad laws hold up to skip logs; these tests check the bare operations.
-(use-fixtures :each (fn [t] (binding [step/*log-skips?* false] (t))))
 
 (deftest kleisli-basic
   (testing "two functions composed"
@@ -35,7 +32,7 @@
     (let [bad (fn [_] (bucket/grab nil :errors [{:message "bad"}]))
           never (fn [_] (monad/pure :never))
           h (monad/>> bad never)
-          r (h :x)]
+          r (without-skips (h :x))]
       (is (= {:id (:id r)
               :meta {}
               :value nil

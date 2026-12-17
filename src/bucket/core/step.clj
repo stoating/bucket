@@ -15,6 +15,8 @@
             [clj-ulid :as ulid]
             [clojure.string]))
 
+(declare attempt-fn)
+
 ;;; one bucket continuing with the result of a step
 
 (defn absorb
@@ -34,26 +36,25 @@
       type/untag-own))
 
 (defn require-bucket
-  "`ret` when it is a Bucket, else a failure saying the step of `op` must
-   return one."
-  [op ret]
+  "`ret` when it is a Bucket, else a failure naming the step `f` of `op`
+   that returned something else, and how to make a plain function a step."
+  [op f ret]
   (if (type/bucket? ret)
     ret
-    (type/failure (error-entry/misuse (str op ": the step must return a bucket (use grab), but it returned "
-                                           (type/type-name ret))))))
+    (type/failure (error-entry/misuse (str op ": " (format/fn-name f) " returned " (type/type-name ret)
+                                           ", not a bucket. A step must return a bucket: make a plain"
+                                           " function a step with b/step or b/wrap")))))
 
 (defn call-step
-  "Call (f x) for a step that must return a Bucket. Exceptions and non-bucket
-   returns become a failed bucket instead of escaping. `op` names the caller."
-  [op f x]
-  (type/try-catching type/caught-failure
-                     (fn [] (require-bucket op (f x)))))
-
-(def ^:dynamic *log-skips?*
-  "Default for :log-skip?: when a step is skipped because its bucket failed, a
-   :warning log entry says so. Bind (or alter-var-root) to false to turn skip
-   logs off everywhere; pass :log-skip? to override per call."
-  true)
+  "Call (f x) for a step that must return a Bucket. Exceptions (all, or as
+   `throw-if` lets through, see `attempt-fn`) and non-bucket returns become
+   a failed bucket instead of escaping. `op` names the caller."
+  ([op f x] (call-step op f x nil))
+  ([op f x throw-if]
+   (let [[ret failure] ((attempt-fn throw-if) (fn [] (f x)))]
+     (if failure
+       (type/caught-failure failure)
+       (require-bucket op f ret)))))
 
 (defn- continue-if? [s]
   (and (vector? s) (= :continue-if (first s)) (= 2 (count s)) (ifn? (second s))))
@@ -63,6 +64,37 @@
    [:continue-if pred]."
   [op s]
   (opts/check-choice! op :on-failure [:skip :continue] s continue-if? "[:continue-if pred]"))
+
+(defn check-throw-if!
+  "Throw unless `pred`, a :throw-if option, is a function (or a var holding
+   one). A keyword is refused even though it can be called: (:fatal? e) on
+   an exception is always nil, so nothing would ever be thrown."
+  [op pred]
+  (when-not (or (fn? pred) (var? pred))
+    (throw (ex-info (str op ": :throw-if must be a function of the exception, such as any? to "
+                         "let every exception through, got " (type/type-name pred))
+                    {:option :throw-if :value pred})))
+  pred)
+
+(defn attempt-fn
+  "How a call is run for the :throw-if option `throw-if`: a function of a
+   thunk returning [value nil], or [nil throwable] when the thunk threw and
+   the throwable is caught.
+   - nil   catch every exception (bucket.core.type/attempt: everything but
+           what means the JVM itself is broken): the default
+   - pred  let it propagate when (pred throwable) is truthy, else catch it;
+           a pred that throws counts as false, so the original failure is
+           caught. any? lets everything propagate.
+   bucket.core.monad's :catch? true and false mean nil and any?."
+  [throw-if]
+  (cond
+    (or (nil? throw-if) (true? throw-if)) type/attempt
+    (or (false? throw-if) (= any? throw-if)) (fn [thunk] [(thunk) nil])
+    :else (fn [thunk]
+            (let [[_ failure :as outcome] (type/attempt thunk)]
+              (if (and failure (first (type/attempt (fn [] (throw-if failure)))))
+                (throw failure)
+                outcome)))))
 
 (defn check-booleans!
   "Throw when any of the options `ks` is given with a value that isn't true
@@ -93,14 +125,14 @@
 
 (defn check-step-opts!
   "Validate a step's options: only keys in `allowed`, and valid :meta,
-   :on-failure and :log-skip? values."
+   :on-failure, :grab-args and :fail-fast? values."
   [op allowed {:keys [meta on-failure] :as options}]
   (opts/check! op allowed options)
   (when (contains? options :meta) (strategy/check-meta! op meta))
   (when (contains? options :on-failure) (check-on-failure! op on-failure))
   (when (contains? options :grab-args)
     (opts/check-choice! op :grab-args [:auto :never :always] (:grab-args options)))
-  (check-booleans! op [:log-skip? :fail-fast?] options)
+  (check-booleans! op [:fail-fast?] options)
   options)
 
 (defn check-meta-opts!
@@ -124,11 +156,16 @@
 (defn- count-errors [n]
   (str n " error" (when (not= 1 n) "s")))
 
+(defn- step-name
+  "The name of step `f`: a function named per util.format/fn-name, or a name."
+  [f]
+  (if (string? f) f (format/fn-name f)))
+
 (defn skip-message
   "Text of the :warning logged when `op` skips step `f` because `bucket`
    failed. `f` is a function (named per util.format/fn-name) or a name."
   [bucket op f]
-  (str "skipped " op " " (if (string? f) f (format/fn-name f))
+  (str "skipped " op " " (step-name f)
        ": the bucket has " (-> bucket
                                :errors
                                count
@@ -136,11 +173,14 @@
 
 (defn skip
   "Return failed `bucket` with its step `f` (run by `op`) skipped; when
-   `log-skip?`, a :warning log entry records the skip. `f` may also be the
-   step's name as a string."
+   `log-skip?`, a :warning log entry of :kind :skip records the skip. `f` may
+   also be the step's name as a string. Every operation logs its skips; only
+   the bare monad and the internals of wrap don't, so the monad laws hold."
   [bucket op f log-skip?]
   (if log-skip?
     (log-entry/append bucket {:level :warning
+                              :kind :skip
+                              :fn (step-name f)
                               :value (skip-message bucket op f)})
     bucket))
 
@@ -261,10 +301,14 @@
 
    f may return a plain value (it becomes :value) or a Bucket (absorbed like a
    step: its value, errors and logs are taken, meta combined). When :catch? is
-   true (default), exceptions become :errors."
-  [f call {:keys [meta catch? op log-skip?] :or {meta :merge catch? true op "bucketize"}}]
-  (cond
-    (type/failed? call) (skip call op f (if (some? log-skip?) log-skip? *log-skips?*))
-    catch? (type/try-catching (partial type/fail-caught call)
-                              (fn [] (apply-to-values f call meta)))
-    :else (apply-to-values f call meta)))
+   true (default), exceptions become :errors; it may also be a :throw-if
+   predicate (see `attempt-fn`). Logs f makes continue at the depth `call`'s
+   logs reached (bucket.log.entry/next-depth)."
+  [f call {:keys [meta catch? op] :or {meta :merge catch? true op "bucketize"}}]
+  (binding [log-entry/*depth* (log-entry/next-depth (:logs call))]
+    (if (type/failed? call)
+      (skip call op f true)
+      (let [[ret failure] ((attempt-fn catch?) (fn [] (apply-to-values f call meta)))]
+        (if failure
+          (type/fail-caught call failure)
+          ret)))))

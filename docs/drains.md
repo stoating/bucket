@@ -53,7 +53,7 @@ Here is everything a bucket holds, part by part:
 ;;    {:depth 0,
 ;;     :time ...,
 ;;     :level :info,
-;;     :value "created account for Ann"}]
+;;     :value "creating account for Ann"}]
 
 (->> (signup/register bob)                          ;; a failed bucket
      spouts/drain-errors                            ;; its error entries
@@ -75,7 +75,7 @@ every time, and `drain-timestamp` reads the creation time out of it.
 
 A log entry holds the text (`:value`), its `:level`, its `:time` in epoch
 milliseconds, and its `:depth`, the nesting level (printing indents each
-level by 4 spaces, or `:spacing`). An error entry holds its `:kind`, a
+level by 4 spaces, or the log function's `:spacing`). An error entry holds its `:kind`, a
 `:message`, and an `:exception` or `:data` when there is one.
 
 ## Before: the legacy code
@@ -87,12 +87,18 @@ Legacy callers expect a vector of users, or an exception:
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
+;;   email ok for Dee
+;;   age ok for Dee
 ;;   creating account for Dee
 
 (legacy/register-all [ann bob cy])
 ;; throws: ExceptionInfo: no email for Bob
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 

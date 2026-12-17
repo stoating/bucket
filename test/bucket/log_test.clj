@@ -254,13 +254,13 @@
   (testing "log message formatting"
     (let [test-time (Instant/parse "2023-12-01T10:30:45Z")
           entry {:depth 2 :time test-time :level :info :value "test message"}
-          formatted (format/log-text entry 4)]
+          formatted (format/log-text entry)]
       (is (str/includes? formatted "INFO"))
       (is (str/ends-with? formatted (str ":" (apply str (repeat 8 " ")) "test message"))
           "depth 2 at 4 spaces per level: 8 spaces")
-      (is (str/ends-with? (format/log-text entry 2) ":    test message")
-          "depth 2 at 2 spaces per level: 4 spaces")
-      (is (str/ends-with? (format/log-text (dissoc entry :depth) 4) ":test message")
+      (is (str/ends-with? (format/log-text (assoc entry :indent 4)) ":    test message")
+          "an :indent wins over the depth")
+      (is (str/ends-with? (format/log-text (dissoc entry :depth)) ":test message")
           "no depth counts as 0"))))
 
 (deftest print-test
@@ -517,7 +517,7 @@
 
 (deftest log-text-multiline
   (testing "continuation lines of a multi-line message line up under its start"
-    (let [text (format/log-text {:depth 1 :time (java.time.Instant/now) :level :info :value "a\nb"} 2)
+    (let [text (format/log-text {:depth 1 :indent 2 :time (java.time.Instant/now) :level :info :value "a\nb"})
           [l1 l2] (clojure.string/split-lines text)]
       (is (clojure.string/ends-with? l1 ":  a"))
       (is (= (dec (count l1)) (clojure.string/index-of l2 "b"))))))
@@ -545,15 +545,11 @@
 
 (deftest print-lines
   (let [logs [{:depth 0 :time 0 :level :info :value "hello"}]]
-    (is (= [(format/log-text (first logs) 4)] (log-print/lines logs :text 4)))
-    (is (= 1 (count (log-print/lines logs :ecs 4))))
-    (is (str/includes? (first (log-print/lines logs :json-lines 4)) "\"message\":\"hello\""))))
-
-(deftest check-spacing!
-  (is (= 2 (log/check-spacing! "log/print" 2)))
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: :spacing must be a non-negative integer"
-                        (log/check-spacing! "log/print" -1)))
-  (is (thrown? clojure.lang.ExceptionInfo (log/check-spacing! "log/print" "4"))))
+    (is (= [(format/log-text (first logs))] (log-print/lines logs :text)))
+    (is (= 1 (count (log-print/lines logs :ecs))))
+    (is (str/includes? (first (log-print/lines logs :json-lines)) "\"message\":\"hello\""))
+    (is (not (str/includes? (first (log-print/lines [(assoc (first logs) :indent 2)] :json-lines)) "indent"))
+        "the indent is only for text lines")))
 
 (deftest print-spacing
   (let [logs [{:depth 0 :time 0 :level :info :value "--> f"}
@@ -562,9 +558,12 @@
     (testing "4 spaces per level by default"
       (is (= ["--> f" "    args: [1]"]
              (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout)))))))
-    (testing ":spacing overrides it"
+    (testing "the standard log function's :spacing sets it"
       (is (= ["--> f" "  args: [1]"]
-             (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout :spacing 2)))))))))
+             (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout :log-fn (log/standard :spacing 2))))))))
+    (testing ":spacing is no longer print's option"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :spacing"
+                            (log/print logs :out :stdout :spacing 2))))))
 
 (deftest print-extension
   (is (= "log" (@#'log-print/extension :text)))

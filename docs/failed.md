@@ -46,6 +46,8 @@ needs a `try`, and the exception is all it gets:
 (respond [ann bob])
 ;; => {:status 422, :body "no email for Bob"}
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -59,7 +61,7 @@ bucket so the whole story is kept:
 ```clojure
 (defn respond-with-bucket [users]
   (let [bucket (wrap legacy/register-all users)]                       ;; call register-all: a new bucket with the result and trace
-    (spouts/spill bucket :out :stdout :value-out :none)                ;; print its logs and errors
+    (spouts/spill bucket :stdout [:logs :errors])                ;; print its logs and errors
     (if (b/failed? bucket)                                             ;; any errors?
       {:status 422 :body (map :message (spouts/drain-errors bucket))}  ;; yes: the error messages
       {:status 200 :body (spouts/drain-value bucket)})))               ;; no: the value
@@ -69,12 +71,14 @@ bucket so the whole story is kept:
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
-;;                            {:name "Bob", :age 40}]]
+;;   {:name "Bob", :age 40}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
-;;     ex-data: {:name "Bob"}
-;;     stacktrace:
+;;   ex-data: {:name "Bob"}
+;;   stacktrace:
 ;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 
@@ -84,7 +88,11 @@ bucket so the whole story is kept:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
 ;;                            {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    email ok for Dee
+;;   ... INFO    :    age ok for Dee
 ;;   ... INFO    :    creating account for Dee
 ;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;                                {:name "Dee", :email "dee@example.com", :age 52, :active? true}]

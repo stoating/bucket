@@ -12,6 +12,7 @@ functions, malli, clojure.spec or any other validation library.
 - `signup/create-account`: a step written for bucket.
 - `b/check`: the function this page is about.
 - `b/pass`: runs a step on the value (see [`pass`](pass.md)).
+- `b/stir-in`: applies a plain function to the value (see [`stir-in`](stir-in.md)).
 - `b/recover`: handles a failure (see [`recover`](recover.md)).
 - `error/invalid?`: true for an error entry whose `:kind` is `:invalid`.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
@@ -29,12 +30,11 @@ functions, malli, clojure.spec or any other validation library.
 |---|---|---|
 | `:message` | `"check failed: <name of valid?>"` | The `:message` of the error entry made when `valid?` rejects the value. |
 | `:explain` | none | A function of the value saying why it is invalid, such as `(m/explainer Schema)`; its result becomes the entry's `:data`. |
-| `:log-skip?` | `true` | Log a `:warning` when the check is skipped because the bucket already failed. |
 
 ## How `check` works
 
 1. **Failed already?** The check is skipped and a `:warning` says so, like
-   any step (`:log-skip? false` skips quietly).
+   any step.
 2. **Call `(valid? value)`.** A truthy result returns the bucket unchanged:
    same id, value, logs and meta.
 3. **Otherwise the bucket fails.** Its value becomes `nil` and one error
@@ -60,6 +60,8 @@ functions that use them and the caller only gets an exception:
 ```clojure
 (legacy/register cy)
 ;; throws: ExceptionInfo: Cy is under 18
+;; prints:
+;;   email ok for Cy
 ```
 
 ## After: with `check`
@@ -82,7 +84,7 @@ The rules become predicates, and each check says what it requires:
              :message "must be 18 or older"      ;; the error's message
              :explain age-details)               ;; and its data
     (b/pass signup/create-account)               ;; failed, so skipped (and logged)
-    (spouts/spill :out :stdout))                 ;; print the bucket; return its value
+    (spouts/spill))                 ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped pass signup/create-account: the bucket has 1 error
@@ -97,7 +99,7 @@ Without `:message`, the error names the predicate:
 ```clojure
 (-> (b/grab bob)                  ;; a new bucket holding Bob, who has no email
     (b/check has-email?)          ;; the same bucket, failed
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (invalid): check failed: ...has-email?
@@ -126,7 +128,7 @@ validator and explainer plug straight in. With clojure.spec:
     (b/check (partial s/valid? ::user)           ;; Cy is 15: the same bucket, failed
              :message "not a valid user"
              :explain spec-problems)             ;; the error's data: the paths that failed
-    (spouts/spill :out :stdout))                 ;; print the bucket; return its value
+    (spouts/spill))                 ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (invalid): not a valid user
@@ -149,19 +151,19 @@ With malli, the same shape:
 
 Code that reports bad input by throwing can say so: an exception whose
 ex-data has `:bucket.error/invalid true` (or one wrapping such an exception)
-is recorded as `:invalid` wherever bucket catches it, in a step, `wrap`,
-`fill` or `bucketize`:
+is recorded as `:invalid` wherever bucket catches it, in a step, `stir-in`,
+`wrap`, `fill` or `bucketize`:
 
 ```clojure
 (defn plan-price [plan]
   (or (get {"gold" 20 "silver" 10} plan)
       (throw (ex-info (str "no plan called " plan) {:bucket.error/invalid true :plan plan}))))
 
-(-> (b/grab "platinum")                              ;; a new bucket holding "platinum"
-    (b/pass (fn [plan] (b/grab (plan-price plan))))  ;; plan-price throws a marked exception: failed with an :invalid error
-    (b/recover (fn [_errors] (b/grab 0))             ;; invalid input: pour 0 in instead
-               :when error/invalid?)                 ;; any other error would leave it failed
-    (spouts/spill :out :stdout))                     ;; print the bucket; return its value
+(-> (b/grab "platinum")                   ;; a new bucket holding "platinum"
+    (b/stir-in plan-price)                ;; plan-price throws a marked exception: failed with an :invalid error
+    (b/recover (fn [_errors] (b/grab 0))  ;; invalid input: pour 0 in instead
+               :when error/invalid?)      ;; any other error would leave it failed
+    (spouts/spill))                       ;; print the bucket; return its value
 ;; => 0
 ;; prints:
 ;;   ... INFO    :recovered from 1 error: ExceptionInfo: no plan called platinum

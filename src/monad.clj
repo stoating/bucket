@@ -39,6 +39,14 @@
   [m f g]
   (fn [x] (bind m (f x) g)))
 
+(defn arr
+  "The plain function `f` of any number of arguments as a Kleisli arrow:
+   ((arr m f) x y) = (pure m (f x y)). Composing arrows composes the
+   functions: (>=> m (arr m f) (arr m g)) = (arr m (comp g f))."
+  [m f]
+  (fn [& args]
+    (pure m (apply f args))))
+
 (defn- conj-m
   "Bind the monadic vector `macc`, then call `f` on `x` and conj the value of
    its result onto the vector. `f` is called inside the bind, so it only runs

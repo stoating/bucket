@@ -11,7 +11,8 @@ what it returned, or the exception it threw.
 - `signup/register`, `signup/greeting`: a step and a plain function
   written for bucket.
 - `wrap`: the function this page is about.
-- `secret/mark`: marks a value as secret.
+- `secret/mark`: marks a value as secret; `secret/*secret-keys*`: the map
+  keys whose values are always redacted.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
 
@@ -25,51 +26,75 @@ what it returned, or the exception it threw.
 ```
 
 The options map comes first, so arguments are never taken for options; a
-zero-argument `f` is called as `((wrap f))`. The options:
+zero-argument `f` is called as `((wrap f))`. `wrap` always records the
+`-->` and `<--` lines of the call; how much of its arguments, printed
+lines and returned value is recorded is the recording function's choice
+(`:record-fn`, see [Logging](logging.md#what-is-recorded-recording-functions)),
+and what is printed of the logs is the log function's, given where they
+are printed (see [Logging](logging.md#what-is-printed-log-functions)). The
+options:
 
 | Option | Default | What it does |
 |---|---|---|
 | `:grab-args` | `:auto` | How arguments become buckets. `:auto` grabs each argument that isn't a bucket; `:never` requires buckets (anything else throws); `:always` grabs every argument, so a bucket reaches `f` as a value. |
 | `:meta` | `:merge` | How the arguments' metas and the returned bucket's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:log-skip?` | `true` | Log a `:warning` when `f` isn't called because an argument failed. |
 | `:fn-name` | from `f` | The name in the `-->` / `<--` lines and skip warnings. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
-| `:catch-error?` | `true` | Turn exceptions into errors. |
-| `:log-args?` | `true` | Log the `args:` line. |
-| `:log-return?` | `true` | Log the `returning:` line (not when the call failed). |
-| `:log-function?` | `true` | Log the `-->` / `<--` lines. |
-| `:redirect-stdout?` | `true` | Capture what `f` prints into the logs. |
-| `:log-limits` | `{}` | Size limits for the `args:` and `returning:` lines, over the defaults: a map of some of `:max-items` 25, `:max-depth` 6, `:max-string` 200, `:max-lines` 40, `:max-chars` 4000 (`nil` turns one off), or `false` for no limits. |
-| `:args-limits` | `{}` | The same, for the `args:` line only. |
-| `:return-limits` | `{}` | The same, for the `returning:` line only. |
-| `:check-secrets?` | `true` | Redact values in the `args:` and `returning:` lines that look like passwords, keys or tokens. |
-| `:secret-keys` | `#{}` | Map keys whose values are always logged as `<redacted>`, at any depth. |
-| `:unmark-args` | `:auto` | `:auto` passes values marked with `secret/mark` to `f` unwrapped; `:never` passes them still marked, for functions that deref them. |
+| `:throw-if` | none | A predicate on the exception: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through. |
+| `:capture-stdout?` | `true` | Record what `f` prints as log lines; `false` lets it through to the terminal. |
+| `:record-fn` | `(record/standard)` | What is recorded of the arguments, printed lines and returned value: a recording function (see [Logging](logging.md#what-is-recorded-recording-functions)). Secrets are redacted after it, whatever it returns. |
+| `:unmark-args` | `:never` | `:never` passes values marked with `secret/mark` to `f` still marked, so nothing can leak; `:auto` passes them unwrapped, for plain functions that use a secret (see [Secrets](secrets.md#marking-a-value)). |
+
+What the `returning:` line shows of a value is the function's own choice:
+a var with `:bucket/show-return` metadata, `(fn [value] shown)` such as
+`count`, records that instead of the value. A view that throws records
+`<could not be logged: ...>`; the call still succeeds.
 
 ## How `wrap` works
 
-When the call happens:
+`wrap` is three functions composed, each doing one thing:
+
+```clojure no-run
+(wrap f) = (b/bucketize (b/trace (b/step f)))
+```
+
+- [`step`](step.md) makes `f` a step: its output logged, its exceptions
+  errors, marked arguments unwrapped only when asked (`:unmark-args :auto`).
+- [`trace`](trace.md) records the step's calls: `-->`, `args:`,
+  `returning:` and `<--`.
+- [`bucketize`](bucketize.md) lets the traced step take values or buckets.
+
+Its options go to the piece they belong to. When the call happens:
 
 1. **Make every argument a bucket**: plain values are grabbed, buckets are
    used as they are. If an argument bucket failed, `f` isn't called (a
    warning says so) and the errors carry over.
-2. **Log `--> name`**, then `args: [...]`, with secrets shown as
-   `<redacted>`.
-3. **Call `f`** on the plain values, with everything it prints captured
-   into the logs (indented under the `-->` line) instead of going to the
-   console. Marked secrets reach `f` unwrapped.
-4. **Log `returning: ...`** and `<-- name`. If `f` threw, the exception
-   becomes the bucket's error instead, and there is no `returning:` line.
+2. **Record `--> name`**, then the arguments. Every value is recorded as
+   a copy with its secrets already `<redacted>` (marked values, flagged
+   keys, and what looks like a password, key or token), so nothing later
+   can print them.
+3. **Call `f`, made a [`step`](step.md),** on the plain values: everything
+   it prints is captured into the logs (indented under the `-->` line)
+   instead of going to the console, and an exception becomes the error.
+   Marked secrets reach `f` still marked, unless `:unmark-args :auto`
+   unwraps them. The step does this; `wrap` only adds
+   the `-->`, `args:`, `returning:` and `<--` lines around it.
+4. **Record the returned value** and `<-- name`. If `f` threw, the
+   exception becomes the bucket's error instead, and there is no
+   `returning:` line. By default the line shows `(passing previous
+   result)` when `f` returned the very collection a wrapped call inside it
+   returned, else `f`'s view of the value when it has one.
 5. If `f` returned a bucket, it is used as is (its logs are added), so
    wrapping a step only adds the trace.
 
 The result continues the first argument's bucket (its id and name).
 
-Common options: `:log-args?`, `:log-return?`, `:log-function?`,
-`:redirect-stdout?` (all default `true`), `:secret-keys`, `:log-limits`,
-`:fn-name`, `:grab-args`. See the docstring for the full list.
+The entries are data (`{:kind :args :fn "..." :value [...]}`); `spill`
+and `log/print` turn them into the lines below with
+[`log/standard`](logging.md#what-is-printed-log-functions), which also
+cuts large values down to size.
 
-[`bucketize`](bucketize.md) is `wrap` without steps 2 to 4: it is the
-monad operation lift, and `wrap` adds the tracing on top.
+Steps 1 and 5 are `bucketize`'s, step 3 is `step`'s, and steps 2 and 4
+are `trace`'s.
 
 ## The monad underneath
 
@@ -86,28 +111,32 @@ call: `-->`, `args:`, each printed line, `returning:` and `<--`.
 (def traced-register-all (instrument/traced bucket-monad/instance legacy/register-all))  ;; traced: register-all, returning buckets
 
 (-> (traced-register-all [ann bob])  ;; call register-all: a new bucket, one log entry per event
-    (spouts/spill :out :stdout))     ;; print the bucket; return its value
+    (spouts/spill))     ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :args: [[{:name "Ann", :email "ann@example.com", :age 34} {:name "Bob", :age 40}]]
+;;   ... INFO    :email ok for Ann
+;;   ... INFO    :age ok for Ann
 ;;   ... INFO    :creating account for Ann
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
-;;     ex-data: {:name "Bob"}
-;;     stacktrace:
+;;   ex-data: {:name "Bob"}
+;;   stacktrace:
 ;;   clojure.lang.ExceptionInfo: no email for Bob
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
 
 (-> (wrap legacy/register-all [ann bob])  ;; the same call through wrap
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
 ;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
@@ -124,9 +153,9 @@ The same events, the same error. Bucket ideas that are not part of
 
 - **Layout**: the body of a call is indented under its `-->` line, and
   wrapped calls made inside it nest further in.
-- **Secrets and size**: arguments and return values are rendered with
-  marked values and `:secret-keys` redacted and within `:log-limits`;
-  marked arguments reach the function unwrapped.
+- **Secrets and size**: arguments and return values are recorded with
+  their secrets redacted, and printed cut down to size; marked arguments
+  reach the function unwrapped.
 - **Arguments may be buckets**: plain values are grabbed, the result
   continues the first argument's bucket, and if an argument already failed
   the call is skipped with a warning.
@@ -140,12 +169,18 @@ The same events, the same error. Bucket ideas that are not part of
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
+;;   email ok for Dee
+;;   age ok for Dee
 ;;   creating account for Dee
 
 (legacy/register-all [ann bob])
 ;; throws: ExceptionInfo: no email for Bob
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -155,29 +190,35 @@ The same calls, unchanged, wrapped:
 
 ```clojure
 (-> (wrap legacy/register-all [ann dee])  ;; call register-all: a new bucket with the result and trace
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
-;;                            {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   {:name "Dee", :email "dee@example.com", :age 52}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :    email ok for Dee
+;;   ... INFO    :    age ok for Dee
 ;;   ... INFO    :    creating account for Dee
 ;;   ... INFO    :    returning: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
-;;                                {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   === Bucket Value ===
 ;;   [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
-;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
+;;   {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 
 (-> (wrap legacy/register-all [ann bob])  ;; register-all throws: a new bucket with the trace and the error
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register-all
 ;;   ... INFO    :    args: [[{:name "Ann", :email "ann@example.com", :age 34}
 ;;                            {:name "Bob", :age 40}]]
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    creating account for Ann
 ;;   ... INFO    :<-- legacy.signup/register-all
 ;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
@@ -192,16 +233,19 @@ The same calls, unchanged, wrapped:
 Nothing reached the console while the legacy code ran: its output is in
 the logs, in order, between the call's `-->` and `<--` lines.
 
-Keep secrets out of the record. Marked values, and the values of keys
-named in `:secret-keys`, are logged as `<redacted>`:
+Keep secrets out of the record. Marked values, the values of flagged
+keys, and keys and text that look secret are recorded as `<redacted>`.
+A marked argument reaches the function still marked, so nothing can leak;
+a plain function that needs the text asks for it with `:unmark-args
+:auto` (see [Secrets](secrets.md#marking-a-value)):
 
 ```clojure
 (defn charge [card amount]
   (println "charging" amount)
   {:charged amount :last4 (subs card 15)})
 
-(-> (wrap charge (secret/mark "4242 4242 4242 4242") 2.0)  ;; charge gets the real card number; the log doesn't
-    (spouts/spill :out :stdout))                           ;; print the bucket; return its value
+(-> (wrap {:unmark-args :auto} charge (secret/mark "4242 4242 4242 4242") 2.0)  ;; charge gets the real card number; the log doesn't
+    (spouts/spill))                           ;; print the bucket; return its value
 ;; => {:charged 2.0, :last4 "4242"}
 ;; prints:
 ;;   ... INFO    :--> docs.page.wrap/charge
@@ -212,8 +256,9 @@ named in `:secret-keys`, are logged as `<redacted>`:
 ;;   === Bucket Value ===
 ;;   {:charged 2.0, :last4 "4242"}
 
-(-> (wrap {:secret-keys #{:card}} identity {:user "Ann" :card "4242 4242 4242 4242"})  ;; :card is redacted in the logs
-    (spouts/spill :out :stdout))                                                       ;; print the bucket; return its value
+(-> (binding [secret/*secret-keys* #{:card}]                ;; flag :card while the call is recorded
+      (wrap identity {:user "Ann" :card "4242 4242 4242 4242"}))  ;; :card is redacted in the logs
+    (spouts/spill))                                 ;; print the bucket; return its value
 ;; => {:user "Ann", :card "4242 4242 4242 4242"}
 ;; prints:
 ;;   ... INFO    :--> clojure.core/identity
@@ -231,7 +276,7 @@ also a step for [`pass`](pass.md):
 (def check-email (wrap legacy/check-email))  ;; check-email, returning a traced bucket
 
 (-> (check-email bob)             ;; it throws: a new bucket with the trace and the error
-    (spouts/spill :out :stdout))  ;; print the bucket; return its value
+    (spouts/spill))  ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
@@ -255,12 +300,12 @@ the logs of the steps around it:
 (-> (b/grab ann)                     ;; a new bucket holding Ann
     (b/pass signup/register)         ;; run register on the contents; pour its result and logs into this bucket
     (b/pass (wrap signup/greeting))  ;; run greeting on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))     ;; print the bucket; return its value
+    (spouts/spill))     ;; print the bucket; return its value
 ;; => "Welcome, Ann!"
 ;; prints:
 ;;   ... INFO    :email ok for Ann
 ;;   ... INFO    :age ok for Ann
-;;   ... INFO    :created account for Ann
+;;   ... INFO    :creating account for Ann
 ;;   ... INFO    :--> signup/greeting
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34, :active? true}]
 ;;   ... INFO    :    returning: "Welcome, Ann!"
@@ -272,5 +317,7 @@ the logs of the steps around it:
 ## See also
 
 [`wrap-ns`](wrap-ns.md) (every function of a namespace) ·
-[`bucketize`](bucketize.md) (the same without tracing) · [`fill`](fill.md)
+[`step`](step.md) (the same without tracing) · [`trace`](trace.md)
+(tracing any step) · [`bucketize`](bucketize.md) (lift a function to take
+buckets) · [`fill`](fill.md)
 (trace without changing the code) · [index](README.md)

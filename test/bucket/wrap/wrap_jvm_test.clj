@@ -6,7 +6,7 @@
             [clojure.test :refer [deftest is testing]]))
 
 (defn- traced-name [f & args]
-  (subs (:value (first (:logs (apply wrap/wrap f args)))) 4))
+  (:fn (first (:logs (apply wrap/wrap f args)))))
 
 (defn- make-anon [] (fn [x] x))
 (defn- make-local [] (letfn [(price [x] x)] price))

@@ -32,6 +32,8 @@ calling it keeps working.
 ```clojure
 (legacy/check-email ann)
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
+;; prints:
+;;   email ok for Ann
 
 (legacy/check-email bob)
 ;; throws: ExceptionInfo: no email for Bob
@@ -41,6 +43,7 @@ calling it keeps working.
     legacy/create-account)
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
+;;   age ok for Ann
 ;;   creating account for Ann
 ```
 
@@ -64,11 +67,12 @@ bucket steps:
 (-> (b/grab ann)                             ;; a new bucket holding Ann
     (b/pass (:check-age signup-steps))       ;; run check-age on the contents, traced; pour its result and trace in
     (b/pass (:create-account signup-steps))  ;; run create-account on the contents, traced; pour its result and trace in
-    (spouts/spill :out :stdout))             ;; print the bucket; return its value
+    (spouts/spill))             ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-age
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    age ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-age
 ;;   ... INFO    :--> legacy.signup/create-account
@@ -100,9 +104,11 @@ into `[:left reason]`:
 (def checks (-> (instrument/instrument-ns either 'legacy.signup)  ;; every function of legacy.signup, returning an Either
                 (select-keys [:check-email])))                    ;; keep the check
 
-(map (:check-email checks) [ann bob])
-;; => ([:right {:name "Ann", :email "ann@example.com", :age 34}]
-;;     [:left "no email for Bob"])
+(mapv (:check-email checks) [ann bob])
+;; => [[:right {:name "Ann", :email "ann@example.com", :age 34}]
+;;     [:left "no email for Bob"]]
+;; prints:
+;;   email ok for Ann
 ```
 
 No exception, no logs: the user or the reason there isn't one. Either's
@@ -133,6 +139,8 @@ single function:
 
 (email-check dee)
 ;; => [:right {:name "Dee", :email "dee@example.com", :age 52}]
+;; prints:
+;;   email ok for Dee
 ```
 
 **As buckets, bare.** The Bucket monad (`bucket-monad/instance`) goes
@@ -144,14 +152,15 @@ failed with its exception, with no logs:
                        (select-keys [:check-email])))                                   ;; keep the check
 
 (-> ((:check-email bucket-checks) ann)  ;; call check-email: a new bucket holding the user
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+    (spouts/spill))        ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
+;;   email ok for Ann
 ;;   === Bucket Value ===
 ;;   {:name "Ann", :email "ann@example.com", :age 34}
 
 (-> ((:check-email bucket-checks) bob)  ;; call check-email: it throws; a new bucket with the error
-    (spouts/spill :out :stdout))        ;; print the bucket; return its value
+    (spouts/spill))        ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   error 1/1 (thrown): ExceptionInfo: no email for Bob
@@ -173,7 +182,7 @@ Either doesn't. The lines are plain, one per event of the call:
                       (select-keys [:create-account])))                                                  ;; keep create-account
 
 (-> ((:create-account traced-steps) ann)  ;; call create-account: a new bucket, one log entry per event
-    (spouts/spill :out :stdout))          ;; print the bucket; return its value
+    (spouts/spill))          ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/create-account
@@ -198,11 +207,12 @@ bare version passes a bucket argument to the legacy code as it is:
 ;; => true
 
 (-> ((:check-email (wrap-ns 'legacy.signup)) (b/grab ann))  ;; wrap-ns uses the bucket's contents, Ann
-    (spouts/spill :out :stdout))                            ;; print the bucket; return its value
+    (spouts/spill))                            ;; print the bucket; return its value
 ;; => {:name "Ann", :email "ann@example.com", :age 34}
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/check-email
 ;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    email ok for Ann
 ;;   ... INFO    :    returning: {:name "Ann", :email "ann@example.com", :age 34}
 ;;   ... INFO    :<-- legacy.signup/check-email
 ;;   === Bucket Value ===
@@ -233,7 +243,7 @@ step of a sign-up:
     (b/pass check-email)                     ;; run check-email on the contents: no email; its error is poured in
     (b/pass (:check-age signup-steps))       ;; failed: skipped, with a warning
     (b/pass (:create-account signup-steps))  ;; failed: skipped, with a warning
-    (spouts/spill :out :stdout))             ;; print the bucket; return its value
+    (spouts/spill))             ;; print the bucket; return its value
 ;; => nil
 ;; prints:
 ;;   ... WARNING :skipped pass legacy.signup/check-age: the bucket has 1 error
@@ -257,12 +267,16 @@ with plain values, and existing callers get what they always got:
 ;; => [{:name "Ann", :email "ann@example.com", :age 34, :active? true}
 ;;     {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ;; prints:
+;;   email ok for Ann
+;;   age ok for Ann
 ;;   creating account for Ann
+;;   email ok for Dee
+;;   age ok for Dee
 ;;   creating account for Dee
 ```
 
 ## See also
 
 [`wrap-ns`](wrap-ns.md) · [`wrap`](wrap.md) (one function) ·
-[`bucketize`](bucketize.md) · [`funnel!`](funnel.md) and [`fill`](fill.md)
+[`bucketize`](bucketize.md) · [`trace!`](trace-vars.md) and [`fill`](fill.md)
 (trace calls without changing them) · [index](README.md)

@@ -199,52 +199,54 @@
 
 (deftest handle-stdout-test
   (testing "no errors prints nothing"
-    (is (empty? (with-out-str (error/handle [] :out :stdout :exit :continue)))))
+    (is (empty? (with-out-str (error/handle [] :out :stdout)))))
 
   (testing "prints each error with its stacktrace"
     (let [output (with-out-str
                    (error/handle [(RuntimeException. "Test logging error") "extra context"]
-                                 :out :stdout :exit :continue))]
+                                 :out :stdout))]
       (is (str/includes? output "error 1/2 (reported): RuntimeException: Test logging error"))
       (is (str/includes? output "stacktrace:"))
       (is (str/includes? output "error 2/2 (reported): extra context"))))
 
   (testing ":out :none prints nothing"
-    (is (empty? (with-out-str (error/handle [(Exception. "Silent")] :out :none :exit :continue)))))
+    (is (empty? (with-out-str (error/handle [(Exception. "Silent")] :out :none)))))
 
   (testing "prints the exception cause"
     (let [ex (RuntimeException. "Wrapper error" (IllegalArgumentException. "Root cause"))
-          output (with-out-str (error/handle [ex] :out :stdout :exit :continue))]
+          output (with-out-str (error/handle [ex] :out :stdout))]
       (is (str/includes? output "cause: Root cause"))))
 
   (testing "a message-only error has no stacktrace"
-    (let [output (with-out-str (error/handle ["just a message"] :out :stdout :exit :continue))]
+    (let [output (with-out-str (error/handle ["just a message"] :out :stdout))]
       (is (str/includes? output "error 1/1 (reported): just a message"))
       (is (not (str/includes? output "stacktrace:")))))
 
   (testing "operates on buckets and shows ex-data"
     (let [output (with-out-str
                    (error/handle (bucket/grab nil :errors [(ex-info "Bucket error" {:id 7})])
-                                 :out :stdout :exit :continue))]
+                                 :out :stdout))]
       (is (str/includes? output "Bucket error"))
       (is (str/includes? output "ex-data: {:id 7}"))))
 
   (testing "unknown options are rejected"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :exit"
-                          (error/handle [] :exitt :continue)))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :error-exit"
+                          (error/handle [] :error-exitt 1)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: :error-exit must be an exit status from 0 to 255"
+                          (error/handle [] :error-exit 256)))))
 
 (deftest handle-file-output-test
   (testing ":out :file writes the error text"
     (let [test-dir (str th/test-temp-root "/errors")]
       (error/handle [(RuntimeException. "File output test")] :out :file :dir test-dir
-                    :timestamp? false :name "test" :exit :continue)
+                    :timestamp? false :name "test")
       (let [content (slurp (io/file (str test-dir "/test.err")))]
         (is (str/includes? content "error 1/1 (reported): RuntimeException: File output test"))
         (is (str/includes? content "stacktrace:")))))
 
   (testing "timestamped file names"
     (let [test-dir (str th/test-temp-root "/errors-ts")]
-      (error/handle [(Exception. "Timestamp test")] :out :file :dir test-dir :timestamp? true :exit :continue)
+      (error/handle [(Exception. "Timestamp test")] :out :file :dir test-dir :timestamp? true)
       (let [files (.listFiles (io/file test-dir))]
         (is (= 1 (count files)))
         (is (str/ends-with? (.getName (first files)) ".err")))))
@@ -253,13 +255,13 @@
     (let [test-dir (str th/test-temp-root "/errors-both")
           stdout (with-out-str
                    (error/handle [(Exception. "Both output test")] :out :both :dir test-dir
-                                 :timestamp? false :name "both-test" :exit :continue))]
+                                 :timestamp? false :name "both-test"))]
       (is (str/includes? stdout "Both output test"))
       (is (str/includes? (slurp (io/file (str test-dir "/both-test.err"))) "Both output test"))))
 
   (testing ":out :none writes nothing"
     (let [test-dir (str th/test-temp-root "/errors-none")]
-      (error/handle [(Exception. "None")] :out :none :dir test-dir :exit :continue)
+      (error/handle [(Exception. "None")] :out :none :dir test-dir)
       (is (not (.exists (io/file test-dir)))))))
 
 (deftest errors-text-layout
@@ -314,3 +316,63 @@
            (heading 2 1 (error-entry/misuse "not a bucket"))))
     (is (= "error 1/1: no kind" (heading 1 0 {:message "no kind"}))
         "an entry without a :kind, as given to error/handle, shows none")))
+
+(defn- thrown-here []
+  (try
+    (throw (ex-info "boom" {}))
+    (catch Exception exception exception)))
+
+(defn- frame-lines [text]
+  (->> text
+       str/split-lines
+       (filter (fn [line] (re-find #"^ +(at )?\S+ \(" line)))))
+
+(deftest check-max-frames!
+  (is (nil? (error-entry/check-max-frames! "error/standard" :all)))
+  (is (nil? (error-entry/check-max-frames! "error/standard" 0)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/standard: :max-frames must be a whole number, or :all"
+                        (error-entry/check-max-frames! "error/standard" -1)))
+  (is (thrown? clojure.lang.ExceptionInfo (error-entry/check-max-frames! "error/standard" nil))))
+
+(deftest limit-frames
+  (let [exception (thrown-here)
+        frames (count (.getStackTrace ^Throwable exception))
+        limited (error-entry/limit-frames 2 (error-entry/make exception))
+        text (error-entry/stacktrace limited)]
+    (testing "two frames, then how many more"
+      (is (= 2 (count (frame-lines text))))
+      (is (str/includes? text (str "... " (- frames 2) " more frames"))))
+    (testing "the exception itself is unchanged"
+      (is (= frames (count (.getStackTrace ^Throwable exception)))))
+    (testing "nil prints every frame"
+      (is (= frames (count (frame-lines (error-entry/stacktrace (error-entry/limit-frames nil limited)))))))
+    (testing "a trace already short enough is printed whole"
+      (is (not (str/includes? (error-entry/stacktrace (error-entry/limit-frames (inc frames) limited))
+                              "more frames"))))
+    (testing "printing the entry whole leaves the limit out"
+      (is (not (contains? (error-entry/printable limited) ::error-entry/max-frames))))))
+
+
+(deftest frames-cut?
+  (is (@#'error-entry/frames-cut? 2 5))
+  (is (not (@#'error-entry/frames-cut? 5 5)))
+  (is (not (@#'error-entry/frames-cut? nil 5))))
+
+(deftest handle-error-fn
+  (let [failed (bucket/grab nil :errors [(thrown-here) {:kind :misuse :message "misused"}])]
+    (testing "5 frames by default"
+      (is (= 5 (count (frame-lines (with-out-str (error/handle failed :out :stdout)))))))
+    (testing "the error function decides, in every format"
+      (is (= 1 (count (frame-lines (with-out-str (error/handle failed :out :stdout :error-fn (error/standard :max-frames 1)))))))
+      (is (not (str/includes? (with-out-str (error/handle failed :out :stdout :error-fn (error/frames :all)))
+                              "more frames")))
+      (is (str/includes? (with-out-str (error/handle failed :out :stdout :format :json-lines :error-fn (error/frames 1)))
+                         "more frames")))
+    (testing "left out of what is printed"
+      (is (not (str/includes? (with-out-str (error/handle failed :out :stdout :error-fn (error/without :misuse)))
+                              "misused")))
+      (is (= "" (with-out-str (error/handle failed :out :stdout :error-fn (constantly []))))
+          "none printed"))
+    (testing "checked"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: :error-fn must be a function"
+                            (error/handle failed :out :stdout :error-fn "5"))))))

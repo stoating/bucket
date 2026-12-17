@@ -112,7 +112,7 @@
   (testing "one step is allowed, and is protected like any other"
     (is (= 2 (:value ((bucket/brigade (fn [x] (bucket/grab (inc x)))) 1))))
     (is (bucket/failed? ((bucket/brigade (fn [_] (throw (ex-info "boom" {})))) 1)))
-    (is (re-find #"brigade: the step must return a bucket"
+    (is (re-find #"brigade: .* returned java.lang.Long, not a bucket"
                  (-> ((bucket/brigade (fn [x] (* 2 x))) 1)
                      :errors
                      first
