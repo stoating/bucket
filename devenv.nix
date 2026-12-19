@@ -4,7 +4,7 @@ let
   unfree = import pkgs.path { config.allowUnfree = true; system = pkgs.stdenv.hostPlatform.system; };
 
   # The coding agents a developer can choose, and the package of each. Keep
-  # the names in step with `agents` in bb/agent_config.clj.
+  # the names in step with `agents` in bb/src/agent_config.clj.
   agentPackages = {
     claude = unfree.claude-code;
     codex = pkgs.codex;

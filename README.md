@@ -954,7 +954,7 @@ clojure -M:test              # the test suite
 clojure -M docs/check.clj    # run every docs/ page and compare its output
 clojure -M:nrepl             # an nREPL with CIDER middleware
 bb test:lib                  # the test suite again, under babashka
-bb test:bb                   # the tests of the babashka scripts in bb/
+bb test:bb                   # the tests of the babashka scripts in bb/test
 clojure -T:build jar         # build target/bucket-<version>.jar
 ```
 
@@ -1017,7 +1017,9 @@ bucket/
 │   └── schemas/            the shapes of a bucket and its entries, as plain data
 ├── test/                   mirrors src/
 ├── docs/                   a checked page per function
-├── bb/                     babashka scripts for developers (agent-config, lib-tests)
+├── bb/                     babashka scripts for developers
+│   ├── src/                agent-config, lib-tests
+│   └── test/               their tests
 ├── plugin/                 the bucket agent skill
 ├── build.clj               jar and Clojars deploy (clojure -T:build)
 └── deps.edn

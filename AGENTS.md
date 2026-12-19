@@ -45,7 +45,9 @@ src/
     wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted), trace (trace!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
-bb/                     babashka scripts for developers (agent_config: connect agents to clojure-mcp; lib_tests: the test suite under babashka); bb.edn runs them
+bb/                     babashka scripts for developers; bb.edn runs them
+  src/                  agent_config (connect agents to clojure-mcp), lib_tests (the test suite under babashka)
+  test/                 their tests (bb test:bb)
 build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`)
 .github/workflows/      test.yml (CI: flow-bucket's checks flow) and sync-skill.yml (mirrors plugin/)
 .github/flow/           the flows' starting contexts: checks.edn (the checks CI runs), sync-skill.edn (what the skill mirror copies)
@@ -392,7 +394,7 @@ bash, so they don't depend on the platform's shell.
   `devenv.local.nix` (not committed; see `devenv.local.nix.example`), and the
   shell installs them and runs `agent-config` for them. The agent names live
   in two places, `agentPackages` in `devenv.nix` and `agents` in
-  `bb/agent_config.clj`: keep them in step. `bb test:bb` runs the script's
+  `bb/src/agent_config.clj`: keep them in step. `bb test:bb` runs the script's
   tests. After moving
   or renaming namespaces, the running REPL still holds the old ones: restart
   it or `(clojure.tools.namespace.repl/refresh)` (tools.namespace is only on
