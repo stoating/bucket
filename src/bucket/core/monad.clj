@@ -38,9 +38,8 @@
             [monad :as m]
             [monad.error :as error]
             [monad.writer :as writer]
-            [schemas.bucket :as bs]
-            [util.format :as format]
-            [util.opts :as opts]))
+            [bucket.util.format :as format]
+            [bucket.opts :as opts]))
 
 ;;; the instance
 
@@ -194,7 +193,6 @@
 
 (defn pure
   "return for Buckets: bucket/grab, which documents the forms and options."
-  {:malli/schema [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] bs/Bucket]}
   ([]
    (pure nil))
   ([value & options]
@@ -205,7 +203,6 @@
 (defn bind
   "bind (>>=) for Buckets, with skip logs and :meta, :on-failure: bucket/pass,
    which documents them."
-  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
   ([bucket f]
    (bind bucket f {}))
   ([bucket f {:keys [meta on-failure]
@@ -217,7 +214,6 @@
 
 (defn fmap
   "fmap for Buckets, its skip log naming f: bucket/stir-in."
-  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
   [bucket f]
   ;; the skip is handled here so its log names f, not fmap's inner step
   (if (type/failed? bucket)
@@ -226,7 +222,6 @@
 
 (defn join
   "join for Buckets; a value that isn't a bucket fails it: bucket/consolidate."
-  {:malli/schema [:=> [:cat bs/Bucket] bs/Bucket]}
   ([bucket]
    (join bucket {}))
   ([bucket {:keys [meta] :or {meta :merge} :as options}]
@@ -262,7 +257,6 @@
 (defn lift
   "liftM for Buckets, continuing the first argument: bucket/bucketize, which
    documents the options."
-  {:malli/schema [:=> [:cat ifn?] ifn?]}
   ([f]
    (lift f {}))
   ([f options]
@@ -287,7 +281,6 @@
 (defn recover
   "catchError for Buckets, with :when and a log of what was recovered from:
    bucket/recover, which documents them."
-  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
   ([bucket f]
    (recover bucket f {}))
   ([bucket f {:keys [meta] :or {meta :merge} :as options}]
@@ -337,7 +330,6 @@
 (defn check
   "Fail the bucket when `valid?` rejects its value: bucket/check, which
    documents the options."
-  {:malli/schema [:=> [:cat bs/Bucket ifn?] bs/Bucket]}
   ([bucket valid?]
    (check bucket valid? {}))
   ([bucket valid? options]
@@ -356,7 +348,6 @@
 (defn >>
   "Left-to-right Kleisli composition of one or more steps:
    ((>> f g h) x) = (bind (bind (f x) g) h). bucket/brigade."
-  {:malli/schema [:=> [:cat ifn? [:* ifn?]] ifn?]}
   [f & more]
   (reduce (partial m/>=> (monad-with {:op "pass"}))
           (fn [x] (step/call-step "brigade" f x))
@@ -365,7 +356,6 @@
 (defn sequence-m
   "sequence for Buckets, looking at every input (or, with :fail-fast?, the
    plain monad's): bucket/gather, which documents the options."
-  {:malli/schema [:=> [:cat [:sequential bs/Bucket]] bs/Bucket]}
   ([buckets]
    (sequence-m buckets {}))
   ([buckets options]
@@ -377,7 +367,6 @@
 
 (defn map-m
   "mapM for Buckets, each call protected like a bind step: bucket/gather-with."
-  {:malli/schema [:=> [:cat ifn? sequential?] bs/Bucket]}
   ([f xs]
    (map-m f xs {}))
   ([f xs options]

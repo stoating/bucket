@@ -16,7 +16,7 @@
    no recording function can keep a secret."
   (:require [bucket.core.type :as type]
             [bucket.log.limit :as limit]
-            [util.opts :as opts]))
+            [bucket.opts :as opts]))
 
 (def kinds
   "The kinds of entries a recording function sees."

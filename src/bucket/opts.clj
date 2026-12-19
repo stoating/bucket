@@ -1,4 +1,4 @@
-(ns util.opts
+(ns bucket.opts
   "Validation of keyword options for public functions."
   (:require [clojure.string :as str]))
 

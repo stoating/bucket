@@ -25,12 +25,12 @@ non-empty.
 
 ```
 src/
-  monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
-  monad/                error.clj (MonadError, attempt, attempting), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
+  monad.clj             the plain monad, apart from bucket: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
+  monad/                its optional extras, still knowing nothing about buckets: error.clj (MonadError, attempt, attempting), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, step, trace, recover, print, tracing)
-  util/                 option validation (opts), formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), time, defaults, a namespace's functions (vars)
-  schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
+    opts.clj            keyword options, checked (keyword-args, check!, check-choice!): public, so tools built on bucket read options the same way
+    util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), time, defaults, a namespace's functions (vars)
     core/
       type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, attempt, attempt-fn (:throw-if), tag
       step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke; check-options! (one table of option checks)
@@ -138,17 +138,17 @@ Rules for the layout:
   instrumentation failures are usually a caller's bug, and recording them
   as `:invalid` would let `recover :when error/invalid?` hide them.
 - Misuse detectable up front throws immediately: unknown options (via
-  `util.opts/check!`, which suggests "did you mean ...?"), invalid
+  `bucket.opts/check!`, which suggests "did you mean ...?"), invalid
   strategies, non-bucket arguments. Validate options of every public function.
 - Public functions take keyword options as `& args` and read them with
-  `(util.opts/keyword-args "fn-name" args)`, not `& {:keys ...}`
+  `(bucket.opts/keyword-args "fn-name" args)`, not `& {:keys ...}`
   destructuring: options that don't pair up then throw a clear message
   instead of Clojure's "Don't know how to create ISeq from ...". The message
   shows keywords but never values (they may be secrets).
 - Skipped steps on a failed bucket always log a `:warning` entry of `:kind
   :skip` (only the bare instance and wrap's internal one don't, for the
   monad laws); a log function leaves them out of what is printed. The
-  message names the operation and the function (`util.format/fn-name`),
+  message names the operation and the function (`bucket.util.format/fn-name`),
   and tests assert on it, including the test namespace name.
 - Logging has two stages, each a function with a standard default.
   Recording (wrap, fill, skips): entries are data (`:kind`, `:fn`, the
@@ -181,7 +181,7 @@ Rules for the layout:
   itself (`bucket.spouts.render`) and writes it; it doesn't call the
   print functions (log/print, error/handle, b/print, meta/print), which
   keep their own `:out` and file options. Those four all print through
-  `util.output/print-part!`: each gives only its text and how its file is
+  `bucket.util.output/print-part!`: each gives only its text and how its file is
   named (a naming map; log/print's and error/handle's are `print/naming`). A choice about files goes in the
   path function, never in a new spill option; don't add a per-part one.
 - Secrets: marked values (`bucket.log.secret/mark`) and flagged keys must
@@ -201,14 +201,14 @@ Rules for the layout:
   entry (`:unloggable`, printed `<could not be logged: ...>`); a snapshot
   that throws still fails a wrapped call, as `:realize` promises.
 - `bucket.wrap.trace/tracer-namespaces` matches the library's own top-level
-  namespace prefixes (`bucket|monad|util|schemas`) so they can't be
-  traced. Update it when adding or renaming a top-level namespace.
+  namespaces (everything under `bucket` and `monad`) so they can't be
+  traced. Keep every namespace of the library under one of the two.
 - Bucket loads and runs in babashka, as a plain dependency. `src` uses
   only what babashka has: no library built on compiled Java classes
-  (cheshire, not jsonista; JSON goes through `util.json`), and no Java class
+  (cheshire, not jsonista; JSON goes through `bucket.util.json`), and no Java class
   babashka leaves out (name it as a string instead, like
   `type/interrupt?` does). Functions babashka interprets have no class
-  name, so `util.format/fn-name` names them after their var. `bb test:lib`
+  name, so `bucket.util.format/fn-name` names them after their var. `bb test:lib`
   checks all of this.
 
 ## Code style
@@ -242,10 +242,10 @@ construct, even if it is a few lines longer.
   `rendered-args`), not `v'`, `r`, `sq`.
 - No sentinel values to signal failure (`{::failed t}` then `(map? x)`):
   return a pair, `(let [[v failure] (type/attempt (fn [] ...))] ...)`.
-- Logic that appears in several places lives in one place: `util.output`
+- Logic that appears in several places lives in one place: `bucket.util.output`
   (the :out modes and option checks of the print functions, `print-part!`,
   which they all print through, `show!` and `write-text!`, which spill
-  uses too), `util.entries` (pipeline, each, without: the log and error
+  uses too), `bucket.util.entries` (pipeline, each, without: the log and error
   functions are built from them), `compares?` (the log filters),
   `with-marker`. Config files (deps.edn) are the exception: repeating
   entries there is fine, so don't build aliases-of-aliases to dedupe them.
@@ -307,8 +307,8 @@ construct, even if it is a few lines longer.
 
 ### Docs and tests
 
-- Docstrings state behaviour, options with defaults, and a malli schema
-  block for public functions (`{:malli/schema ...}` metadata too). Private
+- Docstrings state behaviour and options with defaults, in full at the
+  public front door; the code behind it points there in a line. Private
   helpers get a one-line docstring when the name alone doesn't say why.
 - Every extracted helper gets a test. Private ones are called through their
   var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the

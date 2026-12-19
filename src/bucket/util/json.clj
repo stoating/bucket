@@ -1,4 +1,4 @@
-(ns util.json
+(ns bucket.util.json
   "JSON text for exported and serialized data. Written with cheshire, which
    babashka includes, so bucket loads there too."
   (:require [cheshire.core :as cheshire]))

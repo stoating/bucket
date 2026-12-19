@@ -13,7 +13,7 @@
             [bucket.log.shape :as log-shape]
             [bucket.spouts.print :as bucket-print]
             [clojure.string :as str]
-            [util.format :as format]))
+            [bucket.util.format :as format]))
 
 (def ^:private formatted
   "The parts written in a format (:text or structured); the others are EDN,

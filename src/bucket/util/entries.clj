@@ -1,8 +1,8 @@
-(ns util.entries
+(ns bucket.util.entries
   "Functions of a vector of entries, log or error entries alike: the log
    functions of bucket.log and the error functions of bucket.error are built
    from these."
-  (:require [util.opts :as opts]))
+  (:require [bucket.opts :as opts]))
 
 (defn pipeline
   "One function of the entries from `parts` (functions of the entries), run

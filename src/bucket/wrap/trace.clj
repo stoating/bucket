@@ -186,9 +186,9 @@
 (def ^:private tracer-namespaces
   "bucket's own namespaces loaded by the time this one is: the code that runs
    while a call is being recorded. Funneling them would trace the tracer."
-  (into #{'bucket 'monad 'monad.error 'monad.writer 'monad.instrument}
+  (into #{'bucket 'monad}
         (comp (map ns-name)
-              (filter (fn [ns-sym] (re-matches #"(bucket|monad|util|schemas)(\..*)?" (str ns-sym)))))
+              (filter (fn [ns-sym] (re-matches #"(bucket|monad)\..*" (str ns-sym)))))
         (all-ns)))
 
 (defn- own-namespace?

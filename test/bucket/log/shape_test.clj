@@ -1,7 +1,7 @@
 (ns bucket.log.shape-test
   (:require [bucket :as bucket]
             [bucket.log.shape :as shape]
-            [util.entries :as entries]
+            [bucket.util.entries :as entries]
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private call

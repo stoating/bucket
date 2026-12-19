@@ -5,7 +5,7 @@
             [bucket.log.secret :as secret]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [util.entries :as entries]))
+            [bucket.util.entries :as entries]))
 
 (def ^:private errors
   [{:kind :thrown :exception (RuntimeException. "boom") :message "boom"}

@@ -33,7 +33,7 @@
       applies to that value and everything inside it
    At levels 2 and 3, a map overrides the given keys and `false` turns all
    size limits off (:realize is kept)."
-  (:require [util.opts :as opts]
+  (:require [bucket.opts :as opts]
             [bucket.log.secret :as secret]
             [clojure.string :as str]))
 

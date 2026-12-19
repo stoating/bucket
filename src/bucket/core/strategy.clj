@@ -27,7 +27,7 @@
    - :collect     (default) every error from every bucket
    - :take-first  errors of the first failing bucket only
    - (fn [error-vectors] ...)"
-  (:require [util.opts :as opts]))
+  (:require [bucket.opts :as opts]))
 
 (def meta-choices
   "Named :meta strategies (:take-if is written [:take-if pred])."

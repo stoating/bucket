@@ -5,8 +5,8 @@
    `keep-matching`. Each filter function here takes the log vector, a
    comparison and a target, and returns the kept entries as a vector."
   (:refer-clojure :exclude [time])
-  (:require [util.opts :as opts]
-            [util.time :as time])
+  (:require [bucket.opts :as opts]
+            [bucket.util.time :as time])
   (:import [java.time Instant]))
 
 (def ^:private level-order

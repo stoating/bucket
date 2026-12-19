@@ -1,9 +1,9 @@
-(ns util.format
+(ns bucket.util.format
   "Text formatting: log lines, error lists, file names, and readable names for
    functions (`fn-name`)."
   (:require [clojure.pprint :as pp]
             [clojure.string :as str]
-            [util.defaults :as default])
+            [bucket.util.defaults :as default])
   (:import [java.time Instant]
            [java.time.format DateTimeFormatter]
            [java.time ZoneId]))
@@ -17,7 +17,7 @@
 (defn log-text
   "A log entry as one printed line: its time, its level, then its message
    indented by its :indent spaces (bucket.log/indented), else
-   util.defaults/spacing per nesting level (:depth). Continuation lines of a
+   bucket.util.defaults/spacing per nesting level (:depth). Continuation lines of a
    multi-line message line up under its start."
   [{:keys [depth time level value indent]}]
   (let [instant (if (instance? Long time)

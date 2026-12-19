@@ -3,7 +3,7 @@
   (:require [bucket :as bucket]
             [bucket.core.monad :as bucket-monad]
             [clojure.test :refer [deftest is testing]]
-            [monad :as monad])
+            [monad])
   (:import [java.time Instant]))
 
 (deftest gather-with-success

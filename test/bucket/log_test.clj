@@ -1,5 +1,5 @@
 (ns bucket.log-test
-  (:require [util.format :as format]
+  (:require [bucket.util.format :as format]
             [bucket :as bucket]
             [bucket.log :as log]
             [bucket.log.entry :as log-entry]

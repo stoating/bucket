@@ -9,14 +9,13 @@
 
    What is printed of the errors is chosen by an error function (`standard`
    and its parts, see bucket.error.shape), handle's and spill's :error-fn."
-  (:require [util.opts :as opts]
+  (:require [bucket.opts :as opts]
             [bucket.error.entry :as entry]
             [bucket.error.print :as print]
             [bucket.error.shape :as shape]
             [bucket.export :as export]
-            [bucket.error.protocol :as protocol]
-            [util.entries :as entries]
-            [util.output :as output]))
+            [bucket.util.entries :as entries]
+            [bucket.util.output :as output]))
 
 (defn handle
   "Report the errors of a sink (error vector or bucket) and optionally exit.
@@ -42,7 +41,7 @@
     (print/check-error-exit! "error/handle" error-exit)
     (export/check-format! "error/handle" format :text)
     (shape/check-error-fn! "error/handle" error-fn)
-    (when (seq (protocol/-current-errors sink))
+    (when (seq (entry/errors-of sink))
       (let [shown (shape/shown error-fn sink)]
         (output/print-part! (print/text shown format) options (print/naming shown (:name options) format)))
       (print/exit! error-exit))))
@@ -82,7 +81,7 @@
   "True when the sink (error vector or bucket) has any errors."
   [sink]
   (->> sink
-       protocol/-current-errors
+       entry/errors-of
        seq
        boolean))
 

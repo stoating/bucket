@@ -208,6 +208,12 @@
     (sequential? errors) (mapv make errors)
     :else (throw (not-a-vector-error errors))))
 
+(defn errors-of
+  "The error entries of `sink`, normalized: an error vector or seq, a bucket
+   (any map with :errors), or nil."
+  [sink]
+  (normalize (if (map? sink) (:errors sink) sink)))
+
 (defn check-max-frames!
   "Throw unless `max-frames` is a whole number, or :all (every frame)."
   [op max-frames]

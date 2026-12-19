@@ -1,10 +1,9 @@
 (ns bucket.log.entry
   "Creating log entries and appending them to a log sink (a log vector or a
-   bucket, see bucket.log.protocol). bucket.log is the public front door."
-  (:require [bucket.log.protocol :as protocol]
-            [bucket.log.secret :as secret]
+   bucket, see `logs-of`). bucket.log is the public front door."
+  (:require [bucket.log.secret :as secret]
             [clojure.string :as str]
-            [util.opts :as opts])
+            [bucket.opts :as opts])
   (:import [java.time Instant]))
 
 (def ^:dynamic *depth*
@@ -93,7 +92,7 @@
    Options:
    - :level  - one of :debug :info :warning :error :critical (default :info)
    - :depth - nesting level (default 0); printing indents it by
-     util.defaults/spacing spaces per level
+     bucket.util.defaults/spacing spaces per level
 
    Examples:
      (make \"Hello\")
@@ -111,6 +110,21 @@
      :level (or level :info)
      :value (hide-revealed value)}))
 
+(defn logs-of
+  "The log entries of `sink` as a vector: a log vector or seq, a bucket (any
+   map with :logs), or nil."
+  [sink]
+  (let [logs (if (map? sink) (:logs sink) sink)]
+    (if (sequential? logs) (vec logs) [])))
+
+(defn with-logs
+  "`sink` holding `logs`: a bucket (any map) with its :logs replaced, else
+   the logs themselves."
+  [sink logs]
+  (if (map? sink)
+    (assoc sink :logs logs)
+    logs))
+
 (defn append
   "Append a log entry built from `opts` to `sink` and return the sink.
 
@@ -121,7 +135,7 @@
    `recorded-keys`, kept when they are set (not nil or false), so an entry
    stays small and prints its keys in order."
   [sink {:keys [value level depth check-secrets? call] :as options}]
-  (let [logs (protocol/-current-logs sink)
+  (let [logs (logs-of sink)
         actual-depth (or depth (next-depth logs))
         actual-message (if (and check-secrets? (secret/likely-secret? value))
                          "* log redacted *"
@@ -134,4 +148,4 @@
                 call (assoc :call (cond-> call
                                     (:error call) (update :error hide-revealed))))
         updated-logs (conj logs entry)]
-    (protocol/-with-logs sink updated-logs)))
+    (with-logs sink updated-logs)))

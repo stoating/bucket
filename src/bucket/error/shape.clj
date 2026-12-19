@@ -16,10 +16,9 @@
    `each`, joined by `pipeline`."
   (:require [bucket.core.type :as type]
             [bucket.error.entry :as entry]
-            [bucket.error.protocol :as protocol]
             [bucket.log.secret :as secret]
-            [util.entries :as entries :refer [each]]
-            [util.opts :as opts]))
+            [bucket.util.entries :as entries :refer [each]]
+            [bucket.opts :as opts]))
 
 ;;; putting parts together
 
@@ -99,7 +98,7 @@
    `kept-hidden`)."
   [error-fn sink]
   (let [show (or error-fn default-error-fn)
-        errors (protocol/-current-errors sink)
+        errors (entry/errors-of sink)
         hidden (into #{} (mapcat entry/hidden-strings) errors)
         printed (mapv (partial kept-hidden hidden) (show errors))]
     (if (map? sink)

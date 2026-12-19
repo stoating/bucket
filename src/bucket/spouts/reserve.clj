@@ -2,8 +2,8 @@
   "End-user facing spouts that complement `bucket.spouts` but are typically needed less often."
   (:require [bucket.core.type :as type]
             [bucket.spouts.serialize :as serialize]
-            [util.opts :as opts]
-            [util.output :as output]))
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]))
 
 (defn serialize-bucket
   "Serialize a bucket to EDN or JSON, with secrets redacted, and output it.

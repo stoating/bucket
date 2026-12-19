@@ -1,6 +1,6 @@
 (ns bucket.spouts.print
   "The whole bucket as text, for bucket/print and spill's :bucket part."
-  (:require [util.format :as format]
+  (:require [bucket.util.format :as format]
             [bucket.error.entry :as error-entry]
             [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]))

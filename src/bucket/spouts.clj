@@ -7,9 +7,9 @@
                 name, creation timestamp)
    Less common output (serialize, summarize, metrics) is in
    bucket.spouts.reserve."
-  (:require [util.format :as format]
-            [util.opts :as opts]
-            [util.output :as output]
+  (:require [bucket.util.format :as format]
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]
             [bucket.error.print :as error-print]
             [bucket.error.shape :as error-shape]
             [bucket.export :as export]

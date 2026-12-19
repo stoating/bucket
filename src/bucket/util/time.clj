@@ -1,4 +1,4 @@
-(ns util.time
+(ns bucket.util.time
   "Time conversions."
   (:import [java.time Instant]))
 

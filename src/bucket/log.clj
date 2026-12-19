@@ -25,11 +25,10 @@
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.print :as print]
-            [bucket.log.protocol :as protocol]
             [bucket.log.shape :as shape]
-            [util.entries :as entries]
-            [util.opts :as opts]
-            [util.output :as output]))
+            [bucket.util.entries :as entries]
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]))
 
 (defn print
   "Print log entries according to output mode.
@@ -90,14 +89,14 @@
    (log/filter sink :level [:gte :info] :value [:neq #\"heartbeat\"])
    ```
 
-   Accepts a log vector or a Bucket (or anything satisfying `LogSink`) and
+   Accepts a log vector or a Bucket  and
    returns the same kind. With no criteria every entry is kept. Unknown
    criteria, comparisons and levels throw."
   [sink & args]
   (let [criteria (opts/keyword-args "log/filter" args)]
     (filter/check-criteria! "log/filter" criteria)
-    (->> (filter/keep-matching (protocol/-current-logs sink) criteria)
-         (protocol/-with-logs sink))))
+    (->> (filter/keep-matching (entry/logs-of sink) criteria)
+         (entry/with-logs sink))))
 
 (defn log
   "Add a log entry with `message` to a sink and return the sink.

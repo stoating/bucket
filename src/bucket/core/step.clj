@@ -6,8 +6,8 @@
    non-bucket, joining a non-bucket) become :errors entries. Mistakes that can
    be detected up front (unknown options, invalid strategies, non-bucket
    arguments) throw immediately."
-  (:require [util.format :as format]
-            [util.opts :as opts]
+  (:require [bucket.util.format :as format]
+            [bucket.opts :as opts]
             [bucket.core.strategy :as strategy]
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
@@ -160,13 +160,13 @@
   (str n " error" (when (not= 1 n) "s")))
 
 (defn- step-name
-  "The name of step `f`: a function named per util.format/fn-name, or a name."
+  "The name of step `f`: a function named per bucket.util.format/fn-name, or a name."
   [f]
   (if (string? f) f (format/fn-name f)))
 
 (defn skip-message
   "Text of the :warning logged when `op` skips step `f` because `bucket`
-   failed. `f` is a function (named per util.format/fn-name) or a name."
+   failed. `f` is a function (named per bucket.util.format/fn-name) or a name."
   [bucket op f]
   (str "skipped " op " " (step-name f)
        ": the bucket has " (-> bucket

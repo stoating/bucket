@@ -8,7 +8,6 @@
             [bucket.wrap :as wrap]
             [bucket.record :as record]
             [clojure.string :as str]
-            [monad]
             [monad.instrument :as instrument]
             [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [outputs printed printed-logs]])

@@ -1,4 +1,4 @@
-(ns util.defaults
+(ns bucket.util.defaults
   "Default settings shared across namespaces.")
 
 (def spacing

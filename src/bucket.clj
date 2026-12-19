@@ -35,15 +35,14 @@
    bucket.log, wrap (step, traced, lifted) and wrap-ns in bucket.wrap. `print`
    and the tracing helpers (`trace!`, `fill`) are also here."
   (:refer-clojure :exclude [print])
-  (:require [util.opts :as opts]
-            [util.output :as output]
+  (:require [bucket.opts :as opts]
+            [bucket.util.output :as output]
             [bucket.core.step :as step]
             [bucket.core.type :as type]
             [bucket.wrap :as wrap]
             [bucket.spouts.print :as print]
             [bucket.wrap.trace :as trace]
-            [bucket.core.monad :as monad]
-            [schemas.bucket :as bs]))
+            [bucket.core.monad :as monad]))
 
 (defn bucket?
   "True when `x` is a Bucket: a map carrying :id, :logs and :errors."
@@ -78,18 +77,12 @@
    A skipped step is logged as a :warning, an entry of :kind :skip (leave
    them out of printed logs with bucket.log/without).
 
-   Schema:
-   ```clojure
-   [:=> [:cat Bucket BucketFunction [:* :any]] Bucket]
-   ```
-
    Example:
    ```clojure
    (-> (grab 5)
        (pass (fn [x] (grab (* x 2))))
        (pass (fn [x] (grab (inc x) :meta {:step 2})) :meta :take-first))
    ```"
-  {:malli/schema [:=> [:cat bs/Bucket bs/BucketFunction [:* :any]] bs/Bucket]}
   [bucket f & args]
   (monad/bind bucket f (opts/keyword-args "pass" args)))
 
@@ -106,13 +99,7 @@
    (-> (grab \"  Hello \")
        (stir-in clojure.string/trim)
        (stir-in clojure.string/upper-case))   ; => \"HELLO\"
-   ```
-
-   Schema:
-   ```clojure
-   [:=> [:cat Bucket PureFunction] Bucket]
    ```"
-  {:malli/schema [:=> [:cat bs/Bucket bs/PureFunction] bs/Bucket]}
   [bucket f]
   (monad/fmap bucket f))
 
@@ -123,13 +110,7 @@
    value is not a Bucket, the result fails with an explanatory error.
 
    Options:
-   - :meta  combine outer and inner meta (default :merge)
-
-   Schema:
-   ```clojure
-   [:=> [:cat Bucket [:* :any]] Bucket]
-   ```"
-  {:malli/schema [:=> [:cat bs/Bucket [:* :any]] bs/Bucket]}
+   - :meta  combine outer and inner meta (default :merge)"
   [bucket & args]
   (monad/join bucket (opts/keyword-args "consolidate" args)))
 
@@ -157,7 +138,7 @@
                       line (default bucket.record/standard; secrets are
                       redacted after it)
    - :fn-name         the name its log lines are recorded under (default:
-                      from f, see util.format/fn-name)
+                      from f, see bucket.util.format/fn-name)
    - :unmark-args     :never (default): marked arguments
                       (bucket.log.secret/mark) reach f still marked, so
                       nothing can leak | :auto: they reach f unwrapped, for
@@ -186,7 +167,7 @@
                  (default bucket.record/standard; secrets are redacted
                  after it)
    - :fn-name    the name in the --> and <-- lines (default: from f, see
-                 util.format/fn-name)
+                 bucket.util.format/fn-name)
    - :throw-if   a predicate on an exception (from f, or from recording its
                  value, say realizing a lazy result): truthy lets it
                  propagate, else it becomes the error (default: none, every
@@ -212,7 +193,7 @@
    - :grab-args   :auto (default) grab each argument that isn't a bucket |
                   :never arguments must be buckets | :always grab every one
    - :fn-name     the name shown in skip warnings (default: from f, see
-                  util.format/fn-name)
+                  bucket.util.format/fn-name)
    - :throw-if    a predicate on an exception f throws: truthy lets it
                   propagate, else it becomes the error (default: none,
                   every exception becomes the error, as with every bucket
@@ -220,13 +201,7 @@
    - :fail-fast?  false (default) | true: behave exactly like the plain
                   monad's lift (monad/lift): a new bucket carrying only the
                   first failed argument's errors, no skip warning, and f's
-                  result as the value as it is. Can't be combined with :meta
-
-   Schema:
-   ```clojure
-   [:=> [:cat ifn? [:* :any]] ifn?]
-   ```"
-  {:malli/schema [:=> [:cat ifn? [:* :any]] ifn?]}
+                  result as the value as it is. Can't be combined with :meta"
   [f & args]
   (let [{:keys [fn-name] :as options} (opts/keyword-args "bucketize" args)]
     (when (contains? options :fn-name) (step/check-fn-name! "bucketize" fn-name))
@@ -265,7 +240,6 @@
        (recover (fn [errors] (grab guest-user)) :when error/reported?)
        (pass greet))
    ```"
-  {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}
   [bucket f & args]
   (monad/recover bucket f (opts/keyword-args "recover" args)))
 
@@ -292,13 +266,7 @@
    (-> (grab user)
        (check adult? :message \"must be 18 or older\")
        (pass save!))
-   ```
-
-   Schema:
-   ```clojure
-   [:=> [:cat Bucket ifn? [:* :any]] Bucket]
    ```"
-  {:malli/schema [:=> [:cat bs/Bucket ifn? [:* :any]] bs/Bucket]}
   [bucket valid? & args]
   (monad/check bucket valid? (opts/keyword-args "check" args)))
 
@@ -321,13 +289,7 @@
    is merged (later steps win), and once a step fails the rest are skipped
    (each skip logged as a :warning). An exception or a
    non-bucket return from any step fails the bucket instead of escaping.
-   Throws up front if a step isn't a function.
-
-   Schema:
-   ```clojure
-   [:=> [:cat BucketFunction [:* BucketFunction]] BucketFunction]
-   ```"
-  {:malli/schema [:=> [:cat bs/BucketFunction [:* bs/BucketFunction]] bs/BucketFunction]}
+   Throws up front if a step isn't a function."
   [first-step & more-steps]
   (step/check-steps! "brigade" (cons first-step more-steps))
   (apply monad/>> first-step more-steps))
@@ -347,13 +309,7 @@
                   monad's sequence (monad/sequence-m): stop at the first
                   failed bucket, whose errors the result carries, with the
                   logs before it and a nil value. Can't be combined with
-                  :logs, :meta or :errors
-
-   Schema:
-   ```clojure
-   [:=> [:cat BucketSequence [:* :any]] Bucket]
-   ```"
-  {:malli/schema [:=> [:cat bs/BucketSequence [:* :any]] bs/Bucket]}
+                  :logs, :meta or :errors"
   [buckets & args]
   (monad/sequence-m buckets (opts/keyword-args "gather" args)))
 
@@ -363,13 +319,7 @@
    Each call is protected like a `pass` step. Takes the same options as
    `gather`. With :fail-fast? true it behaves exactly like the plain monad's
    map-m (monad/map-m): the step isn't called on the items after the first
-   failure.
-
-   Schema:
-   ```clojure
-   [:=> [:cat BucketFunction [:sequential :any] [:* :any]] Bucket]
-   ```"
-  {:malli/schema [:=> [:cat bs/BucketFunction [:sequential :any] [:* :any]] bs/Bucket]}
+   failure."
   [f xs & args]
   (monad/map-m f xs (opts/keyword-args "gather-with" args)))
 
@@ -393,13 +343,7 @@
 
    Unknown options throw (\"grab: unknown option :nmae (did you mean :name?)\"),
    and so do options that don't come in pairs (a single map after the value
-   included: write (grab nil :meta {...})) and a :value option.
-
-   Schema:
-   ```clojure
-   [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] Bucket]
-   ```"
-  {:malli/schema [:=> [:cat [:? :any] [:* [:cat :keyword :any]]] bs/Bucket]}
+   included: write (grab nil :meta {...})) and a :value option."
   [& args]
   (apply monad/pure args))
 

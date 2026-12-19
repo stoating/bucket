@@ -2,10 +2,10 @@
   "Serializing a bucket to EDN or JSON text, with secrets redacted, and
    writing it to a file. bucket.spouts.reserve/serialize-bucket is the public
    front door."
-  (:require [util.output :as output]
+  (:require [bucket.util.output :as output]
             [bucket.error.entry :as error-entry]
             [bucket.log.secret :as secret]
-            [util.json :as json]))
+            [bucket.util.json :as json]))
 
 (defn- error->json [{:keys [kind exception message data bucket] :as e}]
   (cond-> {:message message}
@@ -57,7 +57,7 @@
       pr-str))
 
 (defn serialize-to-json
-  "Serialize bucket to JSON string (see util.json/write-string)."
+  "Serialize bucket to JSON string (see bucket.util.json/write-string)."
   [bucket]
   (-> bucket
       prepare-bucket-for-json

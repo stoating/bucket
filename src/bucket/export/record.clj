@@ -18,9 +18,8 @@
    written that way. Log messages are strings made when the entry was
    logged, with secrets already hidden."
   (:require [bucket.error.entry :as error-entry]
-            [bucket.error.protocol :as error-protocol]
             [bucket.export.span :as span]
-            [bucket.log.protocol :as log-protocol]
+            [bucket.log.entry :as log-entry]
             [bucket.log.secret :as secret]))
 
 (defn- bucket-sink?
@@ -40,7 +39,7 @@
    vector, which has no trace."
   [sink now]
   (when (bucket-sink? sink)
-    (span/walk (:id sink) (:name sink) (log-protocol/-current-logs sink) now)))
+    (span/walk (:id sink) (:name sink) (log-entry/logs-of sink) now)))
 
 (defn- redacted-text
   "`value` with secrets redacted, as EDN text."
@@ -75,7 +74,7 @@
 (defn log-records
   "One record per log entry of `sink` (a bucket or a vector of entries)."
   [sink now]
-  (let [logs (log-protocol/-current-logs sink)
+  (let [logs (log-entry/logs-of sink)
         bucket-identity (identity-of sink)
         walked (walk-of sink now)]
     (mapv (fn [entry owner]
@@ -104,4 +103,4 @@
                 (cond->
                   (:bucket error) (assoc :source (:bucket error)))
                 (with-place bucket-identity (:trace-id walked) (get-in walked [:root :span-id]))))
-          (error-protocol/-current-errors sink))))
+          (error-entry/errors-of sink))))

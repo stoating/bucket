@@ -1,4 +1,4 @@
-(ns util.vars
+(ns bucket.util.vars
   "Finding the functions of a namespace.")
 
 (defn- plain-function-var?

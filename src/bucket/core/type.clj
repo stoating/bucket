@@ -15,7 +15,7 @@
 
    Also here: what counts as a failure (`catchable?`, `attempt`). The
    machinery that runs steps on buckets lives in bucket.core.step."
-  (:require [util.opts :as opts]
+  (:require [bucket.opts :as opts]
             [bucket.error.entry :as error-entry]
             [clj-ulid :as ulid]))
 

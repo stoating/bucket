@@ -3,8 +3,8 @@
             [lib-tests]))
 
 (deftest jvm-only?
-  (is (true? (@#'lib-tests/jvm-only? "test/util/format_jvm_test.clj")))
-  (is (false? (@#'lib-tests/jvm-only? "test/util/format_test.clj"))))
+  (is (true? (@#'lib-tests/jvm-only? "test/bucket/util/format_jvm_test.clj")))
+  (is (false? (@#'lib-tests/jvm-only? "test/bucket/util/format_test.clj"))))
 
 (deftest path->ns
   (is (= 'bucket.core.type-test

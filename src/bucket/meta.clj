@@ -5,9 +5,9 @@
   (:refer-clojure :exclude [print])
   (:require [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
-            [util.format :as format]
-            [util.opts :as opts]
-            [util.output :as output]))
+            [bucket.util.format :as format]
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]))
 
 (defn- text
   "`bucket`'s meta as printed: lazy values cut down, secrets redacted."

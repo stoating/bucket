@@ -1,6 +1,6 @@
-(ns util.opts-test
+(ns bucket.opts-test
   (:require [clojure.test :refer [deftest is testing]]
-            [util.opts :as opts]))
+            [bucket.opts :as opts]))
 
 (deftest distance
   (let [distance @#'opts/distance]
@@ -34,13 +34,13 @@
     (is (not (lone-map? [:a])))))
 
 (deftest shown-arg
-  (let [shown-arg @#'util.opts/shown-arg]
+  (let [shown-arg @#'bucket.opts/shown-arg]
     (is (= ":meta" (shown-arg :meta)))
     (is (= "<value>" (shown-arg "hunter2")))
     (is (= "<value>" (shown-arg {:a 1})))))
 
 (deftest unpaired-options-message
-  (let [message @#'util.opts/unpaired-options-message]
+  (let [message @#'bucket.opts/unpaired-options-message]
     (is (= "f: options must come in key/value pairs, got 1 argument: :meta. Is a key or a value missing?"
            (message "f" [:meta] nil)))
     (is (= "f: options must come in key/value pairs, got 3 arguments: :a <value> :b. Is a key or a value missing? Try this."

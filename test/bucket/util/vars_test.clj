@@ -1,6 +1,6 @@
-(ns util.vars-test
+(ns bucket.util.vars-test
   (:require [clojure.test :refer [deftest is testing]]
-            [util.vars :as vars]))
+            [bucket.util.vars :as vars]))
 
 (defn- private-fn [] :hidden)
 
@@ -23,8 +23,8 @@
 (deftest function-vars
   (testing "the public functions, sorted by name"
     (is (= [#'function-vars #'name-key #'plain-function-var? #'public-fn]
-           (vars/function-vars 'util.vars-test)))
-    (is (not-any? #{#'private-fn} (vars/function-vars 'util.vars-test))))
+           (vars/function-vars 'bucket.util.vars-test)))
+    (is (not-any? #{#'private-fn} (vars/function-vars 'bucket.util.vars-test))))
   (testing "a namespace that isn't loaded throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no namespace not.loaded is loaded"
                           (vars/function-vars 'not.loaded)))))

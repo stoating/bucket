@@ -24,10 +24,10 @@
             [monad]
             [monad.error :as error]
             [monad.instrument :as instrument]
-            [util.format :as format]
-            [util.opts :as opts]
-            [util.output :as output]
-            [util.vars :as vars]))
+            [bucket.util.format :as format]
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]
+            [bucket.util.vars :as vars]))
 
 (defn- named
   "`g` carrying the name `fname`, and the :bucket/show-return of `f` (a var
@@ -237,7 +237,7 @@
                                           and skip warnings, e.g. \"abs\"; by
                                           default f's :name metadata or a name
                                           rebuilt from its class (see
-                                          util.format/fn-name)
+                                          bucket.util.format/fn-name)
    - :throw-if           (default none)   a predicate on an exception: truthy
                                           lets it propagate, else it becomes
                                           an error; any? lets all through

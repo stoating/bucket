@@ -1002,19 +1002,19 @@ bucket/
 ├── .github/workflows/      CI: the tests (test.yml), and mirroring the skill (sync-skill.yml)
 ├── .github/flow/           what CI runs, for flow-bucket's flows: checks.edn, sync-skill.edn
 ├── src/
-│   ├── monad.clj           a plain monad: the Monad protocol (pure, bind) and derived ops
+│   ├── monad.clj           a plain monad, apart from bucket: the Monad protocol (pure, bind) and derived ops
 │   ├── monad/              MonadError, MonadWriter, and instrument (instrument, traced, instrument-ns)
 │   ├── bucket.clj          the main API: grab, pass, stir-in, gather, recover, fill, ...
 │   ├── bucket/             each top-level file is the front door to the directory of the same name
-│   │   ├── core/           the Bucket type, running steps, the Monad instance, combining strategies
+│   │   ├── opts.clj              keyword options, checked
+│   │   ├── core/                 the Bucket type, running steps, the Monad instance, combining strategies
 │   │   ├── error.clj  error/     error entries and kinds, printing, handle
 │   │   ├── export.clj export/    JSON lines, ECS, OpenTelemetry logs and spans
 │   │   ├── log.clj    log/       log entries, filters, size limits, printing, secrets
 │   │   ├── meta.clj              meta printing
 │   │   ├── spouts.clj spouts/    spill, pour-in, drain-*, serialize, summarize
-│   │   └── wrap.clj   wrap/      wrap, wrap-ns, trace! and fill
-│   ├── util/               option checks, formatting, output modes, JSON, time
-│   └── schemas/            the shapes of a bucket and its entries, as plain data
+│   │   ├── wrap.clj   wrap/      wrap, wrap-ns, trace! and fill
+│   │   └── util/                 formatting, output modes, JSON, time
 ├── test/                   mirrors src/
 ├── docs/                   a checked page per function
 ├── bb/                     babashka scripts for developers

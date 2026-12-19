@@ -23,12 +23,11 @@
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.limit :as limit]
-            [bucket.log.protocol :as protocol]
             [clojure.pprint :as pp]
             [clojure.string :as str]
-            [util.defaults :as default]
-            [util.entries :as entries :refer [each pipeline]]
-            [util.opts :as opts]))
+            [bucket.util.defaults :as default]
+            [bucket.util.entries :as entries :refer [each pipeline]]
+            [bucket.opts :as opts]))
 
 ;;; putting parts together
 
@@ -233,12 +232,12 @@
   log-fn)
 
 (defn shown
-  "`sink` (a log vector or a bucket, see bucket.log.protocol) with its logs as
+  "`sink` (a log vector or a bucket, see bucket.log.entry/logs-of) with its logs as
    `log-fn` shows them (`default-log-fn` when nil)."
   [log-fn sink]
   (let [show (or log-fn default-log-fn)]
     (->> sink
-         protocol/-current-logs
+         entry/logs-of
          vec
          show
-         (protocol/-with-logs sink))))
+         (entry/with-logs sink))))

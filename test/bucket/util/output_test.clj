@@ -1,10 +1,10 @@
-(ns util.output-test
+(ns bucket.util.output-test
   (:require [bucket :as bucket]
             [bucket.log :as log]
             [bucket.meta :as meta]
             [clojure.test :refer [deftest is testing]]
             [test-helpers]
-            [util.output :as output]))
+            [bucket.util.output :as output]))
 
 (deftest file-args
   (testing "only the file options that were given, as keyword arguments"

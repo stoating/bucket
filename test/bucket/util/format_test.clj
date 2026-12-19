@@ -1,7 +1,7 @@
-(ns util.format-test
+(ns bucket.util.format-test
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [util.format :as format]))
+            [bucket.util.format :as format]))
 
 (defn- named-fn [x] x)
 
@@ -10,7 +10,7 @@
     (is (= "clojure.core/inc" (format/fn-name inc)))
     (is (= "clojure.core//" (format/fn-name /))))
   (testing "a function defined in this namespace"
-    (is (= "util.format-test/named-fn" (format/fn-name named-fn))))
+    (is (= "bucket.util.format-test/named-fn" (format/fn-name named-fn))))
   (testing ":name metadata wins"
     (is (= "custom" (format/fn-name (with-meta (fn [x] x) {:name "custom"}))))))
 
@@ -37,12 +37,12 @@
 
 (deftest var-holding
   (let [var-holding @#'format/var-holding]
-    (is (= #'util.format-test/named-fn (var-holding named-fn)))
+    (is (= #'bucket.util.format-test/named-fn (var-holding named-fn)))
     (is (nil? (var-holding (fn [x] x))) "no var holds an anonymous fn")))
 
 (deftest name-from-var
   (let [name-from-var @#'format/name-from-var]
-    (is (= "util.format-test/named-fn" (name-from-var named-fn)))
+    (is (= "bucket.util.format-test/named-fn" (name-from-var named-fn)))
     (is (= "fn" (name-from-var (fn [x] x))) "no var holds it")))
 
 (deftest pretty-text

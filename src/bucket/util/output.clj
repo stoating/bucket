@@ -1,10 +1,10 @@
-(ns util.output
+(ns bucket.util.output
   "Sending output to stdout and/or a file per an :out mode, shared by the
    print functions (bucket/print, bucket.log/print, bucket.meta/print,
    bucket.error/handle), and capturing what a function prints."
   (:require [clojure.string :as str]
-            [util.format :as format]
-            [util.opts :as opts]))
+            [bucket.util.format :as format]
+            [bucket.opts :as opts]))
 
 (defn capturing
   "Call `thunk` with what it prints captured: [what it returns, the non-blank
@@ -94,7 +94,7 @@
    ->file writes through here. Options:
    - :dir, :bucket-name, :default-dir  the directory (see `output-dir`)
    - :base        the file name without extension; nil names the file after
-                  :type (see util.format/filename)
+                  :type (see bucket.util.format/filename)
    - :timestamp?  prefix the name with a timestamp (default true; nil, which
                   callers pass for an option the user left out, means true)
    - :type, :ext  the fallback name and the extension"

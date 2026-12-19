@@ -1,6 +1,6 @@
-(ns util.entries-test
+(ns bucket.util.entries-test
   (:require [clojure.test :refer [deftest is]]
-            [util.entries :as entries]))
+            [bucket.util.entries :as entries]))
 
 (deftest pipeline
   (is (= [3] ((entries/pipeline (fn [xs] (map inc xs)) (fn [xs] (filter odd? xs))) [1 2])))

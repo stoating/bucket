@@ -1,6 +1,6 @@
 (ns bucket.wrap.trace-test
   (:require [bucket :as bucket]
-            [util.format :as format]
+            [bucket.util.format :as format]
             [bucket.record]
             [bucket.wrap.recorder :as recorder]
             [bucket.wrap.trace :as trace]

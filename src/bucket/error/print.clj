@@ -3,8 +3,7 @@
    their file is named; exiting on errors."
   (:require [bucket.error.entry :as entry]
             [bucket.export :as export]
-            [util.output :as output]
-            [bucket.error.protocol :as protocol]
+            [bucket.util.output :as output]
             [bucket.log.secret :as secret]
             [clojure.string :as str]))
 
@@ -80,7 +79,7 @@
    lines); nil when there are no errors."
   [sink error-format]
   (if (= :text error-format)
-    (errors-text (protocol/-current-errors sink))
+    (errors-text (entry/errors-of sink))
     (some->> (export/errors sink error-format)
              export/lines
              seq
@@ -97,7 +96,7 @@
 
 (defn naming
   "How the file of `sink`'s errors in `error-format` is named and written (see
-   util.output/print-part!): ./errors, or out/<bucket-name> for a named
+   bucket.util.output/print-part!): ./errors, or out/<bucket-name> for a named
    bucket; the text ends with a newline."
   [sink name error-format]
   (merge {:bucket-name (output/sink-name sink)

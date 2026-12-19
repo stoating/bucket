@@ -1,20 +1,20 @@
 (ns bucket.log.print
   "Log entries as the lines bucket.log/print and spill print, and how their
    file is named."
-  (:require [util.format :as format]
+  (:require [bucket.util.format :as format]
             [bucket.export :as export]
-            [bucket.log.protocol :as protocol]
-            [util.output :as output]
+            [bucket.log.entry :as entry]
+            [bucket.util.output :as output]
             [clojure.string :as str]))
 
 (defn lines
   "The lines printed for the logs of `sink` in `log-format`: :text (one
-   formatted line per entry, see util.format/log-text), or a structured
+   formatted line per entry, see bucket.util.format/log-text), or a structured
    format of bucket.export (JSON lines, which keep the level as a number)."
   [sink log-format]
   (if (= :text log-format)
     (map format/log-text
-         (protocol/-current-logs sink))
+         (entry/logs-of sink))
     (export/lines (export/logs sink log-format))))
 
 (defn- extension
@@ -38,7 +38,7 @@
 
 (defn naming
   "How the file of `sink`'s logs in `log-format` is named and written (see
-   util.output/print-part!): <name>.log, <name>-logs.jsonl (which may share a
+   bucket.util.output/print-part!): <name>.log, <name>-logs.jsonl (which may share a
    directory with the errors'), logs.log without a name; ./logs, or
    out/<bucket-name> for a named bucket. JSON lines end with a newline."
   [sink name log-format]

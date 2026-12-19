@@ -24,14 +24,13 @@
    and spill prints the traces as its :traces part, so most code only needs
    those."
   (:require [bucket.error.entry :as error-entry]
-            [bucket.error.protocol :as error-protocol]
             [bucket.export.ecs :as ecs]
             [bucket.export.json-lines :as json-lines]
             [bucket.export.otel :as otel]
             [bucket.export.record :as record]
-            [util.json :as json]
-            [util.opts :as opts]
-            [util.output :as output]))
+            [bucket.util.json :as json]
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]))
 
 (def formats
   "The structured formats."
@@ -79,7 +78,7 @@
    bucket, status ERROR when it failed, an exception event per error), then
    a span per call wrap or fill recorded."
   [bucket]
-  (let [bucket-errors (error-protocol/-current-errors bucket)
+  (let [bucket-errors (error-entry/errors-of bucket)
         failure (when (seq bucket-errors) (error-entry/describe-all bucket-errors))]
     (otel/traces-document (record/identity-of bucket)
                           (record/walk-of bucket (now))

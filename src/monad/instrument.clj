@@ -12,10 +12,10 @@
   (:require [monad]
             [monad.error :as error]
             [monad.writer :as writer]
-            [util.format :as format]
-            [util.opts :as opts]
-            [util.output :as output]
-            [util.vars :as vars]))
+            [bucket.util.format :as format]
+            [bucket.opts :as opts]
+            [bucket.util.output :as output]
+            [bucket.util.vars :as vars]))
 
 (def attempt
   "monad.error/attempt: every Exception is caught; Errors propagate."
@@ -160,7 +160,7 @@
 
    Options (a map):
    - :name             the name in :enter and :exit (default: f's name, see
-                       util.format/fn-name)
+                       bucket.util.format/fn-name)
    - :entry            (fn [event] entry): the log entry for an event, or nil
                        to record nothing (default `describe-event`)
    - :around           (fn [run args] ...): calls (run args) and returns what
