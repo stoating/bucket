@@ -27,7 +27,7 @@ non-empty.
 src/
   monad.clj             the plain monad, apart from bucket: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   monad/                its optional extras, still knowing nothing about buckets: error.clj (MonadError, attempt, attempting), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
-  bucket.clj            public API (grab, pass, stir-in, gather, bucketize, step, trace, recover, print, tracing)
+  bucket.clj            public API (grab, pass, stir-in, consolidate, gather, gather-with, bucketize, brigade, recover, check, step, trace, print, trace!, untrace!, fill, with-tracing)
   bucket/               every top-level file is the front door to the directory of the same name
     opts.clj            keyword options, checked (keyword-args, check!, check-choice!): public, so tools built on bucket read options the same way
     util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), a namespace's functions (vars)
@@ -42,7 +42,7 @@ src/
     meta.clj            meta printing
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
     spouts.clj spouts/  spill, path, pour-in, drain-*; render (a part's text, for spill), pour, print; extra (summarize, ...) and serialize
-    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted), trace (trace!/fill)
+    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted); trace.clj (trace!, untrace!, fill: tracing vars without changing them)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers; bb.edn runs them
@@ -59,8 +59,10 @@ Rules for the layout:
   door to `foo/`. New internals go into the directory they belong to.
 - Public namespaces people `require` are `bucket`, `bucket.log`,
   `bucket.error`, `bucket.meta`, `bucket.spouts`, `bucket.wrap`,
-  `bucket.export`, `bucket.record`, `bucket.log.secret`, `bucket.spouts.extra`. Don't
-  rename them casually.
+  `bucket.export`, `bucket.record`, `bucket.log.secret`, `bucket.log.limit`,
+  `bucket.spouts.extra`, `bucket.opts`, and the monad layer: `monad`,
+  `monad.error`, `monad.writer`, `monad.instrument` and
+  `bucket.core.monad` (its `instance`). Don't rename them casually.
 - Tests mirror the source path (`src/bucket/core/type.clj` ->
   `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`).
 
@@ -145,9 +147,11 @@ Rules for the layout:
   destructuring: options that don't pair up then throw a clear message
   instead of Clojure's "Don't know how to create ISeq from ...". The message
   shows keywords but never values (they may be secrets).
-- Skipped steps on a failed bucket always log a `:warning` entry of `:kind
-  :skip` (only the bare instance and wrap's internal one don't, for the
-  monad laws); a log function leaves them out of what is printed. The
+- Skipped steps on a failed bucket log a `:warning` entry of `:kind :skip`
+  in every bucket operation (`pass`, `stir-in`, `consolidate`, `brigade`
+  set `:warn-on-skip? true`); the bare instance, the `:fail-fast?` monad and
+  wrap's internal ones don't, for the monad laws. A log function may leave
+  them out of what is printed. The
   message names the operation and the function (`bucket.util.format/fn-name`),
   and tests assert on it, including the test namespace name.
 - Logging has two stages, each a function with a standard default.
@@ -180,7 +184,8 @@ Rules for the layout:
   `:traces`, printed in a fixed order. spill renders each part to text
   itself (`bucket.spouts.render`) and writes it; it doesn't call the
   print functions (log/print, error/handle, b/print, meta/print), which
-  keep their own `:out` and file options. Those four all print through
+  keep their own `:out` and file options. They, `export/print-traces` and
+  `extra/serialize-bucket` all print through
   `bucket.util.output/print-part!`: each gives only its text and how its file is
   named (a naming map; log/print's and error/handle's are `print/naming`). A choice about files goes in the
   path function, never in a new spill option; don't add a per-part one.

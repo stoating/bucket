@@ -1012,6 +1012,7 @@ bucket/
 │   │   ├── export.clj export/    JSON lines, ECS, OpenTelemetry logs and spans
 │   │   ├── log.clj    log/       log entries, filters, size limits, printing, secrets
 │   │   ├── meta.clj              meta printing
+│   │   ├── record.clj record/    recording functions: what wrap and fill keep of each call
 │   │   ├── spouts.clj spouts/    spill, pour-in, drain-*, serialize, summarize
 │   │   ├── wrap.clj   wrap/      wrap, wrap-ns, trace! and fill
 │   │   └── util/                 formatting, output modes, JSON
