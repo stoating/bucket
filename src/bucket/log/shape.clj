@@ -25,8 +25,8 @@
             [bucket.log.limit :as limit]
             [clojure.pprint :as pp]
             [clojure.string :as str]
-            [bucket.util.defaults :as default]
             [bucket.util.entries :as entries :refer [each pipeline]]
+            [bucket.util.format :as format]
             [bucket.opts :as opts]))
 
 ;;; putting parts together
@@ -210,7 +210,7 @@
    {:args {...} :return {...}}), `render`, then `indented` by :spacing
    (default 4)."
   [& args]
-  (let [{:keys [limits note-passed? spacing] :or {note-passed? true spacing default/spacing} :as options}
+  (let [{:keys [limits note-passed? spacing] :or {note-passed? true spacing format/spacing} :as options}
         (opts/keyword-args "log/standard" args)]
     (check-standard-opts! options)
     (apply pipeline (cond-> []

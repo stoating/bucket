@@ -302,11 +302,6 @@
     (is (= 2 (count (:errors (@#'monad/recover-with failed (fn [_] 0) :merge false))))
         "a handler returning a non-bucket adds an error")))
 
-(deftest call-step
-  (is (= 2 (:value (@#'monad/call-step "pass" true (fn [x] (monad/pure (inc x))) 1))))
-  (is (type/failed? (@#'monad/call-step "pass" true (fn [_] (throw (ex-info "boom" {}))) 1)))
-  (is (thrown? clojure.lang.ExceptionInfo (@#'monad/call-step "pass" false (fn [_] (throw (ex-info "boom" {}))) 1))))
-
 (deftest log-entry-options
   (is (= {:value "hi"} (@#'monad/log-entry-options "hi")))
   (is (= {:value "hi" :level :warning} (@#'monad/log-entry-options {:value "hi" :level :warning}))))
@@ -315,7 +310,7 @@
   (testing "the bare instance, naming the operation in its errors"
     (let [mon (@#'monad/fail-fast-monad "gather")]
       (is (= "gather" (:op mon)))
-      (is (false? (:log-skip? mon)))
+      (is (false? (:warn-on-skip? mon)))
       (is (= (str "gather: clojure.core/inc returned java.lang.Long, not a bucket. A step must return a bucket:"
                   " make a plain function a step with b/step or b/wrap")
              (-> (m/bind mon (bucket/grab 1) inc)

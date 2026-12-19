@@ -6,12 +6,6 @@
             [test-helpers]
             [bucket.util.output :as output]))
 
-(deftest file-args
-  (testing "only the file options that were given, as keyword arguments"
-    (is (= {:dir "out" :timestamp? false}
-           (apply hash-map (output/file-args {:dir "out" :timestamp? false :out :both :name nil}))))
-    (is (empty? (output/file-args {})))))
-
 (deftest emit!
   (let [calls (atom [])
         emit (fn [out]

@@ -122,9 +122,11 @@
     (symbol (str "...+" (- (count x) n)))
     '...))
 
-(defn- truncate-string [s n]
-  (if (and n (> (count s) n))
-    (str (subs s 0 n) "...+" (- (count s) n) " chars")
+(defn cap-chars
+  "Cut text `s` to `max-chars` characters, saying how many more there were."
+  [s max-chars]
+  (if (and max-chars (> (count s) max-chars))
+    (str (subs s 0 max-chars) "...+" (- (count s) max-chars) " chars")
     s))
 
 (defn- shown
@@ -205,7 +207,7 @@
   ;; hide revealed secrets before cutting, so no prefix of one survives
   (let [scrubbed (secret/scrub-value s)]
     (if (string? scrubbed)
-      (truncate-string scrubbed max-string)
+      (cap-chars scrubbed max-string)
       scrubbed)))
 
 (defn- limit-record
@@ -288,13 +290,6 @@
         (subvec 0 max-lines)
         (conj (str "...+" (- (count lines) max-lines) " lines")))
     lines))
-
-(defn cap-chars
-  "Cut printed text `s` to `max-chars` characters."
-  [s max-chars]
-  (if (and max-chars (> (count s) max-chars))
-    (str (subs s 0 max-chars) "...+" (- (count s) max-chars) " chars")
-    s))
 
 (defn- entry-limits
   "The limits for the printed entry as a whole (its :max-lines and

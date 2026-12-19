@@ -1,9 +1,7 @@
 (ns bucket.spouts.serialize
-  "Serializing a bucket to EDN or JSON text, with secrets redacted, and
-   writing it to a file. bucket.spouts.reserve/serialize-bucket is the public
-   front door."
-  (:require [bucket.util.output :as output]
-            [bucket.error.entry :as error-entry]
+  "Serializing a bucket to EDN or JSON text, with secrets redacted.
+   bucket.spouts.extra/serialize-bucket is the public front door."
+  (:require [bucket.error.entry :as error-entry]
             [bucket.log.secret :as secret]
             [bucket.util.json :as json]))
 
@@ -62,23 +60,3 @@
   (-> bucket
       prepare-bucket-for-json
       json/write-string))
-
-(def ^:private extensions
-  "The file extension for each serialization format."
-  {:edn "edn"
-   :json "json"})
-
-(defn write-serialized-to-file
-  "Write the `serialized` text (in `format`, :edn or :json) to
-   <name>.<edn|json> in :dir (default .), and print the path. Without a name
-   the file is bucket.<ext>; :timestamp? (default true) prefixes the name with
-   a timestamp. Returns the path."
-  [serialized format & {:keys [dir name timestamp?]}]
-  (let [path (output/write-file! serialized {:dir dir
-                                             :default-dir "."
-                                             :base name
-                                             :timestamp? timestamp?
-                                             :type "bucket"
-                                             :ext (get extensions format)})]
-    (println (str "Bucket serialized to: " path))
-    path))

@@ -31,7 +31,7 @@
     [bucket.log.secret :as secret]
     [bucket.record :as record]
     [bucket.spouts :as spouts]
-    [bucket.spouts.reserve :as reserve]
+    [bucket.spouts.extra :as extra]
     [bucket.wrap :refer [wrap wrap-ns]]
     [monad.instrument :as instrument]
     [clojure.string :as str]

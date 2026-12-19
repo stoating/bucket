@@ -25,7 +25,7 @@
         (is (= [[:warning (step/skip-message one "pass" double-it)]]
                (map (juxt :level :value) (:logs logged))))
         (is (= one (step/skip one "pass" double-it false))
-            "nothing is logged when log-skip? is false")))))
+            "nothing is logged when warn-on-skip? is false")))))
 
 (deftest apply-to-values
   (let [apply-to-values @#'step/apply-to-values

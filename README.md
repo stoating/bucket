@@ -1014,7 +1014,7 @@ bucket/
 │   │   ├── meta.clj              meta printing
 │   │   ├── spouts.clj spouts/    spill, pour-in, drain-*, serialize, summarize
 │   │   ├── wrap.clj   wrap/      wrap, wrap-ns, trace! and fill
-│   │   └── util/                 formatting, output modes, JSON, time
+│   │   └── util/                 formatting, output modes, JSON
 ├── test/                   mirrors src/
 ├── docs/                   a checked page per function
 ├── bb/                     babashka scripts for developers

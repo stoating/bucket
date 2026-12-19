@@ -1,7 +1,7 @@
 (ns bucket.spouts.log-metrics-test
   "Tests for bucket spouts log-metrics function."
   (:require [bucket :as bucket]
-            [bucket.spouts.reserve :as spouts]
+            [bucket.spouts.extra :as spouts]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest log-metrics-with-logs-test

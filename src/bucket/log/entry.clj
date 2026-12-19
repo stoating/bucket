@@ -92,7 +92,7 @@
    Options:
    - :level  - one of :debug :info :warning :error :critical (default :info)
    - :depth - nesting level (default 0); printing indents it by
-     bucket.util.defaults/spacing spaces per level
+     bucket.util.format/spacing spaces per level
 
    Examples:
      (make \"Hello\")

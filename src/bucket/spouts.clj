@@ -6,7 +6,7 @@
    - drain-*    read one part of a bucket (value, logs, errors, meta, id,
                 name, creation timestamp)
    Less common output (serialize, summarize, metrics) is in
-   bucket.spouts.reserve."
+   bucket.spouts.extra."
   (:require [bucket.util.format :as format]
             [bucket.opts :as opts]
             [bucket.util.output :as output]

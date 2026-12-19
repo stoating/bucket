@@ -12,12 +12,12 @@ took and whether anything was skipped.
   in its logs (see [`wrap`](wrap.md)).
 - `signup/register`, `signup/greeting`: a step and a plain function
   written for bucket.
-- `reserve/log-metrics`: the function this page is about.
+- `extra/log-metrics`: the function this page is about.
 
 ## Signature and options
 
 ```clojure no-run
-(reserve/log-metrics bucket)   ; => {:total-logs :log-levels :first-timestamp :last-timestamp :time-span}
+(extra/log-metrics bucket)   ; => {:total-logs :log-levels :first-timestamp :last-timestamp :time-span}
 ```
 
 No options.
@@ -49,7 +49,7 @@ How long did this take? The legacy code doesn't say:
 
 ```clojure
 (-> (wrap legacy/register ann)  ;; call register: a new bucket with the result and trace
-    reserve/log-metrics)        ;; count and time its logs
+    extra/log-metrics)        ;; count and time its logs
 ;; => {:total-logs 7,
 ;;     :log-levels {:info 7},
 ;;     :first-timestamp ...,
@@ -65,7 +65,7 @@ batch run:
 (-> (b/grab bob)                 ;; a new bucket holding Bob
     (b/pass signup/register)     ;; run register on the contents: it fails; its error and skips are poured in
     (b/stir-in signup/greeting)  ;; failed: skipped, with a warning
-    reserve/log-metrics)         ;; count and time its logs
+    extra/log-metrics)         ;; count and time its logs
 ;; => {:total-logs 3,
 ;;     :log-levels {:warning 3},
 ;;     :first-timestamp ...,

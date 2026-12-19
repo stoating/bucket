@@ -32,16 +32,21 @@
             [clojure.stacktrace :as st]
             [clojure.string :as str]))
 
+(defn hiding
+  "`entry` with the `strings` (revealed secrets) hidden from its :message and
+   :data, and kept with it, marked, for the text of its exception (::scrub)."
+  [entry strings]
+  (if (empty? strings)
+    entry
+    (cond-> entry
+      (string? (:message entry)) (update :message (partial secret/scrub-with strings))
+      (contains? entry :data) (update :data (partial secret/scrub-data strings))
+      (:exception entry) (assoc ::scrub (secret/mark strings)))))
+
 (defn- scrubbed
-  "Hide the currently revealed secrets in a new entry."
+  "A new entry with the currently revealed secrets hidden."
   [entry]
-  (let [revealed secret/*revealed*]
-    (if (empty? revealed)
-      entry
-      (cond-> entry
-        (string? (:message entry)) (update :message (fn [message] (secret/scrub-with revealed message)))
-        (contains? entry :data) (update :data (fn [data] (secret/scrub-data revealed data)))
-        (:exception entry) (assoc ::scrub (secret/mark revealed))))))
+  (hiding entry secret/*revealed*))
 
 (def kinds
   "The kinds of error entry (see the namespace doc)."

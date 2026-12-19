@@ -30,10 +30,10 @@ src/
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, step, trace, recover, print, tracing)
   bucket/               every top-level file is the front door to the directory of the same name
     opts.clj            keyword options, checked (keyword-args, check!, check-choice!): public, so tools built on bucket read options the same way
-    util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), time, defaults, a namespace's functions (vars)
+    util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), a namespace's functions (vars)
     core/
       type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, attempt, attempt-fn (:throw-if), tag
-      step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke; check-options! (one table of option checks)
+      step.clj          running steps: continue-with, call-step, skip, proceed?, combine, grab-args, combine-args, invoke; check-options! (one table of option checks)
       monad.clj         Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls
       strategy.clj      :meta / :logs / :errors combining strategies
     error.clj  error/   error entries, printing, handle; shape (error functions: standard and its parts)
@@ -41,7 +41,7 @@ src/
     log.clj    log/     log entries, filters, size limits, printing, secrets; shape (log functions: standard and its parts)
     meta.clj            meta printing
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
-    spouts.clj spouts/  spill, path, pour-in, drain-*; render (a part's text, for spill), pour, print; reserve (summarize, ...) and serialize
+    spouts.clj spouts/  spill, path, pour-in, drain-*; render (a part's text, for spill), pour, print; extra (summarize, ...) and serialize
     wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted), trace (trace!/fill)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
@@ -59,7 +59,7 @@ Rules for the layout:
   door to `foo/`. New internals go into the directory they belong to.
 - Public namespaces people `require` are `bucket`, `bucket.log`,
   `bucket.error`, `bucket.meta`, `bucket.spouts`, `bucket.wrap`,
-  `bucket.export`, `bucket.record`, `bucket.log.secret`, `bucket.spouts.reserve`. Don't
+  `bucket.export`, `bucket.record`, `bucket.log.secret`, `bucket.spouts.extra`. Don't
   rename them casually.
 - Tests mirror the source path (`src/bucket/core/type.clj` ->
   `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`).
@@ -96,8 +96,8 @@ Rules for the layout:
   `:merge`); it satisfies the monad laws exactly (`test/monad_test.clj`
   checks them, comparing buckets without `:id`).
 - `bucket.core.monad/monad-with` builds an instance configured from options
-  (`:meta-strategy`, `:on-failure`, `:op`, `:log-skip?` (true unless the
-  bare instance's), `:catch?`,
+  over the bare instance's defaults (`:meta-strategy`, `:on-failure`, `:op`,
+  `:warn-on-skip?`, `:catch?`,
   `:log-recovery?`). The instance also implements `monad.error/MonadError`
   (catch-error is `recover`) and `monad.writer/MonadWriter` (tell makes a
   bucket with one entry). The extended

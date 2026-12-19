@@ -363,7 +363,7 @@
   (let [options (opts/keyword-args "bucket/print" args)]
     (output/check-options! "bucket/print" #{} options)
     (output/print-part! (print/text bucket) options
-                        {:header "=== Bucket ===" :announce "Bucket"
+                        {:header "=== Bucket ===" :announce "Bucket written to"
                          :bucket-name (:name bucket) :default-dir "bucket"
                          :base (output/part-name bucket (:name options) "bucket")
                          :type "bucket" :ext "edn"})

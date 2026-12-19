@@ -30,7 +30,8 @@
             [bucket.export.record :as record]
             [bucket.util.json :as json]
             [bucket.opts :as opts]
-            [bucket.util.output :as output]))
+            [bucket.util.output :as output]
+            [clojure.string :as str]))
 
 (def formats
   "The structured formats."
@@ -109,16 +110,11 @@
    and :timestamp? (default true), as for bucket.log/print. The file is
    <name>-traces.jsonl, or traces.jsonl without a name. Returns the bucket."
   [bucket & args]
-  (let [{:keys [out dir name timestamp?] :or {out :both} :as options} (opts/keyword-args "export/print-traces" args)
-        written (text (traces bucket))]
+  (let [options (opts/keyword-args "export/print-traces" args)]
     (output/check-options! "export/print-traces" #{} options)
-    (output/emit! out
-                  (fn [] (print written))
-                  (fn [] (output/write-file! written {:dir dir
-                                                      :bucket-name (:name bucket)
-                                                      :default-dir "traces"
-                                                      :base (output/labeled-name name "traces")
-                                                      :timestamp? timestamp?
-                                                      :type "traces"
-                                                      :ext "jsonl"})))
+    (output/print-part! (str/join "\n" (lines (traces bucket))) options
+                        {:bucket-name (:name bucket) :default-dir "traces"
+                         :base (output/labeled-name (:name options) "traces")
+                         :type "traces" :ext "jsonl"
+                         :file-text (fn [text] (cond-> text (seq text) (str "\n")))})
     bucket))

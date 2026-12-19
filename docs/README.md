@@ -1,6 +1,6 @@
 # Bucket function guide
 
-One page per function of `bucket`, `bucket.spouts`, `bucket.spouts.reserve`
+One page per function of `bucket`, `bucket.spouts`, `bucket.spouts.extra`
 and `bucket.wrap`, and one for `bucket.export`. Each page is a short walkthrough for someone new to the
 library:
 
@@ -66,7 +66,7 @@ The examples end with [`spill`](spill.md), as a program would:
 timestamp and level), then its errors, then its value, and returns the
 value. So the output under each example is everything the bucket holds.
 
-Pages use these aliases: `b` (bucket), `spouts`, `reserve`, `log`, `error`, `export`, `secret`,
+Pages use these aliases: `b` (bucket), `spouts`, `extra`, `log`, `error`, `export`, `secret`,
 `str`, `wrap` and `wrap-ns` referred from `bucket.wrap`, and, for the monad sections,
 `monad` (the plain monad), `instrument` (`monad.instrument`) and `bucket-monad` (`bucket.core.monad`, whose
 `instance` is the bare Bucket monad).

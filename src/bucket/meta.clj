@@ -45,7 +45,7 @@
   (let [options (opts/keyword-args "meta/print" args)]
     (output/check-options! "meta/print" #{} options)
     (output/print-part! (text bucket) options
-                        {:header "=== Bucket Metadata ===" :announce "Metadata"
+                        {:header "=== Bucket Metadata ===" :announce "Metadata written to"
                          :bucket-name (:name bucket) :default-dir "meta"
                          :base (output/part-name bucket (:name options) "meta")
                          :type "meta" :ext "edn"})

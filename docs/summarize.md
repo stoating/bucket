@@ -12,12 +12,12 @@ bucket would be too much to print or send.
   in its logs (see [`wrap`](wrap.md)).
 - `b/gather-with`, `signup/register`: run a step over a batch, into one
   bucket (see [`gather-with`](gather-with.md)).
-- `reserve/summarize`: the function this page is about.
+- `extra/summarize`: the function this page is about.
 
 ## Signature and options
 
 ```clojure no-run
-(reserve/summarize bucket)   ; => {:id :name :meta :value-type :log-count :error-count}
+(extra/summarize bucket)   ; => {:id :name :meta :value-type :log-count :error-count}
 ```
 
 No options.
@@ -49,11 +49,11 @@ It builds a map from the bucket:
 
 ```clojure
 (-> (wrap legacy/register-all [ann dee])  ;; call register-all: a new bucket with the result and trace
-    reserve/summarize)                    ;; describe it in a small map
+    extra/summarize)                    ;; describe it in a small map
 ;; => {:id "...", :meta {}, :log-count 10, :error-count 0, :value-type :vector}
 
 (-> (wrap legacy/register-all [ann bob])  ;; call register-all: a failed bucket with the trace
-    reserve/summarize)                    ;; describe it in a small map
+    extra/summarize)                    ;; describe it in a small map
 ;; => {:id "...", :meta {}, :log-count 6, :error-count 1, :value-type :nil}
 ```
 
@@ -62,7 +62,7 @@ trace. A one-line status for a whole batch:
 
 ```clojure
 (let [batch (b/gather-with signup/register [ann bob cy])          ;; one bucket for the batch
-      {:keys [log-count error-count]} (reserve/summarize batch)]  ;; its counts
+      {:keys [log-count error-count]} (extra/summarize batch)]  ;; its counts
   (str "nightly: " log-count " logs, " error-count " errors"))
 ;; => "nightly: 7 logs, 2 errors"
 ```

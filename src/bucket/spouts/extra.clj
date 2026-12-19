@@ -1,4 +1,4 @@
-(ns bucket.spouts.reserve
+(ns bucket.spouts.extra
   "End-user facing spouts that complement `bucket.spouts` but are typically needed less often."
   (:require [bucket.core.type :as type]
             [bucket.spouts.serialize :as serialize]
@@ -21,16 +21,15 @@
   Unknown options, an invalid :out and an unsupported :format throw.
   Returns the serialized string."
   [bucket & args]
-  (let [{:keys [format out] :or {format :edn out :both} :as options} (opts/keyword-args "serialize-bucket" args)]
+  (let [{:keys [format] :or {format :edn} :as options} (opts/keyword-args "serialize-bucket" args)]
     (output/check-options! "serialize-bucket" #{:format} options)
     (opts/check-choice! "serialize-bucket" :format [:edn :json] format)
     (let [serialized (case format
                        :edn (serialize/serialize-to-edn bucket)
                        :json (serialize/serialize-to-json bucket))]
-      (output/emit! out
-                    (fn [] (println serialized))
-                    (fn [] (apply serialize/write-serialized-to-file serialized format
-                                  (output/file-args options))))
+      (output/print-part! serialized options
+                          {:announce "Bucket serialized to" :default-dir "."
+                           :base (:name options) :type "bucket" :ext (name format)})
       serialized)))
 
 (defn summarize

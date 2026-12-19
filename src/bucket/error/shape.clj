@@ -83,14 +83,9 @@
    message redacted: whatever the error function changed, it can't show
    them."
   [hidden error]
-  (let [made (entry/make error)]
+  (let [made (entry/hiding (entry/make error) hidden)]
     (cond-> made
-      (seq hidden) (assoc ::entry/scrub (secret/mark hidden))
-      (string? (:message made)) (update :message (fn [message]
-                                                   (->> message
-                                                        (secret/scrub-with hidden)
-                                                        secret/hide-secret-text)))
-      (contains? made :data) (update :data (partial secret/scrub-data hidden)))))
+      (string? (:message made)) (update :message secret/hide-secret-text))))
 
 (defn shown
   "`sink` (an error vector or a bucket) with its errors as `error-fn` shows

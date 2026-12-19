@@ -10,14 +10,14 @@ each tagged with the bucket it came from: one timeline for a batch.
 - `signup/register`: the same, written for bucket.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
-- `reserve/collect-logs`: the function this page is about.
+- `extra/collect-logs`: the function this page is about.
 - `log/print`: prints log entries the way [`spill`](spill.md) does.
 - `log/filter`: keeps the log entries that match, here by level.
 
 ## Signature and options
 
 ```clojure no-run
-(reserve/collect-logs buckets)   ; => [{:value ... :level ... :bucket "<id>"} ...]
+(extra/collect-logs buckets)   ; => [{:value ... :level ... :bucket "<id>"} ...]
 ```
 
 No options. Entries come in bucket order, keep every key, and get a
@@ -56,10 +56,10 @@ call?
 ```clojure
 (def runs (map (fn [user] (wrap legacy/register user)) [ann dee]))  ;; one bucket per call
 
-(count (reserve/collect-logs runs))  ;; both buckets' logs, in one vector
+(count (extra/collect-logs runs))  ;; both buckets' logs, in one vector
 ;; => 14
 
-(first (reserve/collect-logs runs))  ;; one entry, tagged with its bucket's id
+(first (extra/collect-logs runs))  ;; one entry, tagged with its bucket's id
 ;; => {:depth 0,
 ;;     :time ...,
 ;;     :level :info,
@@ -75,7 +75,7 @@ came from. A traced call's entries are data (here, the `-->` of a call:
 `:kind :enter` in `:fn`); printed, they make one readable timeline:
 
 ```clojure
-(-> (reserve/collect-logs runs)  ;; both buckets' logs, in one vector
+(-> (extra/collect-logs runs)  ;; both buckets' logs, in one vector
     (log/print :out :stdout))  ;; print them as spill would
 ;; prints:
 ;;   ... INFO    :--> legacy.signup/register
@@ -99,7 +99,7 @@ Pick out the warnings of a batch, with the bucket each came from:
 ```clojure
 (def registrations (map signup/register [ann bob]))  ;; one bucket per user; Bob fails
 
-(-> (reserve/collect-logs registrations)  ;; all their logs, in one vector
+(-> (extra/collect-logs registrations)  ;; all their logs, in one vector
     (log/filter :level [:gte :warning]))  ;; keep warnings and worse
 ;; => [{:depth 0,
 ;;      :time ...,

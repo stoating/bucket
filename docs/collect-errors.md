@@ -10,7 +10,7 @@ they are.
   account, and throws when the user has no email or is under 18.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
-- `reserve/collect-errors`: the function this page is about.
+- `extra/collect-errors`: the function this page is about.
 - `error/handle`: prints error entries the way [`spill`](spill.md) does.
 - `spouts/drain-id`: takes the id out of a bucket (see
   [`drain-*`](drains.md)).
@@ -18,7 +18,7 @@ they are.
 ## Signature and options
 
 ```clojure no-run
-(reserve/collect-errors buckets)   ; => [{:message ... :bucket "<id>"} ...]
+(extra/collect-errors buckets)   ; => [{:message ... :bucket "<id>"} ...]
 ```
 
 No options. Each entry gets a `:bucket` key with the id of the bucket it
@@ -72,7 +72,7 @@ tag leads back to the user:
 
 (def results (map (fn [user] (wrap legacy/register user)) users))  ;; one bucket per user
 
-(-> (reserve/collect-errors results)  ;; every bucket's errors, each tagged with its bucket's id
+(-> (extra/collect-errors results)  ;; every bucket's errors, each tagged with its bucket's id
     (error/handle :out :stdout))  ;; print them as spill would
 ;; prints:
 ;;   error 1/2 (thrown): ExceptionInfo: no email for Bob
@@ -92,7 +92,7 @@ tag leads back to the user:
   (mapv (fn [error]
           {:user (:name (user-of (:bucket error)))             ;; the user the error came from
            :message (:message error)})                         ;; and what went wrong
-        (reserve/collect-errors results)))
+        (extra/collect-errors results)))
 ;; => [{:user "Bob", :message "no email for Bob"}
 ;;     {:user "Cy", :message "Cy is under 18"}]
 ```

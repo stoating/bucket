@@ -18,7 +18,7 @@
 
 ;;; one bucket continuing with the result of a step
 
-(defn absorb
+(defn continue-with
   "Continue `outer` with the result `inner` of one of its steps: take inner's
    :value, add inner's :errors to outer's (outer has none unless the step ran
    on a failed bucket with :on-failure :continue), append inner's logs, combine
@@ -176,11 +176,11 @@
 
 (defn skip
   "Return failed `bucket` with its step `f` (run by `op`) skipped; when
-   `log-skip?`, a :warning log entry of :kind :skip records the skip. `f` may
+   `warn-on-skip?`, a :warning log entry of :kind :skip records the skip. `f` may
    also be the step's name as a string. Every operation logs its skips; only
    the bare monad and the internals of wrap don't, so the monad laws hold."
-  [bucket op f log-skip?]
-  (if log-skip?
+  [bucket op f warn-on-skip?]
+  (if warn-on-skip?
     (log-entry/append bucket {:level :warning
                               :kind :skip
                               :fn (step-name f)
@@ -219,8 +219,8 @@
                            "); a step takes a value and returns a bucket")
                       {:index i :arg f})))))
 
-(defn check-collect-opts!
-  "Validate the options of `collect` (:logs, :meta, :errors) and :fail-fast?,
+(defn check-combine-opts!
+  "Validate the options of `combine` (:logs, :meta, :errors) and :fail-fast?,
    which can't be combined with them."
   [op options]
   (check-options! op #{:logs :meta :errors :fail-fast?} options)
@@ -232,7 +232,7 @@
   [k bucket]
   (type/tag (get bucket k) (:id bucket)))
 
-(defn collect
+(defn combine
   "Combine buckets into one new Bucket whose :value is the vector of their
    values. Every input is looked at; log and error entries are tagged with the
    id of the input they came from and combined per the strategies in
@@ -240,7 +240,7 @@
   [op buckets {:keys [logs meta errors]
                :or {logs :concat meta :merge errors :collect}
                :as options}]
-  (check-collect-opts! op options)
+  (check-combine-opts! op options)
   (let [bs (vec buckets)]
     (check-buckets! op bs)
     {:id (ulid/ulid)
@@ -269,7 +269,7 @@
 
 (defn combine-args
   "Combine argument buckets into one call bucket whose :value is the vector of
-   their values. Like `collect`, but the result continues the first bucket: it
+   their values. Like `combine`, but the result continues the first bucket: it
    keeps the first bucket's :id and :name. If any argument failed, the call
    bucket carries all their errors and a nil :value (the call won't happen).
    With no buckets, returns an empty call bucket."
@@ -278,7 +278,7 @@
   (if (empty? buckets)
     (type/make op {:value []})
     (let [b0 (first buckets)
-          g (collect op buckets options)]
+          g (combine op buckets options)]
       (-> g
           (assoc :id (:id b0))
           (cond->
@@ -287,12 +287,12 @@
           type/untag-own))))
 
 (defn- apply-to-values
-  "Call plain `f` on the values of `call`. A Bucket it returns is absorbed
+  "Call plain `f` on the values of `call`. A Bucket it returns is continued with
    (meta per `meta-strategy`); any other value becomes :value."
   [f call meta-strategy]
   (let [ret (apply f (:value call))]
     (if (type/bucket? ret)
-      (absorb call ret meta-strategy)
+      (continue-with call ret meta-strategy)
       (assoc call :value ret))))
 
 (defn invoke

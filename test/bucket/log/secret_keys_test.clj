@@ -3,7 +3,7 @@
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
             [clojure.pprint]
-            [bucket.spouts.reserve]
+            [bucket.spouts.extra]
             [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [printed]]))
 
@@ -74,8 +74,8 @@
     (binding [secret/*secret-keys* #{:conn}]
       (let [b (bucket/grab {:conn "db://x" :token (secret/mark "t0k") :host "h"} :meta {:conn "m"})
             printed (with-out-str (bucket/print b :out :stdout))
-            edn (bucket.spouts.reserve/serialize-bucket b :out :none)
-            json (bucket.spouts.reserve/serialize-bucket b :format :json :out :none)]
+            edn (bucket.spouts.extra/serialize-bucket b :out :none)
+            json (bucket.spouts.extra/serialize-bucket b :format :json :out :none)]
         (doseq [s [printed edn json]]
           (is (not (re-find #"db://x|t0k|\"m\"" s)))
           (is (re-find #"\"h\"" s)))))))

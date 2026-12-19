@@ -2,7 +2,7 @@
   "Tests for bucket spouts collect-logs function."
   (:require [bucket :as bucket]
             [bucket.log :as log]
-            [bucket.spouts.reserve :as spouts]
+            [bucket.spouts.extra :as spouts]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest collect-logs-from-multiple-buckets-test
@@ -28,7 +28,7 @@
   (is (= [] (spouts/collect-logs [(bucket/grab 1) (bucket/grab 2)]))))
 
 (deftest collect-entries-test
-  (let [collect-entries @#'bucket.spouts.reserve/collect-entries
+  (let [collect-entries @#'bucket.spouts.extra/collect-entries
         b1 (bucket/grab nil :errors ["e1"] :logs (log/log [] "l1"))
         b2 (bucket/grab nil :errors [{:message "e2" :bucket "elsewhere"}])]
     (is (= [["e1" (:id b1)] ["e2" "elsewhere"]]

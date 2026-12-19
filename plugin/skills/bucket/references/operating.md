@@ -81,7 +81,7 @@ In the REPL:
 (b/print b :out :stdout)                            ; logs, errors, meta and value
 (log/filter b :level [:gte :warning])               ; only warnings and worse
 (log/filter b :value [:eq #"--> app.billing"])      ; only calls into billing
-(bucket.spouts.reserve/summarize b)                 ; counts and value type
+(bucket.spouts.extra/summarize b)                 ; counts and value type
 ```
 
 Debugging a bad result in unfamiliar code: trace the namespaces involved,
@@ -117,7 +117,7 @@ What to alert on:
   request, a job run, a message). Error records are at level `error` in
   every structured format, and a failed job exits 1 with `:error-exit 1`.
 - **Error counts and rates:** `(count (spouts/drain-errors b))`, or
-  `(bucket.spouts.reserve/log-metrics b)` for counts per level and time
+  `(bucket.spouts.extra/log-metrics b)` for counts per level and time
   span. Emit these as metrics if the user has a metrics system.
 - **Skips:** `WARNING skipped ...` lines mean steps didn't run. A sudden
   rise points at an upstream failure.

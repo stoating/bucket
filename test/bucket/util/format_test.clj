@@ -50,6 +50,6 @@
   (is (str/includes? (format/pretty-text (vec (range 40))) "\n ") "long values break across lines"))
 
 (deftest filename
-  (is (= "job.edn" (format/filename "job" :ext "edn")))
-  (is (= "meta.edn" (format/filename nil :type "meta" :ext "edn")) "no name: named after its type")
-  (is (re-matches #"\d{15}-job\.edn" (format/filename "job" :timestamp? true :ext "edn"))))
+  (is (= "job.edn" (format/filename "job" {:ext "edn"})))
+  (is (= "meta.edn" (format/filename nil {:type "meta" :ext "edn"})) "no name: named after its type")
+  (is (re-matches #"\d{15}-job\.edn" (format/filename "job" {:timestamp? true :ext "edn"}))))

@@ -44,7 +44,7 @@
 (def ^:private step-monad
   "The Bucket monad a step's result is made in: exceptions left to
    `attempting`, so :throw-if lets them propagate."
-  (bucket-monad/monad-with {:op "step" :log-skip? false :catch? false}))
+  (bucket-monad/monad-with {:op "step" :catch? false}))
 
 (defn- output-logs
   "The log entries for the `lines` the function `fname` printed, at the
@@ -98,7 +98,7 @@
   "The Bucket monad a traced call runs in: silent skips, meta merged, and
    exceptions left to traced's :attempt (so :throw-if lets them
    propagate)."
-  (bucket-monad/monad-with {:op "trace" :log-skip? false :catch? false}))
+  (bucket-monad/monad-with {:op "trace" :catch? false}))
 
 (defn- traced-options
   "The options for monad.instrument/traced, for a call of step `f`, named

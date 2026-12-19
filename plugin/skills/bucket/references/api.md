@@ -20,7 +20,7 @@ Contents
 - `bucket.wrap`: wrap, wrap-ns
 - `bucket.log`: log, debug/info/warning/error/critical, filter, print
 - `bucket.spouts`: spill, drain-*, pour-in
-- `bucket.spouts.reserve`: serialize-bucket, summarize, log-metrics,
+- `bucket.spouts.extra`: serialize-bucket, summarize, log-metrics,
   collect-logs, collect-errors
 - `bucket.error`: handle, ?, reported?, thrown?, invalid?, misuse?
 - `bucket.export`: logs, errors, traces
@@ -38,7 +38,7 @@ Contents
          '[bucket.log.secret :as secret]    ; mark, flag-keys!
          '[bucket.log.limit :as limit]      ; size limits for logged values
          '[bucket.record :as record]        ; recording functions (wrap's and fill's :record-fn)
-         '[bucket.spouts.reserve :as reserve]
+         '[bucket.spouts.extra :as extra]
          '[bucket.error :as error]
          '[bucket.export :as export])
 ```
@@ -363,13 +363,13 @@ sequential → from's items then to's; set union; nil → the other; else
 `:logs`, `:errors`, `:meta` (also `:snapshot`), `:name`. Extend
 `bucket.spouts.pour/Pour` (`pour-value [from to]`) for your own types.
 
-## `bucket.spouts.reserve`
+## `bucket.spouts.extra`
 
-- `(reserve/serialize-bucket b & opts)`: EDN (default) or `:format :json`;
+- `(extra/serialize-bucket b & opts)`: EDN (default) or `:format :json`;
   `:out`, `:dir`, `:name`. Exceptions written as data; secrets redacted.
-- `(reserve/summarize b)`: `{:id :meta :log-count :error-count :value-type}`.
-- `(reserve/log-metrics b)`: counts per level, first/last timestamp, span.
-- `(reserve/collect-logs buckets)`, `(reserve/collect-errors buckets)`:
+- `(extra/summarize b)`: `{:id :meta :log-count :error-count :value-type}`.
+- `(extra/log-metrics b)`: counts per level, first/last timestamp, span.
+- `(extra/collect-logs buckets)`, `(extra/collect-errors buckets)`:
   every entry, tagged with its bucket id.
 
 ## `bucket.error`

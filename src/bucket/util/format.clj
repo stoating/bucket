@@ -2,11 +2,14 @@
   "Text formatting: log lines, error lists, file names, and readable names for
    functions (`fn-name`)."
   (:require [clojure.pprint :as pp]
-            [clojure.string :as str]
-            [bucket.util.defaults :as default])
+            [clojure.string :as str])
   (:import [java.time Instant]
            [java.time.format DateTimeFormatter]
            [java.time ZoneId]))
+
+(def spacing
+  "Spaces per nesting level (a log entry's :depth) in printed log lines."
+  4)
 
 (def date-text
   "Formatter for the timestamp at the start of a printed log line, in the
@@ -17,7 +20,7 @@
 (defn log-text
   "A log entry as one printed line: its time, its level, then its message
    indented by its :indent spaces (bucket.log/indented), else
-   bucket.util.defaults/spacing per nesting level (:depth). Continuation lines of a
+   `spacing` per nesting level (:depth). Continuation lines of a
    multi-line message line up under its start."
   [{:keys [depth time level value indent]}]
   (let [instant (if (instance? Long time)
@@ -25,7 +28,7 @@
                   time)
         timestamp (.format date-text instant)
         log-level (str/upper-case (name level))
-        spaces (str/join (repeat (or indent (* (or depth 0) default/spacing)) " "))
+        spaces (str/join (repeat (or indent (* (or depth 0) spacing)) " "))
         prefix (format "%s - %-8s:%s" timestamp log-level spaces)
         ;; continuation lines of a multi-line message line up under its start
         continuation (->> " "
@@ -52,37 +55,17 @@
   [instant]
   (.format file-date instant))
 
-(defn filename-timestamp
-  "Generate a timestamp string for filenames using the standard format."
-  []
-  (timestamp-text (Instant/now)))
-
 (defn filename
-  "Generate a filename string using timestamp, name, and formatting options.
-
-   Invocation styles:
-   - Positional mode (odd arity): first argument is treated as the `:name`
-     and the remaining args must be keyword pairs.
-   - Keyword mode   (even arity): all arguments are interpreted as keyword
-     pairs, allowing `:name` to be omitted entirely.
-
-   Recognised keyword options:
-   - :name        -> base filename without extension
-   - :timestamp?  -> prepend timestamp when true (default false)
-   - :type        -> fallback base name when no name/timestamp supplied (default \"file\")
-   - :ext         -> file extension without dot (default \"txt\")"
-  [& args]
-  (let [kw-args (if (odd? (count args))
-                  (apply hash-map :name (first args) (rest args))
-                  (apply hash-map args))
-        {:keys [name timestamp? type ext]
-         :or {timestamp? false type "file" ext "txt"}} kw-args
-        ts (when timestamp? (filename-timestamp))]
-    (cond
-      (and ts name) (str ts "-" name "." ext)
-      ts (str ts "." ext)
-      name (str name "." ext)
-      :else (str type "." ext))))
+  "A file name: <timestamp>-<name>.<ext>, the timestamp only when
+   `timestamp?`, and `type` in place of a missing name (\"meta.edn\")."
+  [name {:keys [timestamp? type ext]}]
+  (let [ts (when timestamp? (timestamp-text (Instant/now)))]
+    (str (cond
+           (and ts name) (str ts "-" name)
+           ts ts
+           name name
+           :else type)
+         "." ext)))
 
 (def ^:private java-method-piece
   ;; Clojure 1.12 compiles a method value like Math/abs or String/.toUpperCase

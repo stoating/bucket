@@ -41,15 +41,6 @@
       (opts/check-choice! fn-name :out modes (:out options)))
     options))
 
-(defn file-args
-  "The file options given in `opts` (:dir, :name, :timestamp?) as keyword
-   arguments for a ->file function. Options left out (nil) are not passed, so
-   the ->file defaults apply."
-  [opts]
-  (->> (select-keys opts [:dir :name :timestamp?])
-       (remove (fn [[_ v]] (nil? v)))
-       (apply concat)))
-
 (defn labeled-name
   "The base file name for one part written next to others (`label`, e.g.
    \"logs\"): <name>-<label>, so the parts of one bucket don't overwrite
@@ -100,7 +91,7 @@
    - :type, :ext  the fallback name and the extension"
   [text {:keys [dir bucket-name default-dir base timestamp? type ext]}]
   (let [chosen-dir (output-dir dir bucket-name default-dir)
-        filename (format/filename base :timestamp? (not (false? timestamp?)) :type type :ext ext)]
+        filename (format/filename base {:timestamp? (not (false? timestamp?)) :type type :ext ext})]
     (write-text! (str chosen-dir "/" filename) text)))
 
 (defn emit!
@@ -130,8 +121,9 @@
    stdout (under :header) and/or write it to the file `naming` names (see
    `write-file!`), per the :out mode of `options` (default :both) and its file
    options :dir, :name and :timestamp?. `naming` may hold :file-text (the
-   file's text from `text`, default as it is) and :announce (\"Bucket\":
-   print \"Bucket written to: <path>\"). Nothing at all when `text` is nil."
+   file's text from `text`, default as it is) and :announce (\"Bucket written
+   to\": print \"Bucket written to: <path>\"). Nothing at all when `text` is
+   nil."
   [text {:keys [out dir timestamp?] :or {out :both}} {:keys [header file-text announce] :as naming}]
   (when (some? text)
     (emit! out
@@ -140,4 +132,4 @@
              (let [path (write-file! ((or file-text identity) text)
                                      (assoc naming :dir dir :timestamp? timestamp?))]
                (when announce
-                 (println (str announce " written to: " path))))))))
+                 (println (str announce ": " path))))))))

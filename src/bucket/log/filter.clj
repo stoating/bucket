@@ -5,9 +5,16 @@
    `keep-matching`. Each filter function here takes the log vector, a
    comparison and a target, and returns the kept entries as a vector."
   (:refer-clojure :exclude [time])
-  (:require [bucket.opts :as opts]
-            [bucket.util.time :as time])
+  (:require [bucket.opts :as opts])
   (:import [java.time Instant]))
+
+(defn- ->millis
+  "An Instant or a number of epoch millis as a long; nil for anything else."
+  [t]
+  (cond
+    (instance? Instant t) (inst-ms t)
+    (number? t) (long t)
+    :else nil))
 
 (def ^:private level-order
   {:debug 0 :info 1 :warning 2 :error 3 :critical 4})
@@ -57,9 +64,9 @@
   "Entries whose :time compares to `value` (an Instant or epoch millis; nil
    means now) per `type` (:lte, :gte, :eq). Entries without a time are dropped."
   [logs type value]
-  (let [target (or (time/->millis value) (inst-ms (Instant/now)))]
+  (let [target (or (->millis value) (inst-ms (Instant/now)))]
     (filterv (fn [entry]
-               (when-let [entry-ms (time/->millis (:time entry))]
+               (when-let [entry-ms (->millis (:time entry))]
                  (compares? type entry-ms target)))
              logs)))
 

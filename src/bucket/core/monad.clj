@@ -29,8 +29,8 @@
    `instrument` and `traced` work on buckets; bucket.wrap/wrap is built on
    `traced`.
 
-   The Bucket type lives in bucket.core.type, the step machinery (absorbing a
-   step's result, skipping, collecting) in bucket.core.step."
+   The Bucket type lives in bucket.core.type, the step machinery (continuing with a
+   step's result, skipping, combining) in bucket.core.step."
   (:require [bucket.core.step :as step]
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
@@ -64,7 +64,7 @@
   (-> bucket
       (assoc :errors [])
       (cond-> (and log-recovery? (not (type/failed? ret))) (step/log-recovered errors))
-      (step/absorb ret meta-strategy)))
+      (step/continue-with ret meta-strategy)))
 
 (defn- recover-with
   "catch-error for Buckets: `bucket` unchanged when it didn't fail, else
@@ -80,14 +80,6 @@
         (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
         :else (replace-failure bucket ret errors meta-strategy log-recovery?)))))
 
-(defn- call-step
-  "Call bind's step `f` on `x`: protected (exceptions become errors) when
-   `catch?` is true, else exceptions propagate; `catch?` may also be an
-   :throw-if predicate (see bucket.core.type/attempt-fn). A non-bucket return
-   is an error either way."
-  [op catch? f x]
-  (step/call-step op f x catch?))
-
 (defn- log-entry-options
   "What tell was given, as options for bucket.log.entry/append: a message,
    or a map with :value (the message), :level, :depth and
@@ -95,15 +87,15 @@
   [entry]
   (if (map? entry) entry {:value entry}))
 
-(defrecord BucketMonad [meta-strategy on-failure op log-skip? catch? log-recovery?]
+(defrecord BucketMonad [meta-strategy on-failure op warn-on-skip? catch? log-recovery?]
   m/Monad
   (pure [_ v]
     (type/make op {:value v}))
   (bind [_ bucket f]
     (if (step/proceed? bucket on-failure)
-      (let [result (call-step op catch? f (:value bucket))]
-        (step/absorb bucket result meta-strategy))
-      (step/skip bucket op f log-skip?)))
+      (let [result (step/call-step op f (:value bucket) catch?)]
+        (step/continue-with bucket result meta-strategy))
+      (step/skip bucket op f warn-on-skip?)))
 
   error/MonadError
   (throw-error [_ error]
@@ -119,9 +111,22 @@
          log-entry-options
          (log-entry/append (type/make op {})))))
 
-(def ^:private bare-options
-  "The configuration of the bare Bucket monad."
-  {:meta-strategy :merge :on-failure :skip :op "bind" :log-skip? false :catch? true :log-recovery? false})
+(def ^:private defaults
+  {:meta-strategy :merge :on-failure :skip :op "bind" :warn-on-skip? false :catch? true :log-recovery? false})
+
+(defn monad-with
+  "A Bucket monad configured with:
+   - :meta-strategy  how bind combines meta (default :merge, see bucket.core.strategy)
+   - :on-failure     :skip (default) | :continue | [:continue-if pred], see
+                     bucket.core.step/proceed?
+   - :op             the operation named in skip logs and error messages
+   - :warn-on-skip?  log a :warning for each step skipped because the bucket
+                     failed (default false)
+   - :catch?         bind catches exceptions thrown by a step (default true);
+                     false lets them propagate, a predicate is a :throw-if
+   - :log-recovery?  catch-error logs what it recovered from (default false)"
+  [options]
+  (map->BucketMonad (merge defaults options)))
 
 (def instance
   "The bare Bucket monad: skips failed buckets silently, merges meta, and
@@ -132,21 +137,7 @@
    - catch-error: the handler gets the errors vector (see `recover`)
    - tell: a new bucket holding nil and one log entry; the entry is a message
      or a map of bucket.log.entry/append options"
-  (map->BucketMonad bare-options))
-
-(defn monad-with
-  "A Bucket monad configured with:
-   - :meta-strategy  how bind combines meta (default :merge, see bucket.core.strategy)
-   - :on-failure     :skip (default) | :continue | [:continue-if pred], see
-                     bucket.core.step/proceed?
-   - :op             the operation named in skip logs and error messages
-   - :log-skip?      log skipped steps (default true; the bare `instance`
-                     and wrap's internal one don't)
-   - :catch?         bind catches exceptions thrown by a step (default true);
-                     false lets them propagate
-   - :log-recovery?  catch-error logs what it recovered from (default false)"
-  [options]
-  (map->BucketMonad (merge bare-options {:log-skip? true} options)))
+  (monad-with {}))
 
 (defn- fail-fast-monad
   "The plain Bucket monad that :fail-fast? true runs on: `instance`, naming
@@ -154,7 +145,7 @@
    a :throw-if predicate)."
   ([op] (fail-fast-monad op true))
   ([op catch?]
-   (monad-with {:op op :log-skip? false :catch? catch?})))
+   (monad-with {:op op :catch? catch?})))
 
 ;;; extended operations
 
@@ -209,7 +200,7 @@
               :or {meta :merge on-failure :skip}
               :as options}]
    (step/check-options! "pass" #{:meta :on-failure} options)
-   (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass"})
+   (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass" :warn-on-skip? true})
            bucket f)))
 
 (defn fmap
@@ -218,7 +209,7 @@
   ;; the skip is handled here so its log names f, not fmap's inner step
   (if (type/failed? bucket)
     (step/skip bucket "stir-in" f true)
-    (m/fmap (monad-with {:op "stir-in"}) f bucket)))
+    (m/fmap (monad-with {:op "stir-in" :warn-on-skip? true}) f bucket)))
 
 (defn join
   "join for Buckets; a value that isn't a bucket fails it: bucket/consolidate."
@@ -228,7 +219,7 @@
    (step/check-options! "consolidate" #{:meta} options)
    (cond
      (type/failed? bucket) bucket
-     (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate"}) bucket)
+     (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate" :warn-on-skip? true}) bucket)
      :else (type/fail bucket (error-entry/misuse
                               (str "consolidate: the value is " (type/type-name (:value bucket))
                                    ", not a bucket, so there is nothing to flatten. Consolidate a"
@@ -349,7 +340,7 @@
   "Left-to-right Kleisli composition of one or more steps:
    ((>> f g h) x) = (bind (bind (f x) g) h). bucket/brigade."
   [f & more]
-  (reduce (partial m/>=> (monad-with {:op "pass"}))
+  (reduce (partial m/>=> (monad-with {:op "pass" :warn-on-skip? true}))
           (fn [x] (step/call-step "brigade" f x))
           more))
 
@@ -359,19 +350,19 @@
   ([buckets]
    (sequence-m buckets {}))
   ([buckets options]
-   (step/check-collect-opts! "gather" options)
+   (step/check-combine-opts! "gather" options)
    (if (:fail-fast? options)
      (do (step/check-buckets! "gather" (vec buckets))
          (m/sequence-m (fail-fast-monad "gather") buckets))
-     (step/collect "gather" buckets options))))
+     (step/combine "gather" buckets options))))
 
 (defn map-m
   "mapM for Buckets, each call protected like a bind step: bucket/gather-with."
   ([f xs]
    (map-m f xs {}))
   ([f xs options]
-   (step/check-collect-opts! "gather-with" options)
+   (step/check-combine-opts! "gather-with" options)
    (let [call (fn [x] (step/call-step "gather-with" f x))]
      (if (:fail-fast? options)
        (m/map-m (fail-fast-monad "gather-with") call xs)
-       (step/collect "gather-with" (mapv call xs) options)))))
+       (step/combine "gather-with" (mapv call xs) options)))))

@@ -1,7 +1,7 @@
 (ns bucket.spouts.serialize-bucket-test
   "Tests for bucket spouts serialize-bucket function."
   (:require [bucket :as bucket]
-            [bucket.spouts.reserve :as spouts]
+            [bucket.spouts.extra :as spouts]
             [bucket.log.entry :as log-entry]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [clojure.java.io :as io]
