@@ -44,9 +44,7 @@
 ;;; the instance
 
 (defn- caught-entry
-  "What throw-error records for `error`: an exception as a caught entry,
-   :thrown or :invalid (monad.instrument throws the exceptions it caught),
-   anything else as is."
+  "What throw-error records for `error`: an exception as a caught entry, anything else as is."
   [error]
   (if (instance? Throwable error)
     (error-entry/caught error)
@@ -57,9 +55,7 @@
                            (type/type-name ret))))
 
 (defn- replace-failure
-  "`bucket` continued with the recovery handler's bucket `ret` in place of its
-   `errors`. When `log-recovery?` and `ret` succeeded, an :info log names what
-   was recovered from."
+  "`bucket` continued with the handler's bucket `ret` in place of `errors`, logging the recovery when `log-recovery?`."
   [bucket ret errors meta-strategy log-recovery?]
   (-> bucket
       (assoc :errors [])
@@ -67,9 +63,8 @@
       (step/continue-with ret meta-strategy)))
 
 (defn- recover-with
-  "catch-error for Buckets: `bucket` unchanged when it didn't fail, else
-   continued with the bucket (handler errors) returns. A handler that throws
-   or returns a non-bucket adds that error to the original ones."
+  "catch-error for Buckets. A handler that throws or returns a non-bucket
+   adds that error to the original ones."
   [bucket handler meta-strategy log-recovery?]
   (if-not (type/failed? bucket)
     bucket
@@ -81,9 +76,7 @@
         :else (replace-failure bucket ret errors meta-strategy log-recovery?)))))
 
 (defn- log-entry-options
-  "What tell was given, as options for bucket.log.entry/append: a message,
-   or a map with :value (the message), :level, :depth and
-   :check-secrets?."
+  "What tell was given (a message or a map), as bucket.log.entry/append options."
   [entry]
   (if (map? entry) entry {:value entry}))
 
@@ -140,9 +133,7 @@
   (monad-with {}))
 
 (defn- fail-fast-monad
-  "The plain Bucket monad that :fail-fast? true runs on: `instance`, naming
-   `op` in error messages; exceptions handled per `catch?` (true, false or
-   a :throw-if predicate)."
+  "The plain Bucket monad that :fail-fast? true runs on, naming `op` in errors."
   ([op] (fail-fast-monad op true))
   ([op catch?]
    (monad-with {:op op :catch? catch?})))
@@ -164,16 +155,14 @@
   "The first argument is always the value: to grab nil with options, write (grab nil :errors [...])")
 
 (defn- lone-map-message
-  "The error message for a single map after grab's value, which could be
-   meant as the options or as a mistake for (grab nil :meta {...})."
+  "The error for a lone map after grab's value: options, or (grab nil :meta {...})?"
   [value]
   (str "grab: options after the value come in key/value pairs, got one map after "
        (if (keyword? value) (pr-str value) "the value")
        ". Write (grab x :meta {...}); to grab nil with options, write (grab nil :meta {...})"))
 
 (defn- options-map
-  "The keyword options after pure's `value` as a map; throws when they don't
-   come in pairs (a lone map included) or include :value."
+  "The keyword options after pure's `value` as a map; throws when unpaired or given :value."
   [value options]
   (when (opts/lone-map? options)
     (throw (ex-info (lone-map-message value) {:fn "grab"})))
@@ -192,8 +181,7 @@
         (type/make "grab"))))
 
 (defn bind
-  "bind (>>=) for Buckets, with skip logs and :meta, :on-failure: bucket/pass,
-   which documents them."
+  "bucket/pass: bind (>>=) for Buckets, with skip logs, :meta and :on-failure."
   ([bucket f]
    (bind bucket f {}))
   ([bucket f {:keys [meta on-failure]
@@ -246,17 +234,15 @@
           (step/invoke f call {:meta meta :op op :catch? (or throw-if true)}))))))
 
 (defn lift
-  "liftM for Buckets, continuing the first argument: bucket/bucketize, which
-   documents the options."
+  "bucket/bucketize: liftM for Buckets, continuing the first argument."
   ([f]
    (lift f {}))
   ([f options]
    (lift-as "bucketize" f options)))
 
 (defn- check-when!
-  "recover's :when must be a function. A keyword is refused even though it can
-   be called: `:when :reported` would look up :reported in each entry and never
-   match."
+  "Throw unless recover's :when is a function. A keyword is refused: :when
+   :reported would look up :reported in each entry and never match."
   [op pred]
   (when-not (fn? pred)
     (throw (ex-info (str op ": :when must be a function of one error entry, such as "
@@ -270,8 +256,7 @@
       (every? pred (:errors bucket))))
 
 (defn recover
-  "catchError for Buckets, with :when and a log of what was recovered from:
-   bucket/recover, which documents them."
+  "bucket/recover: catchError for Buckets, with :when and a log of the recovery."
   ([bucket f]
    (recover bucket f {}))
   ([bucket f {:keys [meta] :or {meta :merge} :as options}]
@@ -288,8 +273,7 @@
   #{:explain :message})
 
 (defn- not-a-function-error
-  "The ex-info thrown when check's `what` (\"the predicate\", \":explain\")
-   can't be called."
+  "The ex-info for check's `what` (\"the predicate\", \":explain\") not being callable."
   [what x]
   (ex-info (str "check: " what " must be a function of the value, got " (type/type-name x))
            {:fn "check"}))
@@ -305,9 +289,7 @@
                                 {:fn "check" :option :message}))))})
 
 (defn- rejection
-  "The :invalid entry for `value`, which `valid?` rejected: the :message
-   option, or a message naming valid?; the :explain option's result as its
-   :data."
+  "The :invalid entry for a `value` that `valid?` rejected."
   [valid? value {:keys [explain message]}]
   (error-entry/invalid (or message (str "check failed: " (format/fn-name valid?)))
                        (when explain (explain value))))
@@ -319,8 +301,7 @@
     (rejection valid? value options)))
 
 (defn check
-  "Fail the bucket when `valid?` rejects its value: bucket/check, which
-   documents the options."
+  "bucket/check: fail the bucket when `valid?` rejects its value."
   ([bucket valid?]
    (check bucket valid? {}))
   ([bucket valid? options]
@@ -337,16 +318,14 @@
          :else bucket)))))
 
 (defn >>
-  "Left-to-right Kleisli composition of one or more steps:
-   ((>> f g h) x) = (bind (bind (f x) g) h). bucket/brigade."
+  "bucket/brigade: ((>> f g h) x) = (bind (bind (f x) g) h)."
   [f & more]
   (reduce (partial m/>=> (monad-with {:op "pass" :warn-on-skip? true}))
           (fn [x] (step/call-step "brigade" f x))
           more))
 
 (defn sequence-m
-  "sequence for Buckets, looking at every input (or, with :fail-fast?, the
-   plain monad's): bucket/gather, which documents the options."
+  "bucket/gather: sequence for Buckets, looking at every input unless :fail-fast?."
   ([buckets]
    (sequence-m buckets {}))
   ([buckets options]

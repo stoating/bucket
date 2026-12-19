@@ -1,15 +1,8 @@
 (ns bucket.export.otel
-  "OpenTelemetry's JSON encoding of OTLP (the format of the collector's
-   otlpjsonfile receiver and file exporter): records (bucket.export.record)
-   as a logs document, and the calls of bucket.export.span as a traces
-   document. Each document is one JSON object, written on one line.
-
-   Log records have a severityNumber (debug 5, info 9, warning 13, error 17,
-   critical 21), the message as body, and bucket's fields as attributes;
-   errors use the semantic conventions' exception.* attributes. Spans are
-   INTERNAL; a failed call has status ERROR with its description, and the
-   entries logged inside a call are its events. Times are nanoseconds since
-   the epoch, written as strings, as OTLP JSON does for 64-bit numbers."
+  "OpenTelemetry's OTLP JSON encoding (what the collector's otlpjsonfile
+   receiver reads): records as a logs document, a bucket's spans as a traces
+   document, each one JSON object on one line. Times are nanoseconds as
+   strings, as OTLP JSON writes 64-bit numbers."
   (:require [bucket.export.json-lines :as json-lines]))
 
 (def ^:private severity-numbers
@@ -22,8 +15,7 @@
 (def ^:private status-error-code 2)
 
 (def ^:private service-name
-  "The service.name resource attribute: OpenTelemetry's name for a service
-   that wasn't given one."
+  "The service.name resource attribute: OpenTelemetry's name for an unnamed service."
   "unknown_service")
 
 (defn nanos
@@ -32,8 +24,7 @@
   (str (* millis 1000000)))
 
 (defn attribute
-  "An OTLP key/value attribute; nil when the value is nil. Integers are
-   written as strings, as OTLP JSON does for int64."
+  "An OTLP key/value attribute, nil for a nil value; integers as strings (int64)."
   [k v]
   (when (some? v)
     {:key k
@@ -138,8 +129,7 @@
                      :status (status error)))
 
 (defn- root-span
-  "The bucket itself as the root span: its own events, an exception event
-   per error, and status ERROR when it failed."
+  "The bucket as the root span: its events, an exception event per error, ERROR when it failed."
   [trace-id bucket-identity {:keys [span-id name start end events]} errors failure]
   (json-lines/object :traceId trace-id
                      :spanId span-id
@@ -155,11 +145,8 @@
                      :status (status failure)))
 
 (defn traces-document
-  "The spans of a bucket as an OTLP traces document: the root span, then
-   the calls in the order they started. `walked` is bucket.export.span/walk's
-   result, `errors` the bucket's errors as export fields
-   (bucket.export.record/error-fields), `failure` the description of why it
-   failed, or nil."
+  "A bucket's spans as an OTLP traces document, from span/walk's result
+   `walked`, its `errors` as export fields and its `failure` description."
   [bucket-identity walked errors failure]
   (let [trace-id (:trace-id walked)]
     {:resourceSpans [{:resource resource

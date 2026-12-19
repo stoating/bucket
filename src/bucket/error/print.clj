@@ -1,6 +1,5 @@
 (ns bucket.error.print
-  "Error entries as the text bucket.error/handle and spill print, and how
-   their file is named; exiting on errors."
+  "Error entries as the text bucket.error/handle and spill print, and how their file is named."
   (:require [bucket.error.entry :as entry]
             [bucket.export :as export]
             [bucket.util.output :as output]
@@ -24,8 +23,7 @@
     (System/exit status)))
 
 (defn- detail-lines
-  "The indented lines under an error's heading: where it came from, its
-   cause, its data and ex-data (redacted), and its stack trace."
+  "The indented lines under an error's heading: origin, cause, data, ex-data, stack trace."
   [{:keys [exception message data bucket] :as e}]
   (let [cause (some-> exception
                       ex-cause)]
@@ -50,8 +48,7 @@
       (conj (str "  stacktrace:\n" (str/trimr (entry/stacktrace e)))))))
 
 (defn- heading
-  "The first line of error `i` (0-based) of `n`: its number, its kind when it
-   has one, and its description: \"error 1/2 (thrown): ExceptionInfo: boom\"."
+  "An error's first line: \"error 1/2 (thrown): ExceptionInfo: boom\"."
   [n i e]
   (str "error " (inc i) "/" n
        (when-let [kind (:kind e)]
@@ -74,9 +71,7 @@
          (str/join "\n"))))
 
 (defn text
-  "What is printed for the errors of `sink` in `error-format`: :text (the
-   human-readable report), or a structured format of bucket.export (JSON
-   lines); nil when there are no errors."
+  "The errors of `sink` as printed in `error-format` (:text or JSON lines); nil when there are none."
   [sink error-format]
   (if (= :text error-format)
     (errors-text (entry/errors-of sink))
@@ -86,18 +81,14 @@
              (str/join "\n"))))
 
 (defn- file-naming
-  "How the errors' file is named in `error-format`: <name>.err for :text,
-   <name>-errors.jsonl for JSON lines, which may share a directory with the
-   logs' JSON lines. :type names the file when there is no name."
+  "<name>.err for :text, <name>-errors.jsonl for JSON lines (which may share the logs' directory)."
   [name error-format]
   (if (= :text error-format)
     {:base name :type "error" :ext "err"}
     {:base (output/labeled-name name "errors") :type "errors" :ext "jsonl"}))
 
 (defn naming
-  "How the file of `sink`'s errors in `error-format` is named and written (see
-   bucket.util.output/print-part!): ./errors, or out/<bucket-name> for a named
-   bucket; the text ends with a newline."
+  "print-part!'s naming for `sink`'s errors: ./errors, or out/<bucket-name> for a named bucket."
   [sink name error-format]
   (merge {:bucket-name (output/sink-name sink)
           :default-dir "errors"

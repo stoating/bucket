@@ -1,16 +1,7 @@
 (ns bucket.export.span
-  "A bucket's traced calls as spans. The --> and <-- entries of wrap and fill
-   carry a :call marker (see bucket.log.entry/call-marker); walking the logs
-   in order with a stack of open calls rebuilds the call tree.
-
-   A bucket is one trace: its root span covers all its logs, each traced
-   call is a child span of the call it was made in, and every other entry
-   belongs to the innermost call open when it was logged (or the root).
-
-   Ids follow OpenTelemetry: the trace id is 16 bytes (the bucket's ULID is
-   16 bytes, so it is used as it is), a span id 8 bytes, both as lowercase
-   hex. Span ids are derived from the trace id and the entry's position, so
-   exporting the same bucket twice gives the same ids."
+  "A bucket's traced calls as spans, rebuilt from the :call markers of the
+   --> and <-- entries. A bucket is one trace; span ids derive from the
+   trace id and the entry's position, so exporting twice gives the same ids."
   (:import [java.security MessageDigest]))
 
 ;;; ids
@@ -46,24 +37,21 @@
          (apply str))))
 
 (defn trace-id
-  "The trace id of the bucket with id `bucket-id`: its ULID as hex, or a hash
-   of the id when it isn't a ULID."
+  "The trace id of a bucket: its ULID as hex, or a hash of a non-ULID id."
   [bucket-id]
   (if (ulid? bucket-id)
     (ulid-hex bucket-id)
     (digest-hex 16 (str bucket-id))))
 
 (defn span-id
-  "The span id for position `place` (an entry index, or :root) in the trace
-   `trace-id`."
+  "The span id for position `place` (an entry index, or :root) in trace `trace-id`."
   [trace-id place]
   (digest-hex 8 (str trace-id "/" place)))
 
 ;;; walking the logs
 
 (defn- millis
-  "An entry's time as epoch millis (entries hold millis; an Instant also
-   works)."
+  "An entry's time as epoch millis."
   [time]
   (if (instance? java.time.Instant time) (inst-ms time) time))
 
@@ -110,8 +98,7 @@
         (update :stack pop))))
 
 (defn- exit
-  "Close the call `entry` ends. Calls opened inside it that never logged
-   their own <-- are closed with it."
+  "Close the call `entry` ends, and the calls opened inside it that never logged a <--."
   [state entry]
   (let [fname (get-in entry [:call :fn])
         time (millis (:time entry))
@@ -160,15 +147,8 @@
     (recur (close-top state time nil) time)))
 
 (defn walk
-  "The spans of a bucket, from its id, name and logs:
-
-   {:trace-id \"…\"
-    :root     {:span-id :name :start :end :events}  ; the bucket itself
-    :calls    [{:span-id :parent-id :name :start :end :events :error} …]
-    :owners   [span-id …]}                         ; for each log entry, its span
-
-   Times are epoch millis; :error is the description of a failed call, or
-   nil. `now` (millis) is used for a bucket without logs."
+  "The spans of a bucket: {:trace-id :root :calls :owners}, :owners naming
+   each log entry's span. `now` stands in for the times of a bucket without logs."
   [bucket-id bucket-name logs now]
   (let [trace (trace-id bucket-id)
         root-id (span-id trace :root)

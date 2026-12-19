@@ -1,52 +1,9 @@
 (ns bucket.wrap.trace
-  "Trace existing code without changing it.
-
-   `wrap` changes a function's contract (it returns a bucket), so it can't be
-   dropped into code that expects the original function. Funneling keeps
-   the contract: a traced function takes and returns plain values and
-   throws exactly what it threw before. Its calls are only recorded while a
-   function runs under `fill`, which returns a Bucket holding that
-   function's value and the trace of every traced call made while it
-   ran:
-
-   ```clojure
-   (trace! #'my.app/total #'my.app/report)   ; or (trace! 'my.app)
-   (report [1 2 3])                           ; => \"total=6\", nothing recorded
-   (fill (fn [] (report [1 2 3])))            ; => Bucket, value \"total=6\"
-   ;;   --> my.app/report
-   ;;       args: [[1 2 3]]
-   ;;       --> my.app/total
-   ;;           args: [[1 2 3]]
-   ;;           returning: 6
-   ;;       <-- my.app/total (my.app/report)
-   ;;       returning: \"total=6\"
-   ;;   <-- my.app/report
-   (untrace!)
-   ```
-
-   Inside `fill`, exceptions keep propagating through your code as before
-   (so its own try/catch still works); the trace records where they were
-   thrown. An exception that escapes the function given to `fill` becomes the bucket's
-   error.
-
-   Code written for bucket is traced as `wrap` traces it: a traced
-   function that returns a bucket gets the call's lines (-->, args:, its
-   own log lines, returning: its value or <-- with its errors) in that
-   bucket, so they stay in order as it is poured on. A bucket the function
-   given to `fill` returns is poured in. Lines from calls returning plain
-   values join the next bucket a top-level call returns, or come first.
-   Printed output is captured into the trace.
-
-   The trace travels into `future`, `pmap` and other code that conveys
-   bindings; calls on other threads, and calls outside `fill`, run the
-   original function after one check.
-
-   Limits of the approach (it works by replacing the var's function):
-   - only calls through the var are seen: not inlined functions (`+`, `inc`,
-     most of clojure.core), code compiled with direct linking, `letfn` or
-     local functions
-   - macros, multimethods and protocol methods are skipped
-   - tracing is global (every thread sees the traced function)"
+  "Tracing existing code without changing it: trace! replaces a var's
+   function with one that records its calls, but only while `fill` runs;
+   elsewhere it calls the original. The public docs are bucket/trace!,
+   bucket/fill and docs/trace.md. It works by replacing the var's function,
+   so only calls through the var are seen, and tracing is global."
   (:require [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
             [bucket.core.step :as step]
@@ -57,21 +14,17 @@
 ;;; the trace being collected
 
 (def ^:dynamic *trace*
-  "While a `fill` block runs: {:logs (atom [...]), :opts {...},
-   :record-fn f or nil, :seen (atom #{throwables already recorded})}. nil
-   otherwise."
+  "While `fill` runs: {:logs (atom), :opts, :record-fn, :seen (atom of throwables recorded)}."
   nil)
 
 (defn- record!
-  "Append a log entry, made from bucket.log.entry/append's `options`, to the
-   trace."
+  "Append a log entry (bucket.log.entry/append `options`) to the trace."
   [{:keys [logs]} options]
   (when options
     (swap! logs entry/append options)))
 
 (defn- record-value!
-  "Record the raw args: or printed entry `raw` as the trace's recording
-   function keeps it."
+  "Record the raw args: or printed entry `raw` through the trace's recording function."
   [trace raw]
   (record! trace (recorder/or-unloggable raw (fn [] (recorder/recorded (:record-fn trace) raw)))))
 
@@ -82,8 +35,7 @@
     (recorder/or-unloggable raw (fn [] (recorder/return-data (:record-fn trace) view raw value)))))
 
 (defn- first-sighting!
-  "True the first time this trace sees `t`. An exception passing up through
-   several traced calls is reported once, where it was thrown."
+  "True the first time the trace sees `t`, so an exception is reported once, where it was thrown."
   [trace t]
   (let [[seen-before _] (swap-vals! (:seen trace) conj t)]
     (not (contains? seen-before t))))
@@ -104,8 +56,7 @@
   (record! trace (assoc (recorder/exit-entry place fname (throw-text t)) :threw? true)))
 
 (defn- earlier-part
-  "The longest start of `ret`'s logs or errors (`k`) that a bucket among
-   `args` already held: what the call didn't add."
+  "The start of `ret`'s `k` (:logs or :errors) a bucket among `args` already held."
   [k args ret]
   (let [all (vec (k ret))]
     (->> args
@@ -130,13 +81,8 @@
     (subvec before (min from (count before)))))
 
 (defn- bucket-returned
-  "A traced call returned the bucket `ret`: the same bucket, with the call
-   recorded in its logs as wrap records it. After what a bucket among the
-   args already held: the --> and args: lines and anything printed or
-   called inside (taken out of the trace), the log lines the call added,
-   then returning: its value, or the <-- line naming its new errors. A call
-   at the top also takes the trace recorded before it, so it all stays in
-   order once the bucket is poured into the next."
+  "A traced call returned bucket `ret`: the call's lines recorded in its logs,
+   after what the args already held, so they stay in order once it is poured on."
   [trace {:keys [body-depth caller caller-returns entered-at] :as place} fname view args ret]
   (let [logs (vec (:logs ret))
         earlier (earlier-part :logs args ret)
@@ -155,12 +101,8 @@
                              closing))))
 
 (defn- traced-call
-  "Run (apply f args) recording the call in `trace` as wrap records it (see
-   bucket.wrap.recorder): the --> entry at the caller's depth; the args,
-   anything printed, nested calls and the return value (or what was thrown)
-   one level deeper; then the <-- entry. A call returning a bucket is
-   recorded in that bucket (see `bucket-returned`). Exceptions are rethrown
-   unchanged. `view` is the function's view of its value, or nil."
+  "Run (apply f args), recording the call in `trace` as wrap does (see
+   bucket.wrap.recorder). Exceptions are rethrown unchanged."
   [trace fname view f args]
   (let [{:keys [body-depth caller-returns] :as place} (assoc (recorder/layout [])
                                                              :entered-at (count @(:logs trace)))]
@@ -184,16 +126,14 @@
 (defonce ^:private tracing (atom {}))
 
 (def ^:private tracer-namespaces
-  "bucket's own namespaces loaded by the time this one is: the code that runs
-   while a call is being recorded. Funneling them would trace the tracer."
+  "bucket's and monad's namespaces: the code that runs while recording, which must not be traced."
   (into #{'bucket 'monad}
         (comp (map ns-name)
               (filter (fn [ns-sym] (re-matches #"(bucket|monad)\..*" (str ns-sym)))))
         (all-ns)))
 
 (defn- own-namespace?
-  "True for namespaces that must not be traced: the tracer's own code and
-   anything under clojure.*."
+  "Namespaces that must not be traced: the tracer's own and clojure.*."
   [ns-sym]
   (or (contains? tracer-namespaces ns-sym)
       (str/starts-with? (str ns-sym) "clojure.")))
@@ -216,9 +156,7 @@
              not))))
 
 (defn- traced-fn
-  "The function a traced var holds: records calls inside `fill`,
-   else calls the original `f`. Named after the var (:name metadata), so
-   wrap and the <-- lines still show the var's name."
+  "The function a traced var holds, named after the var so <-- lines show its name."
   [v f]
   (let [fname (var-name v)]
     (with-meta
@@ -240,8 +178,7 @@
       vals))
 
 (defn- traceable-vars-of
-  "The traceable vars of namespace `t`. Throws for bucket's own
-   namespaces and clojure.*."
+  "The traceable vars of namespace `t`; throws for the tracer's own namespaces."
   [t]
   (let [ns-sym (ns-name (the-ns t))]
     (when (own-namespace? ns-sym)
@@ -253,8 +190,7 @@
          (filter traceable?))))
 
 (defn- target->vars
-  "The vars a target of `trace!` names: a var, or the traceable
-   vars of a namespace (symbol or object)."
+  "The vars a target of `trace!` names: a var, or a namespace's traceable vars."
   [t]
   (cond
     (var? t) [t]
@@ -285,8 +221,7 @@
   v)
 
 (defn trace!
-  "Funnel `targets` (vars or namespaces) so their calls are recorded inside
-   `fill`: bucket/trace!."
+  "bucket/trace!: funnel `targets` (vars or namespaces) so `fill` records their calls."
   [& targets]
   (->> targets
        (mapcat target->vars)
@@ -295,8 +230,7 @@
        (mapv trace-var!)))
 
 (defn- restorable-vars
-  "The vars `untrace!` may restore for a target: the var itself, or every
-   var of a namespace (only the traced ones are restored)."
+  "The vars `untrace!` may restore for a target: the var, or every var of a namespace."
   [target]
   (if (var? target)
     [target]
@@ -326,8 +260,7 @@
   #{:capture-stdout? :name :meta :record-fn :throw-if})
 
 (defn- written-text
-  "The text of a Writer.write call: a char code, a string or a char array,
-   optionally a slice of it."
+  "The text of a Writer.write call: a char code, a string or a char array, maybe a slice."
   ([x]
    (cond
      (integer? x) (str (char x))
@@ -339,8 +272,7 @@
      (String. ^chars x (int off) (int len)))))
 
 (defn- capture-writer
-  "A Writer that records each printed line into `trace` at the current depth,
-   as an :output entry of the traced call that printed it (nil outside one)."
+  "A Writer recording each printed line as an :output entry of the traced call printing it."
   [trace]
   (let [buf (StringBuilder.)
         flush-line! (fn []
@@ -363,9 +295,7 @@
           (when (pos? (.length buf)) (flush-line!)))))))
 
 (defn- check-thunk!
-  "Throw unless `thunk` is a function, so passing code directly
-   ((with-tracing vars (report x)) instead of
-   (with-tracing vars (fn [] (report x)))) fails up front."
+  "Throw unless `thunk` is a function: (with-tracing vars (report x)) fails up front."
   [op thunk]
   (when-not (fn? thunk)
     (throw (ex-info (str op ": expected a function of no arguments, e.g. (" op
@@ -373,15 +303,12 @@
                     {:thunk thunk}))))
 
 (defn- callable?
-  "A function or a var holding one: what fill can call. Not any IFn, so a
-   value passed by mistake (a map, a keyword) isn't called."
+  "A function, or a var holding one; not any IFn, so a map passed by mistake isn't called."
   [f]
   (or (fn? f) (var? f)))
 
 (defn- check-callable!
-  "Throw unless `f` is callable, so passing a call's result
-   ((fill (report x)) instead of (fill report x)) fails up front instead of
-   having run unrecorded."
+  "Throw unless `f` is callable: (fill (report x)) fails up front rather than run unrecorded."
   [f]
   (when-not (callable? f)
     (throw (ex-info (str "fill: expected a function to call, e.g. (fill f x) or (fill (fn [] ...)), got "
@@ -395,16 +322,14 @@
   (or (map? first-arg) (nil? first-arg)))
 
 (defn- split-fill-args
-  "fill's arguments as [opts f args]: an optional options map, the function,
-   and the arguments to call it with."
+  "fill's arguments as [opts f args]."
   [[first-arg & more :as arguments]]
   (if (options-first? first-arg)
     [(or first-arg {}) (first more) (rest more)]
     [{} first-arg (rest arguments)]))
 
 (defn- check-meta-map!
-  "fill's :meta is the new bucket's meta, so it must be a map (unlike the
-   :meta of pass or wrap, which is a combining strategy)."
+  "Throw unless fill's :meta is a map (it is the new bucket's meta, not a strategy)."
   [op meta]
   (when-not (map? meta)
     (throw (ex-info (str op ": :meta must be a map, the meta of the new bucket, got "
@@ -412,8 +337,7 @@
                     {:option :meta}))))
 
 (defn- check-traced-opts!
-  "Validate fill's options: known keys, a :meta map, a boolean
-   :capture-stdout?."
+  "Throw unless fill's options are valid."
   [opts]
   (step/check-options! "fill" traced-keys opts {:meta check-meta-map!}))
 
@@ -425,8 +349,7 @@
     (thunk)))
 
 (defn fill
-  "Fill a bucket by calling `f` with `args`, recording its traced calls:
-   bucket/fill, which documents the options."
+  "bucket/fill: call `f` with `args`, recording its traced calls."
   [& arguments]
   (let [[opts f args] (split-fill-args arguments)
         _ (check-callable! f)

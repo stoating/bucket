@@ -33,8 +33,7 @@
             [clojure.string :as str]))
 
 (defn hiding
-  "`entry` with the `strings` (revealed secrets) hidden from its :message and
-   :data, and kept with it, marked, for the text of its exception (::scrub)."
+  "`entry` with `strings` (revealed secrets) hidden from :message and :data, and kept for its exception (::scrub)."
   [entry strings]
   (if (empty? strings)
     entry
@@ -60,8 +59,7 @@
            {:kind kind}))
 
 (defn- with-kind
-  "The entry map `m` with its :kind: kept when given (and checked), else
-   :reported."
+  "Map `m` with its :kind checked, or :reported when it has none."
   [m]
   (cond
     (not (contains? m :kind)) (assoc m :kind :reported)
@@ -69,8 +67,7 @@
     :else (throw (unknown-kind-error (:kind m)))))
 
 (defn make
-  "Normalize one error value into an entry map (see namespace doc). Throws
-   when a map has a :kind that isn't one of `kinds`."
+  "One error value as an entry map (see the namespace doc)."
   [x]
   (scrubbed
    (cond
@@ -81,8 +78,7 @@
      :else {:kind :reported :data x})))
 
 (def invalid-key
-  "The ex-data key that marks an exception as invalid data: code that throws
-   (ex-info msg {:bucket.error/invalid true ...}) is saying the value was bad."
+  "The ex-data key marking an exception as invalid data: (ex-info msg {:bucket.error/invalid true})."
   :bucket.error/invalid)
 
 (defn- cause-chain
@@ -98,9 +94,7 @@
   (true? (get (ex-data t) invalid-key)))
 
 (defn marked-invalid?
-  "True when `t`, or one of its causes, is marked as invalid data (see
-   `invalid-key`): code that catches such an exception and rethrows it
-   wrapped is still reporting invalid data."
+  "Is `t`, or one of its causes, marked as invalid data? A rethrown wrapper still is."
   [t]
   (->> t
        cause-chain
@@ -108,24 +102,20 @@
        boolean))
 
 (defn caught
-  "The entry for `t`, an exception thrown inside a step that bucket caught:
-   :invalid when it is marked as invalid data (see `marked-invalid?`), else
-   :thrown."
+  "The entry for exception `t` caught inside a step: :invalid when marked, else :thrown."
   [t]
   {:kind (if (marked-invalid? t) :invalid :thrown)
    :exception t
    :message (ex-message t)})
 
 (defn invalid
-  "The entry for a value that failed a check: `message` says which, `data`
-   (when not nil) explains why."
+  "The entry for a value that failed a check: `message`, and `data` saying why."
   [message data]
   (cond-> {:kind :invalid :message message}
     (some? data) (assoc :data data)))
 
 (defn misuse
-  "The entry for a mistake in how bucket was called, which bucket reports
-   as an error rather than throwing: a step returning a non-bucket, say."
+  "The entry for a mistake in how bucket was called, e.g. a step returning a non-bucket."
   [message]
   {:kind :misuse :message message})
 
@@ -156,18 +146,15 @@
     (if (secret/secret? sc) @sc #{})))
 
 (defn scrub-text
-  "Text about `entry`'s exception with the entry's hidden strings replaced,
-   and what looks like a secret in it redacted (see
-   bucket.log.secret/hide-secret-text)."
+  "Text about `entry`'s exception with its hidden strings and likely secrets redacted."
   [entry s]
   (some->> s
            (secret/scrub-with (hidden-strings entry))
            secret/hide-secret-text))
 
 (defn printable
-  "`entry` ready to be printed whole: when it hides strings (see ::scrub), its
-   exception is replaced by a map of class and hidden message, since printing
-   the exception itself would show them."
+  "`entry` ready to print whole: when it hides strings, its exception becomes
+   {:class :message}, since printing the exception would show them."
   [entry]
   (if-let [exception (and (::scrub entry) (:exception entry))]
     (-> entry
@@ -181,14 +168,12 @@
     (dissoc entry ::scrub ::max-frames)))
 
 (defn exception-message
-  "The message of `t` (the entry's exception or one of its causes), with the
-   entry's hidden strings replaced."
+  "The message of `t` (the entry's exception or a cause), its hidden strings replaced."
   [entry t]
   (scrub-text entry (ex-message t)))
 
 (defn exception-data
-  "The ex-data of `t` (the entry's exception or one of its causes), with the
-   entry's hidden strings replaced."
+  "The ex-data of `t` (the entry's exception or a cause), its hidden strings replaced."
   [entry t]
   (secret/scrub-data (hidden-strings entry) (ex-data t)))
 
@@ -203,10 +188,7 @@
              {:errors errors})))
 
 (defn normalize
-  "Normalize an :errors value into a vector of entries.
-
-   Accepts nil (no errors) or a sequential collection. Anything else is a
-   mistake (e.g. a bare exception instead of [exception]) and throws."
+  "An :errors value (nil or sequential) as a vector of entries; anything else throws."
   [errors]
   (cond
     (nil? errors) []
@@ -214,8 +196,7 @@
     :else (throw (not-a-vector-error errors))))
 
 (defn errors-of
-  "The error entries of `sink`, normalized: an error vector or seq, a bucket
-   (any map with :errors), or nil."
+  "The normalized error entries of `sink`: errors, a bucket, or nil."
   [sink]
   (normalize (if (map? sink) (:errors sink) sink)))
 
@@ -228,9 +209,7 @@
                     {:option :max-frames :value max-frames}))))
 
 (defn limit-frames
-  "`entry`, printing at most `max-frames` frames of its exception's stack
-   trace wherever it is printed or exported (see `stacktrace`); nil prints
-   every frame. The entry keeps its exception unchanged."
+  "`entry`, printing at most `max-frames` of its stack trace (nil: all); its exception is unchanged."
   [max-frames entry]
   (if (nil? max-frames)
     (dissoc entry ::max-frames)
@@ -243,8 +222,7 @@
        (< max-frames frames)))
 
 (defn- stack-text
-  "The printed stack trace of `exception`: every frame, or the first
-   `max-frames` and a line counting the rest."
+  "The stack trace of `exception`: every frame, or `max-frames` and a count of the rest."
   [exception max-frames]
   (let [frames (count (.getStackTrace ^Throwable exception))]
     (if (frames-cut? max-frames frames)
@@ -253,8 +231,7 @@
       (with-out-str (st/print-stack-trace exception)))))
 
 (defn stacktrace
-  "Stack trace text for an entry's exception, or nil: every frame, or as
-   many as `limit-frames` allows."
+  "Stack trace text for an entry's exception, or nil, as `limit-frames` allows."
   [{:keys [exception] :as entry}]
   (when exception
     (->> (stack-text exception (::max-frames entry))
@@ -271,8 +248,7 @@
        (or message (when (some? data) (pr-str data)) "(no details)")))
 
 (defn describe-all
-  "One line describing `errors` (entries or anything `make` takes), joined
-   with \"; \"."
+  "One line describing `errors`, joined with \"; \"."
   [errors]
   (->> errors
        (map make)

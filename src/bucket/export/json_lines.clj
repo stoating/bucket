@@ -12,9 +12,7 @@
   (str (java.time.Instant/ofEpochMilli millis)))
 
 (defn object
-  "A map of the key/value pairs `kvs` (k1 v1 k2 v2 …) without those whose
-   value is nil, keeping their order, so JSON written from it lists the
-   keys as given."
+  "An ordered map of the pairs `kvs`, without nil values, so JSON lists the keys as given."
   [& kvs]
   (->> kvs
        (partition 2)

@@ -66,9 +66,7 @@
                   (- (last times) (first times)))}))
 
 (defn- collect-entries
-  "Every entry under `k` (:logs or :errors) of `buckets`, in bucket order,
-   each tagged with :bucket (the id of the bucket it came from) unless it
-   already records one."
+  "Every `k` entry of `buckets`, in order, tagged with its bucket's id."
   [k buckets]
   (vec (mapcat (fn [bucket] (type/tag (get bucket k) (:id bucket)))
                buckets)))

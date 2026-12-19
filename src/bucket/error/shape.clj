@@ -1,19 +1,7 @@
 (ns bucket.error.shape
   "Error functions: what of a bucket's errors is printed. bucket.error is the
-   public front door.
-
-   An error function takes a vector of error entries (see
-   bucket.error.entry) and returns the entries to print. spill and
-   bucket.error/handle run one on the errors before printing them, in every
-   format (`standard` unless given another); the bucket itself keeps every
-   error, and whether it failed doesn't change.
-
-   Whatever an error function returns, the strings its errors hide (secrets
-   revealed when they were made) stay hidden, and secret-looking text in
-   messages is redacted: see `shown`.
-
-   `standard` is the part `frames`; build your own from it, `without` and
-   `each`, joined by `pipeline`."
+   public front door. Whatever an error function returns, the strings its
+   errors hid stay hidden (see `shown`)."
   (:require [bucket.core.type :as type]
             [bucket.error.entry :as entry]
             [bucket.log.secret :as secret]
@@ -37,9 +25,7 @@
     (each (partial entry/limit-frames limit))))
 
 (defn frames
-  "An error function printing at most `max-frames` frames of each stack
-   trace (the rest becomes one line, \"... N more frames\"), or every frame
-   for :all."
+  "bucket.error/frames: at most `max-frames` frames of each stack trace (:all for every frame)."
   [max-frames]
   (frames-of "error/frames" max-frames))
 
@@ -53,8 +39,7 @@
   #{:max-frames})
 
 (defn standard
-  "The standard error function: each error with at most :max-frames frames
-   of its stack trace (default 5; :all for every frame)."
+  "bucket.error/standard: each error with at most :max-frames frames (default 5)."
   [& options]
   (let [{:keys [max-frames] :or {max-frames default-max-frames} :as given}
         (opts/keyword-args "error/standard" options)]
@@ -66,8 +51,7 @@
   (standard))
 
 (defn check-error-fn!
-  "Throw unless `error-fn`, an :error-fn option of `op`, is nil or a
-   function."
+  "Throw unless :error-fn is nil or a function."
   [op error-fn]
   (when-not (or (nil? error-fn) (ifn? error-fn))
     (throw (ex-info (str op ": :error-fn must be a function of the error entries, got "
@@ -78,19 +62,15 @@
 ;;; what is printed
 
 (defn- kept-hidden
-  "`error`, returned by an error function, with the strings `hidden` (those
-   the errors given to it hid) hidden again and secret-looking text in its
-   message redacted: whatever the error function changed, it can't show
-   them."
+  "`error`, returned by an error function, with `hidden` hidden again and
+   likely secrets redacted: whatever the function changed, it can't show them."
   [hidden error]
   (let [made (entry/hiding (entry/make error) hidden)]
     (cond-> made
       (string? (:message made)) (update :message secret/hide-secret-text))))
 
 (defn shown
-  "`sink` (an error vector or a bucket) with its errors as `error-fn` shows
-   them (`default-error-fn` when nil), still hiding their secrets (see
-   `kept-hidden`)."
+  "`sink` with its errors as `error-fn` (default `default-error-fn`) shows them, secrets still hidden."
   [error-fn sink]
   (let [show (or error-fn default-error-fn)
         errors (entry/errors-of sink)

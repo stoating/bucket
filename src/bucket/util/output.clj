@@ -1,15 +1,11 @@
 (ns bucket.util.output
-  "Sending output to stdout and/or a file per an :out mode, shared by the
-   print functions (bucket/print, bucket.log/print, bucket.meta/print,
-   bucket.error/handle), and capturing what a function prints."
+  "Sending a print function's text to stdout and/or a file per its :out mode, and capturing what a function prints."
   (:require [clojure.string :as str]
             [bucket.util.format :as format]
             [bucket.opts :as opts]))
 
 (defn capturing
-  "Call `thunk` with what it prints captured: [what it returns, the non-blank
-   lines it printed]. With `capture?` false the output goes where it always
-   does, and there are no lines."
+  "[what `thunk` returns, the non-blank lines it printed]; with `capture?` false, nothing is captured."
   ([thunk]
    (capturing true thunk))
   ([capture? thunk]
@@ -27,13 +23,11 @@
   [:none :stdout :file :both])
 
 (def option-keys
-  "The options every print function takes: the :out mode and the file
-   options."
+  "The options every print function takes: :out and the file options."
   #{:out :dir :name :timestamp?})
 
 (defn check-options!
-  "Throw when `options` hold keys outside `option-keys` and `extra-keys`, or
-   an :out that isn't one of `modes`. Returns `options`."
+  "Throw unless `options` hold only `option-keys` and `extra-keys`, with a valid :out."
   [fn-name extra-keys options]
   (let [options (or options {})]
     (opts/check! fn-name (into option-keys extra-keys) options)
@@ -42,17 +36,13 @@
     options))
 
 (defn labeled-name
-  "The base file name for one part written next to others (`label`, e.g.
-   \"logs\"): <name>-<label>, so the parts of one bucket don't overwrite
-   each other; nil without a name (the file is then named after its type)."
+  "<name>-<label>, so the parts of one bucket don't overwrite each other; nil without a name."
   [name label]
   (some-> name
           (str "-" label)))
 
 (defn part-name
-  "The base file name for the part `label` (\"meta\", \"value\", ...) of
-   `bucket`: <name>-<label> (see `labeled-name`), where name defaults to the
-   bucket's :name, else its :id."
+  "<name>-<label> for a part of `bucket`, the name defaulting to its :name, else its :id."
   [bucket name label]
   (labeled-name (or name (:name bucket) (:id bucket)) label))
 
@@ -63,8 +53,7 @@
     (:name sink)))
 
 (defn- output-dir
-  "Where a file goes: `dir` when given, else out/<bucket-name> for a named
-   bucket, else `default-dir`."
+  "`dir`, else out/<bucket-name> for a named bucket, else `default-dir`."
   [dir bucket-name default-dir]
   (cond
     dir dir
@@ -72,8 +61,7 @@
     :else default-dir))
 
 (defn write-text!
-  "Write `text` to the file at `path`, making its directories, and return
-   the path."
+  "Write `text` to `path`, making its directories; returns the path."
   [path text]
   (let [file (java.io.File. ^String path)]
     (some-> (.getParentFile file) .mkdirs)
@@ -81,22 +69,15 @@
     path))
 
 (defn write-file!
-  "Write `text` to a file and return the file's path. Every print function's
-   ->file writes through here. Options:
-   - :dir, :bucket-name, :default-dir  the directory (see `output-dir`)
-   - :base        the file name without extension; nil names the file after
-                  :type (see bucket.util.format/filename)
-   - :timestamp?  prefix the name with a timestamp (default true; nil, which
-                  callers pass for an option the user left out, means true)
-   - :type, :ext  the fallback name and the extension"
+  "Write `text` to a file named from :dir, :bucket-name, :default-dir, :base,
+   :timestamp? (nil means true), :type and :ext; returns its path."
   [text {:keys [dir bucket-name default-dir base timestamp? type ext]}]
   (let [chosen-dir (output-dir dir bucket-name default-dir)
         filename (format/filename base {:timestamp? (not (false? timestamp?)) :type type :ext ext})]
     (write-text! (str chosen-dir "/" filename) text)))
 
 (defn emit!
-  "Call `to-stdout!` and/or `to-file!` (no-argument functions) per output mode
-   `out`. Returns what the last one called returned; nil for :none."
+  "Call `to-stdout!` and/or `to-file!` per output mode `out`."
   [out to-stdout! to-file!]
   (case out
     :none nil
@@ -106,8 +87,7 @@
               (to-file!))))
 
 (defn show!
-  "Print `text` to stdout: under `header` (after a blank line) when given,
-   else as it is, unless it is blank."
+  "Print `text` under `header` (after a blank line) when given, else as it is unless blank."
   [header text]
   (if header
     (do (println (str "\n" header))
@@ -117,13 +97,9 @@
       (println text))))
 
 (defn print-part!
-  "What every print function does with the text of its part: show it on
-   stdout (under :header) and/or write it to the file `naming` names (see
-   `write-file!`), per the :out mode of `options` (default :both) and its file
-   options :dir, :name and :timestamp?. `naming` may hold :file-text (the
-   file's text from `text`, default as it is) and :announce (\"Bucket written
-   to\": print \"Bucket written to: <path>\"). Nothing at all when `text` is
-   nil."
+  "Show `text` on stdout and/or write it to the file `naming` names, per
+   `options` (:out, :dir, :name, :timestamp?). `naming` may add :header,
+   :file-text and :announce. Nothing when `text` is nil."
   [text {:keys [out dir timestamp?] :or {out :both}} {:keys [header file-text announce] :as naming}]
   (when (some? text)
     (emit! out

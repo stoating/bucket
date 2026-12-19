@@ -105,8 +105,7 @@
 ;;; comes back as the very same object.
 
 (defn- update-changed-entries
-  "Map or vector `coll` with `f` applied to each value. An entry is replaced
-   only when f returns a different object."
+  "Map or vector `coll` with `f` on each value, replacing only entries f changed."
   [coll f]
   (reduce-kv (fn [updated k v]
                (let [new-v (f v)]
@@ -115,17 +114,14 @@
              coll))
 
 (defn- rebuild-if-changed
-  "Set or list `coll` rebuilt with `rebuild` from `items` (its elements after
-   a walk, in the same order), or `coll` itself when every item is the
-   original object. Metadata is kept."
+  "Set or list `coll` rebuilt from `items` when any changed, else `coll` itself."
   [coll items rebuild]
   (if (every? true? (map identical? coll items))
     coll
     (with-meta (rebuild items) (meta coll))))
 
 (defn- reveal-walk
-  "`x` with every Secret replaced by its value, conjing each value into the
-   volatile `found`. Lazy sequences are not entered (that would realize them)."
+  "`x` with each Secret replaced by its value, collected in `found`. Lazy seqs aren't entered."
   [x found]
   (let [walk (fn [child] (reveal-walk child found))]
     (cond
@@ -344,16 +340,14 @@
           (keys m)))
 
 (defn- secret-argument?
-  "Is `item` the value of a keyword argument named like a secret, `previous`
-   being the item before it? A keyword after it is another argument's name."
+  "Is `item` the value of a keyword argument (`previous`) named like a secret?"
   [previous item]
   (and (keyword? previous)
        (secret-name? previous)
        (not (keyword? item))))
 
 (defn- hide-secret-arguments
-  "The items of a vector or list with the value after a secret-looking keyword
-   redacted: [:password \"hunter2\" :user \"ann\"] keeps only :user's."
+  "The items with each value after a secret-looking keyword redacted."
   [items]
   (mapv (fn [previous item] (if (secret-argument? previous item) redacted item))
         (cons nil items)

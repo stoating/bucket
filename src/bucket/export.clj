@@ -46,8 +46,7 @@
 (defn- now [] (System/currentTimeMillis))
 
 (defn- render
-  "Records in `format`: a vector of maps (one per record), or one OTLP logs
-   document (nil when there are no records)."
+  "Records in `format`: a vector of maps, or one OTLP logs document (nil for none)."
   [records format]
   (case format
     :json-lines (mapv json-lines/->object records)

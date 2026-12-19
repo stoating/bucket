@@ -129,8 +129,7 @@
     (entry/append sink (assoc options :value message))))
 
 (defn- log-at
-  "Append `message` to `sink` at `level`, for the level helpers (debug, info,
-   ...), which take every option of `log` but :level."
+  "Append `message` to `sink` at `level`, for debug, info, ..."
   [level fn-name sink message args]
   (let [options (opts/keyword-args fn-name args)]
     (opts/check! fn-name (disj entry/option-keys :level) options)

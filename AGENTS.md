@@ -308,8 +308,12 @@ construct, even if it is a few lines longer.
 ### Docs and tests
 
 - Docstrings state behaviour and options with defaults, in full at the
-  public front door; the code behind it points there in a line. Private
-  helpers get a one-line docstring when the name alone doesn't say why.
+  public front door; the code behind it points there in a line
+  (`"bucket/pass: bind for Buckets, ..."`). Internal functions get one line;
+  a second only for a why the code can't show (a secret, laziness, the
+  monad laws). Internal namespace docstrings say what the namespace is for
+  in a few lines, unless the public docs send readers there (the strategy
+  table, the `Pour` protocol, the error kinds, `bucket.log.limit`).
 - Every extracted helper gets a test. Private ones are called through their
   var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the
   helper.

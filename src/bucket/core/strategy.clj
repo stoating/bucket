@@ -49,8 +49,7 @@
 (defn- keep-if? [s] (tagged-pred? :keep-if s))
 
 (defn check-meta!
-  "Throw unless `s` is a valid :meta strategy (see namespace doc), or one of
-   `extra-choices`, the caller's own named strategies (pour-in's :snapshot)."
+  "Throw unless `s` is a :meta strategy or one of the caller's `extra-choices`."
   ([fn-name s]
    (check-meta! fn-name s []))
   ([fn-name s extra-choices]
@@ -69,8 +68,7 @@
   (opts/check-choice! fn-name :errors error-choices s fn? "a function"))
 
 (defn combine-meta
-  "Combine the buckets' meta maps `metas` (in order) per :meta `strategy`.
-   Always returns a map."
+  "`metas` combined per :meta `strategy`; always a map."
   [strategy metas]
   (let [metas (vec metas)]
     (cond
@@ -85,8 +83,7 @@
               :take-last (or (peek metas) {})))))
 
 (defn append-logs
-  "Append `logs` to `acc`, skipping a prefix that `acc` already holds. Buckets
-   derived from one another (b2 = (pass b1 ...)) share their early history."
+  "`logs` appended to `acc`, skipping a prefix `acc` already holds (shared history)."
   [acc logs]
   (let [logs (vec logs)
         n (count acc)
@@ -97,8 +94,7 @@
       :else (into acc logs))))
 
 (defn combine-logs
-  "Combine the buckets' log vectors `log-vecs` (in order) per :logs
-   `strategy`. Returns a vector."
+  "`log-vecs` combined per :logs `strategy`, as a vector."
   [strategy log-vecs]
   (let [log-vecs (vec log-vecs)]
     (vec
@@ -117,8 +113,7 @@
                :drop [])))))
 
 (defn combine-errors
-  "Combine the buckets' error vectors `error-vecs` (in order) per :errors
-   `strategy`. Returns a vector."
+  "`error-vecs` combined per :errors `strategy`, as a vector."
   [strategy error-vecs]
   (let [error-vecs (vec error-vecs)]
     (vec

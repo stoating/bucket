@@ -49,9 +49,7 @@
                          .getName)))
 
 (defn make
-  "Construct a Bucket from an options map (see `bucket-keys`). Unknown keys and
-   malformed :meta, :logs or :errors throw. `fn-name` names the caller in
-   error messages."
+  "A Bucket from an options map; unknown keys and malformed :meta, :logs, :errors throw."
   [fn-name {:keys [value logs errors meta name] :as options}]
   (opts/check! fn-name bucket-keys options)
   (when-not (or (nil? meta) (map? meta))
@@ -66,8 +64,7 @@
     (some? name) (assoc :name name)))
 
 (defn fail
-  "Return `bucket` failed: `errors` appended (each normalized, see
-   bucket.error.entry) and :value nil."
+  "`bucket` failed: `errors` appended, normalized, and :value nil."
   [bucket & errors]
   (-> bucket
       (assoc :value nil)
@@ -81,9 +78,7 @@
 ;;; what counts as a failure
 
 (defn caught-failure
-  "A new failed bucket holding `t`, an exception bucket caught: its entry's
-   :kind is :thrown, or :invalid when `t` is marked as invalid data (see
-   bucket.error.entry/caught)."
+  "A new failed bucket holding the caught exception `t` (:thrown, or :invalid when marked)."
   [t]
   (failure (error-entry/caught t)))
 
@@ -93,18 +88,9 @@
   (fail bucket (error-entry/caught t)))
 
 (defn catchable?
-  "Should a Throwable thrown by user code become a bucket error?
-
-   Everything is caught except what means the JVM or the program itself is
-   broken, which is rethrown:
-   - VirtualMachineError (OutOfMemoryError, InternalError, ...): after these
-     nothing can be trusted, not even recording the error
-   - LinkageError (NoClassDefFoundError, ExceptionInInitializerError, ...): a
-     broken classpath or a namespace that fails to load; every call would fail
-
-   StackOverflowError is a VirtualMachineError but is caught: once the stack
-   has unwound to the catch, the JVM is fine and the failure belongs to that
-   one call. AssertionError (failed :pre/:post and `assert`) is caught too."
+  "Should a Throwable from user code become a bucket error? All but
+   VirtualMachineError and LinkageError, after which nothing can be trusted;
+   StackOverflowError is caught, since the JVM is fine once the stack unwinds."
   [t]
   (or (instance? StackOverflowError t)
       (not (or (instance? VirtualMachineError t)
@@ -121,13 +107,8 @@
       (= closed-by-interrupt (.getName (class t)))))
 
 (defn attempt
-  "Call `thunk`: [value nil], or [nil throwable] when it threw something
-   `catchable?` (anything else is rethrown). After an interrupt the thread's
-   interrupt flag is set again (catching cleared it), so code further up
-   still sees the request to stop.
-
-   (let [[text failure] (attempt (fn [] (render x)))]
-     (if failure ... ...))"
+  "[value nil] from calling `thunk`, or [nil t] when it threw something
+   `catchable?`. An interrupt's flag is set again, so callers still see it."
   [thunk]
   (try
     [(thunk) nil]
@@ -139,11 +120,8 @@
       [nil t])))
 
 (defn attempt-fn
-  "`attempt` as the :throw-if option `throw-if` sets it, a function of a thunk:
-   - nil or true    catch as `attempt` does (the default)
-   - false or any?  catch nothing
-   - pred           rethrow a caught throwable when (pred throwable) is
-                    truthy; a pred that throws counts as false"
+  "`attempt` as :throw-if sets it: nil or true catch, false or any? catch
+   nothing, a pred rethrows what it is truthy for."
   [throw-if]
   (cond
     (or (nil? throw-if) (true? throw-if)) attempt

@@ -1,24 +1,13 @@
 (ns bucket.log.shape
   "Log functions: what of a bucket's logs is printed, and how. bucket.log is
-   the public front door.
-
-   A log function takes a vector of log entries and returns the entries to
-   print. spill and bucket.log/print run one on the logs before printing them
-   (`standard` unless given another); the bucket itself keeps every entry.
-
-   wrap, fill and skipped steps record entries holding data, with a :kind
-   (see bucket.wrap.recorder). `render` turns each into the line printed:
+   the public front door. `render` turns recorded entries into lines:
 
    {:kind :enter  :fn \"f\"}                          --> f
    {:kind :args   :fn \"f\" :value [1]}               args: [1]
    {:kind :output :fn \"f\" :value \"hi\"}              hi
    {:kind :return :fn \"f\" :value 2}                 returning: 2
    {:kind :exit   :fn \"f\" :caller \"g\"}             <-- f (g)
-   {:kind :skip   :fn \"g\" :value \"skipped pass g...\"} skipped pass g...
-
-   `standard` is a `pipeline` of parts that also work on their own:
-   `note-passed`, `limited` (when given limits), `render` and `indented`. Build your own
-   from them, `without`, `only` and `each`."
+   {:kind :skip   :fn \"g\" :value \"skipped pass g...\"} skipped pass g..."
   (:require [bucket.core.type :as type]
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
@@ -44,8 +33,7 @@
   (entries/without "log/without" kinds left-out))
 
 (defn only
-  "A log function keeping the entries that meet every criterion, as
-   bucket.log/filter takes them: (only :level [:gte :warning])."
+  "bucket.log/only: keep the entries meeting every criterion."
   [& args]
   (let [criteria (opts/keyword-args "log/only" args)]
     (filter/check-criteria! "log/only" criteria)
@@ -55,14 +43,11 @@
 ;;; the returning: line
 
 (def passing-note
-  "What a returning: line shows when the call only hands up what its last
-   nested traced call returned."
+  "What a returning: line shows when the call only hands up its last nested call's value."
   "(passing previous result)")
 
 (def note-passed
-  "A log function showing `passing-note` in place of the value of every
-   returning: entry whose call only handed up what its last nested call
-   returned (:passed?), since that value is shown just above."
+  "bucket.log/note-passed: `passing-note` in place of handed-up values."
   (each (fn [entry]
           (if (and (= :return (:kind entry)) (:passed? entry))
             (assoc entry :note passing-note)
@@ -75,10 +60,7 @@
   [:args :return])
 
 (defn limited
-  "A log function cutting the values of args: and returning: lines, or only
-   those of `kind` (:args or :return), down to `limits` (see bucket.log.limit:
-   a map overriding some limits, or false for none), on top of any given
-   before."
+  "bucket.log/limited: cut args: and returning: values (or only `kind`'s) to `limits`."
   ([limits] (limited nil limits))
   ([kind limits]
    (when kind (opts/check-choice! "log/limited" :kind limited-kinds kind))
@@ -114,14 +96,12 @@
          (str/join (str "\n" pad)))))
 
 (defn unloggable
-  "The line for a value whose rendering, or view, threw: its label, then
-   <could not be logged: ExceptionInfo>."
+  "The line for a value whose rendering threw: <label> <could not be logged: Class>."
   [label class-name]
   (str label "<could not be logged: " class-name ">"))
 
 (defn- value-line
-  "`label` and the entry's value pretty-printed within `*limits*` and the
-   entry's own :limits, continuation lines aligned after the label."
+  "`label` and the entry's value pretty-printed within its limits, continuation lines aligned."
   [label {:keys [value limits]}]
   (let [[text failure] (type/attempt (fn [] (limit/render value
                                                           (limit/layer (limit/resolve-limits) limits)
@@ -132,8 +112,7 @@
       (str label (align-under-label label text)))))
 
 (defn- labeled-line
-  "The args: or returning: line under `label`: its note, or that the value
-   couldn't be recorded (:unloggable, the exception's class), or its value."
+  "The args: or returning: line: its note, :unloggable, or its value."
   [label {:keys [note] :as entry}]
   (cond
     note                (str label note)
@@ -141,8 +120,7 @@
     :else               (value-line label entry)))
 
 (defn line
-  "The text printed for `entry`: its recorded data as a line, or its message
-   as it is."
+  "The text printed for `entry`: its recorded data as a line, or its message."
   [{:keys [kind caller threw? value] :as entry}]
   (case kind
     :enter  (str "--> " (:fn entry))
@@ -152,14 +130,12 @@
     value))
 
 (def render
-  "A log function turning every entry's message into the text printed (see
-   `line`). Run it once, after the parts that look at the recorded data."
+  "bucket.log/render: every entry's message as the text printed. Run it after the parts reading recorded data."
   (each (fn [entry]
           (assoc entry :value (line entry)))))
 
 (defn indented
-  "A log function giving each entry its indent in text lines: `spacing`
-   spaces per nesting level (:depth)."
+  "bucket.log/indented: each entry's :indent, `spacing` spaces per :depth."
   [spacing]
   (when-not (nat-int? spacing)
     (throw (ex-info (str "log/indented: the spacing must be a non-negative integer (spaces per nesting level), got "
@@ -178,9 +154,7 @@
        (every? (set limited-kinds) (keys limits))))
 
 (defn- check-standard-opts!
-  "Validate standard's options: known keys, a boolean :note-passed?, a
-   non-negative :spacing, and :limits as limits or limits per kind. Returns
-   `options`."
+  "Throw unless standard's options are valid."
   [{:keys [limits note-passed? spacing] :as options}]
   (opts/check! "log/standard" #{:limits :note-passed? :spacing} options)
   (when (and (contains? options :spacing) (not (nat-int? spacing)))
@@ -205,10 +179,7 @@
     [(limited limits)]))
 
 (defn standard
-  "The standard log function: `note-passed` (unless :note-passed? is false),
-   `limited` to :limits when given (limits for both lines, or
-   {:args {...} :return {...}}), `render`, then `indented` by :spacing
-   (default 4)."
+  "bucket.log/standard: note-passed, limited, render, indented."
   [& args]
   (let [{:keys [limits note-passed? spacing] :or {note-passed? true spacing format/spacing} :as options}
         (opts/keyword-args "log/standard" args)]
@@ -232,8 +203,7 @@
   log-fn)
 
 (defn shown
-  "`sink` (a log vector or a bucket, see bucket.log.entry/logs-of) with its logs as
-   `log-fn` shows them (`default-log-fn` when nil)."
+  "`sink` with its logs as `log-fn` (default `default-log-fn`) shows them."
   [log-fn sink]
   (let [show (or log-fn default-log-fn)]
     (->> sink

@@ -3,9 +3,7 @@
   (:require [clojure.string :as str]))
 
 (defn- next-row
-  "The next row of the Levenshtein table: from row `prev` (distances from the
-   first i characters of `a` to each prefix of `b`) to the distances from the
-   first i+1 characters."
+  "The next row of the Levenshtein table for `a` and `b`, from row `prev`."
   [a b prev i]
   (reduce (fn [row j]
             (let [insertion (inc (peek row))
@@ -16,8 +14,7 @@
           (range (count b))))
 
 (defn- distance
-  "Levenshtein distance between two strings: the fewest single-character
-   insertions, deletions and substitutions turning one into the other."
+  "Levenshtein distance between two strings."
   [a b]
   (let [a (vec a)
         b (vec b)
@@ -31,14 +28,12 @@
          peek)))
 
 (defn- likely-typo?
-  "Is a name `kname` within edit distance `d` of another plausibly a typo of
-   it? At most 2 edits, or a third of the name's length for long names."
+  "Is distance `d` small enough for a typo of `kname`: at most 2, or a third of a long name?"
   [kname d]
   (<= d (max 2 (quot (count kname) 3))))
 
 (defn- suggestion
-  "The allowed key closest to unknown key `k`, when it is close enough to be
-   what was meant."
+  "The allowed key closest to unknown key `k`, when close enough."
   [k allowed]
   (let [kname (if (keyword? k) (name k) (str k))
         [best d] (->> allowed
@@ -100,9 +95,7 @@
        (map? (first args))))
 
 (defn- shown-arg
-  "How an argument appears in the unpaired-options message: keywords as
-   themselves, anything else as <value>, so no value (a secret, say) is
-   printed."
+  "An argument in the unpaired-options message: keywords as they are, else <value>, so no secret is printed."
   [arg]
   (if (keyword? arg)
     (pr-str arg)

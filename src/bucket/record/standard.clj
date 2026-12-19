@@ -1,19 +1,7 @@
 (ns bucket.record.standard
-  "Recording functions: what wrap and fill keep of each call. bucket.record is
-   the public front door.
-
-   A recording function takes one raw entry of a call, its value as it is,
-
-   {:kind :args   :fn \"f\" :depth 1 :value [1 2]}       the arguments
-   {:kind :output :fn \"f\" :depth 1 :value \"a line\"}    a printed line
-   {:kind :return :fn \"f\" :depth 1 :value 3}           the returned value
-                                                       (its :bucket/show-return view)
-
-   and returns the entry to record (its :value changed or not, and :limits
-   for how much of the value to keep), or nil to leave it out. The --> and
-   <-- entries are always recorded, without one. Whatever it returns is
-   then copied and redacted by bucket (bucket.wrap.recorder/snapshot), so
-   no recording function can keep a secret."
+  "Recording functions: what wrap and fill keep of each call. bucket.record
+   is the public front door. Whatever one returns is then snapshot
+   (bucket.wrap.recorder), so no recording function can keep a secret."
   (:require [bucket.core.type :as type]
             [bucket.log.limit :as limit]
             [bucket.opts :as opts]))
@@ -34,8 +22,7 @@
        (every? (set kinds) (keys limits))))
 
 (defn- check-standard-opts!
-  "Validate standard's options: known keys, booleans for the kinds, and
-   :limits as limits or limits per kind. Returns `options`."
+  "Throw unless standard's options are valid."
   [{:keys [limits] :as options}]
   (opts/check! "record/standard" #{:args? :output? :return? :limits} options)
   (doseq [switch (vals kind-switches)]
@@ -57,8 +44,7 @@
     limits))
 
 (defn standard
-  "The standard recording function: bucket.record/standard, which documents
-   the options."
+  "bucket.record/standard: the standard recording function."
   [& args]
   (let [options (check-standard-opts! (opts/keyword-args "record/standard" args))
         limits (:limits options)]
@@ -75,8 +61,7 @@
   (standard))
 
 (defn check-record-fn!
-  "Throw unless `record-fn`, a :record-fn option of `op`, is nil or a
-   function."
+  "Throw unless :record-fn is nil or a function."
   [op record-fn]
   (when-not (or (nil? record-fn) (ifn? record-fn))
     (throw (ex-info (str op ": :record-fn must be a function of one entry, got "

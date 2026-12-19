@@ -48,9 +48,8 @@
     (pure m (apply f args))))
 
 (defn- conj-m
-  "Bind the monadic vector `macc`, then call `f` on `x` and conj the value of
-   its result onto the vector. `f` is called inside the bind, so it only runs
-   when `macc` holds a value: once an earlier item failed, it isn't called."
+  "Bind accumulator `macc`, then conj (f x)'s value onto it. f is called
+   inside the bind, so it never runs once an earlier item failed."
   [m f macc x]
   (bind m macc (fn [xs] (fmap m (fn [y] (conj xs y)) (f x)))))
 

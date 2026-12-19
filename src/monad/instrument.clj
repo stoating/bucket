@@ -27,8 +27,7 @@
   [(thunk) nil])
 
 (defn- attempt-for
-  "How calls are run for `m`: with `attempt-fn` when m can fail, else
-   plainly, so exceptions propagate."
+  "How calls are run for `m`: with `attempt-fn` when m can fail, else plainly."
   [m attempt-fn]
   (if (error/can-fail? m) attempt-fn run-plainly))
 
@@ -74,9 +73,7 @@
   (monad/bind m mv (fn [_] (next-mv))))
 
 (defn- record
-  "A monadic value logging `event` as the entry (:entry options) makes of it;
-   nothing when that is nil. If making the entry throws and m can fail, the
-   failure."
+  "A monadic value logging `event` as :entry makes it; nothing when that is nil."
   [m {:keys [entry attempt]} event]
   (let [[made failure] (attempt (fn [] (entry event)))]
     (cond
@@ -93,8 +90,7 @@
           events))
 
 (defn- returning
-  "`result` (a monadic value) followed by the :return event for its value;
-   the value stays. Nothing is recorded when result failed."
+  "`result` followed by the :return event for its value, unless it failed."
   [m options result]
   (monad/bind m result (fn [value]
                    (then m
@@ -102,8 +98,7 @@
                          (fn [] (monad/pure m value))))))
 
 (defn- run-call
-  "One call of `f` on `args`: the lines it printed, then its result (or its
-   failure), then the :return event."
+  "One call of `f` on `args`: what it printed, its result, then the :return event."
   [m f options args]
   (let [{:keys [attempt capture-stdout?]} options
         [[value failure] printed] (output/capturing capture-stdout? (fn [] (attempt (fn [] (apply f args)))))
@@ -116,9 +111,7 @@
                        (returning m options ((:result options) value)))))))
 
 (defn- with-exit
-  "`mv` followed by the [:exit name failure] event (failure nil when mv
-   succeeded), also when mv failed (if m can fail); the value or the failure
-   stays."
+  "`mv` followed by the [:exit name failure] event, also when mv failed."
   [m options name mv]
   (let [exit (fn [failure] (record m options [:exit name failure]))
         exited-on-failure (if (error/can-fail? m)

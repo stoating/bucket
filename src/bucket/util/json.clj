@@ -1,11 +1,9 @@
 (ns bucket.util.json
-  "JSON text for exported and serialized data. Written with cheshire, which
-   babashka includes, so bucket loads there too."
+  "JSON text, written with cheshire, which babashka includes."
   (:require [cheshire.core :as cheshire]))
 
 (defn- json-native?
-  "True for values cheshire writes as they are: nil, strings, numbers,
-   booleans, keywords, symbols, characters, collections, UUIDs and Dates."
+  "True for values cheshire writes as they are."
   [x]
   (or (nil? x)
       (string? x)
@@ -21,17 +19,14 @@
 (declare encodable)
 
 (defn- encodable-values
-  "The map `m` with each value made `encodable`, its keys in their order
-   (replacing the value of a key that is there keeps the map's order)."
+  "Map `m` with each value `encodable`, keeping its key order."
   [m]
   (reduce-kv (fn [updated k v] (assoc updated k (encodable v)))
              m
              m))
 
 (defn- encodable
-  "`x` with every value cheshire can't write replaced by its string: a
-   java.time value becomes its ISO-8601 text, an exception its class and
-   message. Maps keep their key order, so the JSON fields come out in it."
+  "`x` with what cheshire can't write as its string; maps keep their key order."
   [x]
   (cond
     (map? x)         (encodable-values x)
@@ -41,8 +36,7 @@
     :else            (str x)))
 
 (defn write-string
-  "`x` as a JSON string. Values JSON has no type for are written as their
-   string (see `encodable`) rather than failing."
+  "`x` as a JSON string, values JSON has no type for written as their string."
   [x]
   (-> x
       encodable

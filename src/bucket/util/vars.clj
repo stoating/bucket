@@ -17,9 +17,7 @@
       keyword))
 
 (defn function-vars
-  "The public vars of the loaded namespace `ns-sym` (a symbol) that hold plain
-   functions, sorted by name. Macros, multimethods and values are left out.
-   Throws when the namespace isn't loaded."
+  "The public vars of loaded namespace `ns-sym` holding plain functions, sorted; throws when not loaded."
   [ns-sym]
   (when-not (find-ns ns-sym)
     (throw (ex-info (str "no namespace " ns-sym " is loaded; require it first")

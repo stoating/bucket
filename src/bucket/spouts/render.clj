@@ -1,9 +1,6 @@
 (ns bucket.spouts.render
-  "The text of one part of a bucket, as bucket.spouts/spill prints or
-   writes it. Logs and errors go through the log and error functions and are
-   written in a format; the traces are one OTLP JSON line; every other part
-   (the value, the meta, any key, the whole bucket) is EDN, lazy values cut
-   down and secrets redacted."
+  "The text of one part of a bucket, as spill prints or writes it: logs and
+   errors in a format, the traces as one OTLP line, anything else as EDN."
   (:require [bucket.error.print :as error-print]
             [bucket.error.shape :as error-shape]
             [bucket.export :as export]
@@ -16,8 +13,7 @@
             [bucket.util.format :as format]))
 
 (def ^:private formatted
-  "The parts written in a format (:text or structured); the others are EDN,
-   or JSON for the traces."
+  "The parts written in a format; the others are EDN, or JSON for the traces."
   #{:logs :errors})
 
 (defn edn?
@@ -35,8 +31,7 @@
     :else "jsonl"))
 
 (defn header
-  "The line printed above an EDN `part` on stdout: \"=== Bucket Value ===\";
-   \"=== Bucket ===\" for the whole bucket."
+  "The line above an EDN `part` on stdout: \"=== Bucket Value ===\"."
   [part]
   (if (= :bucket part)
     "=== Bucket ==="
@@ -50,9 +45,7 @@
       format/pretty-text))
 
 (defn text
-  "The text of `part` of `bucket` in `format`, its logs as `log-fn` and its
-   errors as `error-fn` show them; nil when there is nothing to print (no
-   errors)."
+  "The text of `part` of `bucket` in `format`; nil when there is nothing to print."
   [part bucket format log-fn error-fn]
   (case part
     :logs (log-print/text (log-shape/shown log-fn bucket) format)

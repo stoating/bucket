@@ -63,8 +63,7 @@
   [:never :shown :all])
 
 (defn check!
-  "Validate a limits option value: a map of limit keys to positive integers or
-   nil, or false."
+  "Throw unless a limits option is false or a map of limit keys to positive integers or nil."
   [op k v]
   (when-not (or (false? v) (map? v))
     (throw (ex-info (str op ": " k " must be a map of limits or false, got " (pr-str v))
@@ -80,8 +79,7 @@
   v)
 
 (defn layer
-  "Apply one override `v` (nil: no change, false: no size limits, map: merged)
-   on top of `limits` (nil means no limits at all)."
+  "`limits` with override `v` on top: nil no change, false no size limits, a map merged."
   [limits v]
   (cond
     (nil? v) limits
@@ -146,8 +144,7 @@
   (and (instance? clojure.lang.IPending x) (not (realized? x))))
 
 (defn- shown-realized
-  "Like `shown`, but walks sequence `x` only as far as it is already realized.
-   Returns [items marker-or-nil], or nil when nothing of `x` is realized."
+  "Like `shown`, walking seq `x` only as far as it is realized; nil when none of it is."
   [x n]
   (when-not (pending? x)
     (loop [remaining x
@@ -160,9 +157,7 @@
           :else (recur (rest remaining-items) (conj items (first remaining-items))))))))
 
 (defn realize-all
-  "Realize every lazy sequence in `x`, at any depth, and return `x`. Reference
-   types (future, promise, delay, atom) are left alone. Never returns for an
-   infinite sequence."
+  "Realize every lazy seq in `x`, at any depth, leaving reference types alone; returns `x`."
   [x]
   (cond
     (instance? clojure.lang.IDeref x) x
@@ -181,8 +176,7 @@
   (and max-depth (>= depth max-depth)))
 
 (defn- keep-unrealized?
-  "Should seq `x` be shown only as far as it is already realized (:realize
-   :never, the default)?"
+  "Should seq `x` be shown only as far as it is realized (:realize :never)?"
   [x {:keys [realize]}]
   (and (seq? x) (= :never (or realize :never))))
 
@@ -246,8 +240,7 @@
          (apply list))))
 
 (defn- limit-realized-part
-  "A lazy seq shown only as far as it is already realized; <lazy, unrealized>
-   when none of it is."
+  "A lazy seq shown as far as it is realized; <lazy, unrealized> when none of it is."
   [xs sub {:keys [max-items]}]
   (if-let [[items more] (shown-realized xs max-items)]
     (->> (with-marker (mapv sub items) more)
@@ -255,14 +248,12 @@
     unrealized-whole))
 
 (defn- limit-tagged
-  "A tagged literal (#atom {:n 1}, see bucket.wrap.recorder/snapshot) with its
-   form cut down by `limit-form`, at the same depth: the tag prints in front of it."
+  "A tagged literal (#atom {:n 1}) with its form cut down at the same depth."
   [x limit-form]
   (tagged-literal (:tag x) (limit-form (:form x))))
 
 (defn limit
-  "Return a copy of `x` cut down to `limits` (see namespace doc), ready to be
-   printed. Lazy sequences are realized only as :realize allows."
+  "A copy of `x` cut down to `limits`, realizing lazy seqs only as :realize allows."
   ([x] (limit x (resolve-limits)))
   ([x limits] (limit x limits 0))
   ([x limits depth]
@@ -282,8 +273,7 @@
        :else (limit-seq x sub limits)))))
 
 (defn cap-lines
-  "Keep the first `max-lines` of `lines` (a vector of strings), replacing the
-   rest with a \"...+N lines\" line."
+  "The first `max-lines` of `lines`, then a \"...+N lines\" line."
   [lines max-lines]
   (if (and max-lines (> (count lines) max-lines))
     (-> lines
@@ -292,19 +282,14 @@
     lines))
 
 (defn- entry-limits
-  "The limits for the printed entry as a whole (its :max-lines and
-   :max-chars): `limits`, with `x`'s own (with-limits, unlimited) on top,
-   since they apply to x and everything inside it. nil stays nil (none)."
+  "The limits for the whole printed entry: `limits` with `x`'s own on top."
   [x limits]
   (when limits
     (own-limits x limits)))
 
 (defn render
-  "Print `x` for a log entry within `limits` (nil: none): realize it fully if
-   :realize is :all, cut it down, apply `prepare` (e.g. secret redaction) to
-   the cut-down copy, print it with `print-fn` (value -> string), then cap
-   lines and characters, with x's own limits on top for those too. May
-   throw while realizing (see :realize)."
+  "`x` printed for a log entry within `limits` (nil: none): cut down,
+   `prepare`d, printed with `print-fn`, then lines and characters capped."
   [x limits prepare print-fn]
   (when (= :all (:realize limits)) (realize-all x))
   (let [whole (entry-limits x limits)
@@ -319,17 +304,14 @@
         (cap-chars (:max-chars whole)))))
 
 (defn printable
-  "`x` ready for a full printout (spill's bucket and meta output): no size
-   limits, but lazy sequences are realized only as `*limits*`'s :realize
-   allows (by default not at all)."
+  "`x` for a full printout (spill): no size limits, lazy seqs realized only as `*limits*` allows."
   [x]
   (limit x (layer *limits* false)))
 
 ;;; what a log entry keeps of a value: cut down only when printed
 
 (defn- keep-meta
-  "`copy` with the metadata of `x`, so x's own limits (with-limits, unlimited)
-   still apply when the copy is printed."
+  "`copy` with `x`'s metadata, so its own limits still apply when printed."
   [x copy]
   (if (instance? clojure.lang.IObj copy)
     (with-meta copy (meta x))
@@ -356,11 +338,8 @@
       :else x)))
 
 (defn kept
-  "A copy of `x` for a log entry to keep, cut down only when it is printed: no
-   size limits, and every collection keeps its own limits (metadata). Lazy
-   sequences are realized only as `limits`'s :realize allows: :never keeps the
-   part that exists, :shown realizes up to :max-items of each, :all realizes
-   everything (and hangs on an infinite sequence). May throw while realizing."
+  "A copy of `x` for a log entry to keep: uncut, lazy seqs realized as
+   `limits`'s :realize allows. May throw while realizing."
   [x limits]
   (when (= :all (:realize limits)) (realize-all x))
   (kept-copy x limits))

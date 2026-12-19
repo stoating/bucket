@@ -2,21 +2,11 @@
   "A bucket's log entries and errors as neutral records, the shape every
    export format starts from:
 
-   {:time     1765535400123          ; epoch millis
-    :level    :info
-    :message  \"parsed pear:2\"
-    :depth    1
-    :bucket   {:id \"01…\" :name \"order-7\"}  ; when exporting a bucket
-    :source   \"01…\"                  ; the bucket the entry came from, when tagged
-    :trace-id \"…\" :span-id \"…\"       ; the span the entry belongs to (bucket.export.span)
-    :call     {:event :enter :fn \"f\"}  ; on the --> and <-- entries
-    :error    {:type :message :stack-trace :data :ex-data}}  ; on error records
+   {:time 1765535400123 :level :info :message \"parsed pear:2\" :depth 1
+    :bucket {:id :name} :source \"01…\" :trace-id \"…\" :span-id \"…\"
+    :call {:event :enter :fn \"f\"} :error {:type :message :stack-trace :data :ex-data}}
 
-   Error records have no time of their own (errors aren't timestamped), so
-   they get the time of the export. Error data is redacted and written as
-   EDN text, as bucket's JSON serialization does: any Clojure value can be
-   written that way. Log messages are strings made when the entry was
-   logged, with secrets already hidden."
+   Errors have no time of their own: they get the export's."
   (:require [bucket.error.entry :as error-entry]
             [bucket.export.span :as span]
             [bucket.log.entry :as log-entry]
@@ -35,8 +25,7 @@
       (:name sink) (assoc :name (:name sink)))))
 
 (defn walk-of
-  "The span walk of `sink` (see bucket.export.span/walk), or nil for a bare
-   vector, which has no trace."
+  "The span walk of `sink`, or nil for a bare vector, which has no trace."
   [sink now]
   (when (bucket-sink? sink)
     (span/walk (:id sink) (:name sink) (log-entry/logs-of sink) now)))
@@ -49,9 +38,7 @@
       pr-str))
 
 (defn error-fields
-  "What an error entry says, for export: :kind (:reported, :thrown, :invalid
-   or :misuse), :type (the exception's class), :message, :stack-trace, :data and
-   :ex-data; absent ones are left out."
+  "What an error entry says, for export: :kind, :type, :message, :stack-trace, :data, :ex-data."
   [{:keys [kind exception data] :as error}]
   (let [ex-data (some->> exception
                          (error-entry/exception-data error))]
@@ -90,8 +77,7 @@
           (or (:owners walked) (repeat nil)))))
 
 (defn error-records
-  "One record per error of `sink` (a bucket or a vector of errors), at time
-   `now`. In a bucket they belong to its root span."
+  "One record per error of `sink`, at time `now`, belonging to the root span."
   [sink now]
   (let [bucket-identity (identity-of sink)
         walked (walk-of sink now)]

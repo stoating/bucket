@@ -30,8 +30,7 @@
             [bucket.util.vars :as vars]))
 
 (defn- named
-  "`g` carrying the name `fname`, and the :bucket/show-return of `f` (a var
-   or a function with metadata), so whatever wraps g next sees them."
+  "`g` carrying `fname` and `f`'s :bucket/show-return, so whatever wraps g next sees them."
   [g fname f]
   (with-meta g (cond-> {:name fname}
                  (recorder/show-return-of f) (assoc :bucket/show-return (recorder/show-return-of f)))))
@@ -42,13 +41,11 @@
   #{:capture-stdout? :throw-if :record-fn :fn-name :unmark-args})
 
 (def ^:private step-monad
-  "The Bucket monad a step's result is made in: exceptions left to
-   `attempting`, so :throw-if lets them propagate."
+  "The monad a step's result is made in; exceptions left to `attempting`, so :throw-if applies."
   (bucket-monad/monad-with {:op "step" :catch? false}))
 
 (defn- output-logs
-  "The log entries for the `lines` the function `fname` printed, at the
-   current depth, as `record-fn` keeps them (secrets redacted)."
+  "Log entries for the `lines` `fname` printed, as `record-fn` keeps them."
   [fname record-fn lines]
   (reduce (fn [logs line]
             (if-let [kept (recorder/recorded record-fn (recorder/raw-entry :output entry/*depth* fname line))]
@@ -58,9 +55,7 @@
           lines))
 
 (defn- unmarking
-  "Call (run args) with marked arguments unwrapped, the revealed strings
-   hidden from every log and error entry made while it runs; with `unmark?`
-   false, with the arguments as they are."
+  "Call (run args) with marked arguments unwrapped (when `unmark?`), the revealed strings hidden meanwhile."
   [unmark? run args]
   (let [[plain revealed] (if unmark? (secret/reveal-all (vec args)) [args []])]
     (if (empty? revealed)
@@ -95,16 +90,11 @@
   #{:record-fn :fn-name :throw-if})
 
 (def ^:private trace-monad
-  "The Bucket monad a traced call runs in: silent skips, meta merged, and
-   exceptions left to traced's :attempt (so :throw-if lets them
-   propagate)."
+  "The monad a traced call runs in; exceptions left to traced's :attempt, so :throw-if applies."
   (bucket-monad/monad-with {:op "trace" :catch? false}))
 
 (defn- traced-options
-  "The options for monad.instrument/traced, for a call of step `f`, named
-   `fname`, recorded with `record-fn`, made now; exceptions (from f or from
-   recording it) caught, unless the :throw-if predicate `throw-if` lets
-   them through."
+  "monad.instrument/traced's options for a call of step `f` named `fname`."
   [f fname record-fn throw-if]
   (let [place (recorder/layout [])]
     {:name fname

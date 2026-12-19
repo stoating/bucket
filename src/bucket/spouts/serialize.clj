@@ -14,8 +14,7 @@
     bucket (assoc :bucket bucket)))
 
 (defn prepare-bucket-for-json
-  "Prepare bucket for JSON serialization: errors become plain maps (exceptions
-   as class name, message and stacktrace) and secrets are redacted."
+  "The bucket for JSON: errors as plain maps, secrets redacted."
   [bucket]
   ;; errors first: redact would hide the strings an entry needs to scrub its exception
   (-> bucket
@@ -34,9 +33,7 @@
                                  :stacktrace (error-entry/stacktrace e)})))
 
 (defn prepare-bucket-for-edn
-  "Prepare bucket for EDN serialization: timestamps become longs, exceptions
-   become readable maps (so the result can be read back) and secrets are
-   redacted."
+  "The bucket for EDN, readable back: times as longs, exceptions as maps, secrets redacted."
   [bucket]
   (let [time->long (fn [time]
                      (if (instance? Long time)

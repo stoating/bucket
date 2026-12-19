@@ -68,13 +68,11 @@
   [:id :name :logs :meta :errors :value])
 
 (def ^:private last-parts
-  "The parts that aren't keys of the bucket, printed last: the whole bucket
-   and its traces."
+  "The parts that aren't keys of the bucket, printed last."
   [:bucket :traces])
 
 (defn- part-order
-  "Every part spill can print for `bucket`, in the order it prints them:
-   `first-parts`, the bucket's other keys by name, then `last-parts`."
+  "Every part spill can print for `bucket`, in its order."
   [bucket]
   (let [own (set first-parts)
         others (->> (keys bucket)
@@ -84,8 +82,7 @@
     (concat first-parts others last-parts)))
 
 (defn- destination
-  "spill's `which` destination (:stdout or :file) as a map: `given` (a map,
-   or a vector of parts) over its defaults."
+  "spill's :stdout or :file option as a map, over its defaults."
   [which given]
   (merge (destination-defaults which)
          (cond
@@ -93,8 +90,7 @@
            (some? given) {:parts given})))
 
 (defn- check-destination!
-  "Throw unless `given`, spill's `which` option, is a vector of parts of
-   `bucket` or a map of its keys with valid values."
+  "Throw unless spill's `which` option is a vector of parts or a map of valid keys."
   [bucket which given]
   (when (map? given)
     (opts/check! (str "spill " which) (destination-keys which) given))
@@ -216,27 +212,22 @@
    :errors :collect})
 
 (defn- check-pour-in-opts!
-  "Validate pour-in's options: only known keys, and valid :type, :meta,
-   :logs and :errors. Returns `options`."
+  "Throw unless pour-in's options are valid."
   [options]
   (step/check-options! "pour-in" #{:name :meta :type :logs :errors} options
                        {:type (fn [op t] (opts/check-choice! op :type pour/pour-types t fn? "a function"))
                         :meta (fn [op meta] (strategy/check-meta! op meta [:snapshot]))}))
 
 (defn- entries-into
-  "The `k` entries (:logs or :errors) of `bucket` as they go into the result
-   of pouring into `to-bucket`: tagged with bucket's id when it is a
-   different bucket, so strategies (e.g. [:keep-if pred]) see the entries as
-   they end up in the result."
+  "`bucket`'s `k` entries as they go into the poured result: tagged when it
+   is another bucket, so strategies see them as they end up."
   [to-bucket k bucket]
   (if (= (:id bucket) (:id to-bucket))
     (vec (get bucket k))
     (type/tag (get bucket k) (:id bucket))))
 
 (defn- poured
-  "The result of pouring `from-bucket` into `to-bucket`, before the values
-   are combined: to-bucket's :id, the :name option or to-bucket's, and both
-   buckets' meta, logs and errors combined per the options. :value is nil."
+  "The result of pouring, its value nil: to-bucket's identity, both buckets' meta, logs and errors combined."
   [to-bucket from-bucket {:keys [name meta logs errors]}]
   (let [entries (fn [k] (mapv (partial entries-into to-bucket k) [from-bucket to-bucket]))
         result-name (or name (:name to-bucket))]
@@ -250,9 +241,7 @@
       result-name (assoc :name result-name))))
 
 (defn- with-poured-value
-  "`result` holding the values of `from-bucket` and `to-bucket` combined per
-   `pour-type`, unless it failed (then its value stays nil). An exception
-   while combining fails it."
+  "`result` holding the poured values combined per `pour-type`, unless it failed; a throw fails it."
   [result pour-type from-bucket to-bucket]
   (if (type/failed? result)
     result

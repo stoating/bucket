@@ -1,11 +1,7 @@
 (ns bucket.core.step
   "Running steps on Buckets: the machinery bucket.core.monad and bucket.wrap
-   are built on.
-
-   Failing steps never throw: exceptions and misuse (a step that returns a
-   non-bucket, joining a non-bucket) become :errors entries. Mistakes that can
-   be detected up front (unknown options, invalid strategies, non-bucket
-   arguments) throw immediately."
+   are built on. Failing steps never throw (errors become entries); mistakes
+   found up front (bad options, non-bucket arguments) throw."
   (:require [bucket.util.format :as format]
             [bucket.opts :as opts]
             [bucket.core.strategy :as strategy]
@@ -19,10 +15,8 @@
 ;;; one bucket continuing with the result of a step
 
 (defn continue-with
-  "Continue `outer` with the result `inner` of one of its steps: take inner's
-   :value, add inner's :errors to outer's (outer has none unless the step ran
-   on a failed bucket with :on-failure :continue), append inner's logs, combine
-   meta with `meta-strategy`. Identity (:id, :name) stays outer's."
+  "`outer` continued with its step's result `inner`: inner's value, both
+   errors and logs, meta per `meta-strategy`; outer's :id and :name."
   [outer inner meta-strategy]
   (-> outer
       (assoc :value (:value inner)
@@ -35,8 +29,7 @@
       type/untag-own))
 
 (defn require-bucket
-  "`ret` when it is a Bucket, else a failure naming the step `f` of `op`
-   that returned something else, and how to make a plain function a step."
+  "`ret` when it is a Bucket, else a failure saying step `f` of `op` must return one."
   [op f ret]
   (if (type/bucket? ret)
     ret
@@ -45,9 +38,8 @@
                                            " function a step with b/step or b/wrap")))))
 
 (defn call-step
-  "Call (f x) for a step that must return a Bucket. Exceptions (all, or as
-   `throw-if` lets through, see bucket.core.type/attempt-fn) and non-bucket returns become
-   a failed bucket instead of escaping. `op` names the caller."
+  "(f x) for a step: exceptions (as `throw-if` lets through, see
+   bucket.core.type/attempt-fn) and non-bucket returns become a failed bucket."
   ([op f x] (call-step op f x nil))
   ([op f x throw-if]
    (let [[ret failure] ((type/attempt-fn throw-if) (fn [] (f x)))]
@@ -59,15 +51,13 @@
   (and (vector? s) (= :continue-if (first s)) (= 2 (count s)) (ifn? (second s))))
 
 (defn check-on-failure!
-  "Throw unless `s` is a valid :on-failure value: :skip, :continue or
-   [:continue-if pred]."
+  "Throw unless `s` is :skip, :continue or [:continue-if pred]."
   [op s]
   (opts/check-choice! op :on-failure [:skip :continue] s continue-if? "[:continue-if pred]"))
 
 (defn check-throw-if!
-  "Throw unless `pred`, a :throw-if option, is a function (or a var holding
-   one). A keyword is refused even though it can be called: (:fatal? e) on
-   an exception is always nil, so nothing would ever be thrown."
+  "Throw unless :throw-if is a function or a var. A keyword is refused:
+   (:fatal? e) on an exception is always nil."
   [op pred]
   (when-not (or (fn? pred) (var? pred))
     (throw (ex-info (str op ": :throw-if must be a function of the exception, such as any? to "
@@ -76,8 +66,7 @@
   pred)
 
 (defn check-booleans!
-  "Throw when any of the options `ks` is given with a value that isn't true
-   or false."
+  "Throw unless each of the options `ks` that is given is true or false."
   [op ks options]
   (doseq [k ks
           :when (and (contains? options k) (not (boolean? (get options k))))]
@@ -113,8 +102,7 @@
    :record-fn record/check-record-fn!})
 
 (defn check-options!
-  "Throw unless `options` has only `allowed` keys, each with a valid value.
-   `own` holds the operation's own checks, (fn [op value]), over the shared ones."
+  "Throw unless `options` has only `allowed` keys, each valid; `own` checks go over the shared ones."
   ([op allowed options]
    (check-options! op allowed options {}))
   ([op allowed options own]
@@ -132,9 +120,7 @@
        "so it can't be combined with " (clojure.string/join ", " conflicting)))
 
 (defn check-fail-fast!
-  "Throw when :fail-fast? is true together with any of `vanilla-excludes`:
-   options that only apply when every input is looked at, which the plain
-   monad doesn't do."
+  "Throw when :fail-fast? true comes with any of `vanilla-excludes`, which the plain monad ignores."
   [op options vanilla-excludes]
   (let [conflicting (->> vanilla-excludes
                          (filter (partial contains? options))
@@ -146,11 +132,7 @@
 ;;; failure handling
 
 (defn proceed?
-  "Should a step run on `bucket`, per its :on-failure strategy?
-   - :skip               (default) only if the bucket has no errors
-   - :continue           always: the step runs on the current value and the
-                         existing errors are kept
-   - [:continue-if pred] if there are no errors, or (pred errors) is truthy"
+  "Should a step run on `bucket` per :on-failure (:skip, :continue, [:continue-if pred])?"
   [bucket on-failure]
   (or (not (type/failed? bucket))
       (= :continue on-failure)
@@ -165,8 +147,7 @@
   (if (string? f) f (format/fn-name f)))
 
 (defn skip-message
-  "Text of the :warning logged when `op` skips step `f` because `bucket`
-   failed. `f` is a function (named per bucket.util.format/fn-name) or a name."
+  "Text of the :warning logged when `op` skips step `f` because `bucket` failed."
   [bucket op f]
   (str "skipped " op " " (step-name f)
        ": the bucket has " (-> bucket
@@ -175,10 +156,8 @@
                                count-errors)))
 
 (defn skip
-  "Return failed `bucket` with its step `f` (run by `op`) skipped; when
-   `warn-on-skip?`, a :warning log entry of :kind :skip records the skip. `f` may
-   also be the step's name as a string. Every operation logs its skips; only
-   the bare monad and the internals of wrap don't, so the monad laws hold."
+  "Failed `bucket` with step `f` skipped, logging a :warning when
+   `warn-on-skip?`. The bare monad doesn't, so the monad laws hold."
   [bucket op f warn-on-skip?]
   (if warn-on-skip?
     (log-entry/append bucket {:level :warning
@@ -200,8 +179,7 @@
 ;;; several buckets
 
 (defn check-buckets!
-  "Throw unless every element of `buckets` is a Bucket. The message counts
-   arguments from 1; ex-data's :index counts from 0."
+  "Throw unless every element of `buckets` is a Bucket (the message counts from 1)."
   [op buckets]
   (doseq [[i b] (map-indexed vector buckets)]
     (when-not (type/bucket? b)
@@ -210,8 +188,7 @@
                       {:index i :arg b})))))
 
 (defn check-steps!
-  "Throw unless every element of `steps` is a function. The message counts
-   steps from 1; ex-data's :index counts from 0."
+  "Throw unless every element of `steps` is a function (the message counts from 1)."
   [op steps]
   (doseq [[i f] (map-indexed vector steps)]
     (when-not (ifn? f)
@@ -220,8 +197,7 @@
                       {:index i :arg f})))))
 
 (defn check-combine-opts!
-  "Validate the options of `combine` (:logs, :meta, :errors) and :fail-fast?,
-   which can't be combined with them."
+  "Throw unless `combine`'s options are valid; :fail-fast? excludes the strategies."
   [op options]
   (check-options! op #{:logs :meta :errors :fail-fast?} options)
   (check-fail-fast! op options [:logs :meta :errors])
@@ -233,10 +209,8 @@
   (type/tag (get bucket k) (:id bucket)))
 
 (defn combine
-  "Combine buckets into one new Bucket whose :value is the vector of their
-   values. Every input is looked at; log and error entries are tagged with the
-   id of the input they came from and combined per the strategies in
-   `options` (see bucket.core.strategy). The result has a fresh :id and no :name."
+  "A new Bucket holding the values of `buckets`, their entries tagged with
+   their bucket's id and combined per the strategies in `options`."
   [op buckets {:keys [logs meta errors]
                :or {logs :concat meta :merge errors :collect}
                :as options}]
@@ -256,11 +230,7 @@
 ;;; calling plain functions on buckets (lift, wrap)
 
 (defn grab-args
-  "Turn call arguments into Buckets per `mode`:
-   - :auto   grab each argument that isn't a Bucket; Buckets pass through. A
-             plain map with :id, :logs and :errors counts as a Bucket.
-   - :never  leave them as they are (non-buckets are rejected later)
-   - :always grab every argument, Buckets included (they become values)"
+  "Call arguments as Buckets per `mode`: :auto (grab non-buckets), :never, :always."
   [op mode args]
   (case mode
     :auto (mapv (fn [arg] (if (type/bucket? arg) arg (type/make op {:value arg}))) args)
@@ -268,11 +238,8 @@
     :always (mapv (fn [arg] (type/make op {:value arg})) args)))
 
 (defn combine-args
-  "Combine argument buckets into one call bucket whose :value is the vector of
-   their values. Like `combine`, but the result continues the first bucket: it
-   keeps the first bucket's :id and :name. If any argument failed, the call
-   bucket carries all their errors and a nil :value (the call won't happen).
-   With no buckets, returns an empty call bucket."
+  "`combine`, continuing the first bucket (its :id and :name); a nil
+   :value when any argument failed, since the call won't happen."
   [op buckets options]
   (check-buckets! op buckets)
   (if (empty? buckets)
@@ -287,8 +254,7 @@
           type/untag-own))))
 
 (defn- apply-to-values
-  "Call plain `f` on the values of `call`. A Bucket it returns is continued with
-   (meta per `meta-strategy`); any other value becomes :value."
+  "Call plain `f` on `call`'s values: a Bucket it returns is continued with, else its value is."
   [f call meta-strategy]
   (let [ret (apply f (:value call))]
     (if (type/bucket? ret)
@@ -296,13 +262,8 @@
       (assoc call :value ret))))
 
 (defn invoke
-  "Apply plain `f` to the values of call bucket `call` (from `combine-args`).
-
-   f may return a plain value (it becomes :value) or a Bucket (absorbed like a
-   step: its value, errors and logs are taken, meta combined). When :catch? is
-   true (default), exceptions become :errors; it may also be a :throw-if
-   predicate (see bucket.core.type/attempt-fn). Logs f makes continue at the depth `call`'s
-   logs reached (bucket.log.entry/next-depth)."
+  "Apply plain `f` to the values of call bucket `call` (from `combine-args`);
+   exceptions become errors per :catch? (see bucket.core.type/attempt-fn)."
   [f call {:keys [meta catch? op] :or {meta :merge catch? true op "bucketize"}}]
   (binding [log-entry/*depth* (log-entry/next-depth (:logs call))]
     (if (type/failed? call)

@@ -28,9 +28,7 @@
   (:require [bucket.core.strategy :as strategy]))
 
 (defprotocol Pour
-  "How :type :auto combines a from-value with a to-value, dispatched on
-   the from-value's type (see the namespace doc's table). Extend it for your
-   own types."
+  "How :type :auto combines a from-value with a to-value, by the from-value's type. Extend it for yours."
   (pour-value [from-value to-value]
     "Combine `from-value` (older) with `to-value` (newer) for :type :auto."))
 
@@ -64,16 +62,11 @@
     (if (nil? to) from [from to])))
 
 (def pour-types
-  "Named pour types for pour-in's :type option, which also accepts (fn [from-value to-value] ...)."
+  "pour-in's named :type values; a function (fn [from to]) also works."
   [:auto :stir-in :gather :drop])
 
 (defn combine
-  "Combine two values per `pour-type`:
-   - :auto     the `Pour` protocol (see namespace doc)
-   - :stir-in  (from-value to-value): from-value must be a function
-   - :gather   [from-value to-value]
-   - :drop     to-value
-   - a function (f from-value to-value)"
+  "Two values combined per `pour-type`: :auto, :stir-in, :gather, :drop or a function."
   [pour-type from to]
   (cond
     (fn? pour-type) (pour-type from to)
@@ -84,17 +77,14 @@
             :drop to)))
 
 (defn snapshot-meta
-  "Meta for a :snapshot pour: the to-bucket's meta, with the from-bucket's meta
-   appended under :previous-buckets as {from-id from-meta}."
+  "The to-bucket's meta, with the from-bucket's under :previous-buckets {from-id from-meta}."
   [from-bucket to-bucket]
   (-> (or (:meta to-bucket) {})
       (update :previous-buckets (fnil conj [])
               {(:id from-bucket) (or (:meta from-bucket) {})})))
 
 (defn combine-meta
-  "The poured bucket's meta per pour-in's :meta `strategy`: :snapshot (see
-   `snapshot-meta`), or any bucket.core.strategy :meta strategy applied to
-   [from-meta to-meta], so :merge lets the to-bucket's keys win."
+  "The poured bucket's meta: :snapshot, or a :meta strategy over [from-meta to-meta]."
   [strategy from-bucket to-bucket]
   (if (= :snapshot strategy)
     (snapshot-meta from-bucket to-bucket)

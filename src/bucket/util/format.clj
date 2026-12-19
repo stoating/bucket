@@ -12,16 +12,12 @@
   4)
 
 (def date-text
-  "Formatter for the timestamp at the start of a printed log line, in the
-   system time zone, e.g. \"Mon Jan 15 10:30:00 2024\"."
+  "Formatter for a printed log line's time, in the system zone: \"Mon Jan 15 10:30:00 2024\"."
   (-> (DateTimeFormatter/ofPattern "EEE MMM dd HH:mm:ss yyyy")
       (.withZone (ZoneId/systemDefault))))
 
 (defn log-text
-  "A log entry as one printed line: its time, its level, then its message
-   indented by its :indent spaces (bucket.log/indented), else
-   `spacing` per nesting level (:depth). Continuation lines of a
-   multi-line message line up under its start."
+  "A log entry as one printed line: time, level, indent, message; continuation lines aligned."
   [{:keys [depth time level value indent]}]
   (let [instant (if (instance? Long time)
                   (Instant/ofEpochMilli time)
@@ -39,8 +35,7 @@
          (str prefix))))
 
 (def file-date
-  "Formatter for timestamps in file names (yyMMddHHmmssSSS), in the system
-   time zone."
+  "Formatter for timestamps in file names (yyMMddHHmmssSSS), in the system zone."
   (-> (DateTimeFormatter/ofPattern "yyMMddHHmmssSSS")
       (.withZone (ZoneId/systemDefault))))
 
@@ -82,10 +77,8 @@
   (boolean (re-matches #"eval\d+" piece)))
 
 (defn- class-pieces
-  "`f`'s class name split at $: the namespace part (demunged when f is a
-   Clojure fn) and the pieces after it, still munged, without the
-   compiler's __456 suffixes and eval123 pieces. For my.ns$outer_fn$fn__12:
-   [\"my.ns\" (\"outer_fn\" \"fn\")]."
+  "`f`'s class name split at $, without the compiler's __456 and eval123:
+   my.ns$outer_fn$fn__12 gives [\"my.ns\" (\"outer_fn\" \"fn\")]."
   [f]
   (let [[ns-raw & pieces] (-> f
                               class
@@ -97,9 +90,7 @@
                   (remove generated-piece?))]))
 
 (defn- local-fn-name
-  "ns/name for a fn whose class pieces (see `class-pieces`) are `pieces`:
-   the innermost name, or <outer>/fn for an anonymous fn made inside the
-   named function outer."
+  "ns/name from class `pieces`: the innermost name, or <outer>/fn for an anonymous fn."
   [ns-part pieces]
   (let [names (map (fn [piece] (clojure.lang.Compiler/demunge piece)) pieces)
         local (last names)
@@ -122,8 +113,7 @@
       :else (local-fn-name ns-part pieces))))
 
 (defn- interpreted?
-  "True for a function babashka interpreted: its class is the interpreter's
-   (sci's), so its name can't be read from it."
+  "True for a function babashka interpreted: its class is sci's, so it names nothing."
   [f]
   (-> f
       class
@@ -131,8 +121,7 @@
       (str/starts-with? "sci.")))
 
 (defn- var-holding
-  "The var, in any loaded namespace, whose value is `f`, or nil. (Babashka's
-   own namespaces may intern things other than vars: those are skipped.)"
+  "The var whose value is `f`, or nil (skipping non-vars babashka interns)."
   [f]
   (->> (all-ns)
        (mapcat (fn [the-ns] (vals (ns-interns the-ns))))
@@ -142,8 +131,7 @@
        first))
 
 (defn- name-from-var
-  "ns/name of the var holding `f` (see `var-holding`), or \"fn\" when no var
-   holds it."
+  "ns/name of the var holding `f`, or \"fn\"."
   [f]
   (if-let [the-var (var-holding f)]
     (let [{var-ns :ns var-name :name} (meta the-var)]
@@ -151,21 +139,9 @@
     "fn"))
 
 (defn fn-name
-  "Readable name for `f`: its :name metadata, else a name rebuilt from the
-   class the compiler generated for it:
-   - a var's function: \"clojure.core/inc\", \"clojure.core//\"
-   - a named local (letfn, (fn name [...]), a let-bound fn): \"my.ns/name\"
-   - an anonymous fn: \"my.ns/fn\", or \"my.ns/outer/fn\" when made inside the
-     named function outer, e.g. \"clojure.core/comp/fn\" for (comp f g)
-   - a Java method value (Clojure 1.12): \"Math/abs\", \"String/.toUpperCase\",
-     \"ArrayList/new\" (the package isn't recorded, so it isn't shown)
-   The compiler's eval123 and __456 parts are dropped. Anything else (a
-   keyword, a set, a Java object) is named by its class.
-
-   In babashka, functions defined in your code are interpreted and have no
-   class of their own: such a function is named after the var holding it
-   (\"my.ns/name\"), and is \"fn\" when no var holds it (anonymous and local
-   functions)."
+  "A readable name for `f`: its :name metadata, else rebuilt from its class
+   (\"clojure.core/inc\", \"my.ns/outer/fn\", \"Math/abs\"), else from the var
+   holding it (babashka), else its class."
   [f]
   (or (some-> f
               meta
