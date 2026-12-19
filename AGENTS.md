@@ -28,7 +28,7 @@ src/
   monad.clj             plain monad: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   monad/                error.clj (MonadError, attempt, attempting), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
   bucket.clj            public API (grab, pass, stir-in, gather, bucketize, step, trace, recover, print, tracing)
-  util/                 option validation (opts), formatting (format), stdout/file output modes and writing files (output), JSON text (json), time, defaults, a namespace's functions (vars)
+  util/                 option validation (opts), formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), time, defaults, a namespace's functions (vars)
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
@@ -39,7 +39,7 @@ src/
     error.clj  error/   error entries, printing, handle; shape (error functions: standard and its parts)
     export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel
     log.clj    log/     log entries, filters, size limits, printing, secrets; shape (log functions: standard and its parts)
-    meta.clj   meta/    meta printing
+    meta.clj            meta printing
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
     spouts.clj spouts/  spill, path, pour-in, drain-*; render (a part's text, for spill), pour, print; reserve (summarize, ...) and serialize
     wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted), trace (trace!/fill)
@@ -180,7 +180,9 @@ Rules for the layout:
   `:traces`, printed in a fixed order. spill renders each part to text
   itself (`bucket.spouts.render`) and writes it; it doesn't call the
   print functions (log/print, error/handle, b/print, meta/print), which
-  keep their own `:out` and file options. A choice about files goes in the
+  keep their own `:out` and file options. Those four all print through
+  `util.output/print-part!`: each gives only its text and how its file is
+  named (a naming map; log/print's and error/handle's are `print/naming`). A choice about files goes in the
   path function, never in a new spill option; don't add a per-part one.
 - Secrets: marked values (`bucket.log.secret/mark`) and flagged keys must
   never reach logs, printed output, serialization or error entries.
@@ -241,8 +243,10 @@ construct, even if it is a few lines longer.
 - No sentinel values to signal failure (`{::failed t}` then `(map? x)`):
   return a pair, `(let [[v failure] (type/attempt (fn [] ...))] ...)`.
 - Logic that appears in several places lives in one place: `util.output`
-  (the :out modes and option checks of the print functions, and
-  `write-file!`, which every `->file` writes through), `compares?` (the log filters),
+  (the :out modes and option checks of the print functions, `print-part!`,
+  which they all print through, `show!` and `write-text!`, which spill
+  uses too), `util.entries` (pipeline, each, without: the log and error
+  functions are built from them), `compares?` (the log filters),
   `with-marker`. Config files (deps.edn) are the exception: repeating
   entries there is fine, so don't build aliases-of-aliases to dedupe them.
 

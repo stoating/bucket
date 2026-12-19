@@ -4,14 +4,15 @@
             [bucket.error.shape :as shape]
             [bucket.log.secret :as secret]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [util.entries :as entries]))
 
 (def ^:private errors
   [{:kind :thrown :exception (RuntimeException. "boom") :message "boom"}
    {:kind :misuse :message "misused"}])
 
 (deftest pipeline-and-each
-  (is (= ["misused"] (map :message ((shape/pipeline (shape/each (fn [e] (when (:message e) e)))
+  (is (= ["misused"] (map :message ((entries/pipeline (entries/each (fn [e] (when (:message e) e)))
                                                     (shape/without :thrown))
                                     errors)))))
 
@@ -44,7 +45,7 @@
 (defn- each-message
   "An error function setting each error's message to `message`."
   [message]
-  (shape/each (fn [error] (assoc error :message message))))
+  (entries/each (fn [error] (assoc error :message message))))
 
 (deftest shown
   (testing "a bucket or a vector, as the error function shows it"

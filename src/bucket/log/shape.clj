@@ -27,22 +27,11 @@
             [clojure.pprint :as pp]
             [clojure.string :as str]
             [util.defaults :as default]
+            [util.entries :as entries :refer [each pipeline]]
             [util.opts :as opts]))
 
 ;;; putting parts together
 
-(defn pipeline
-  "One log function from `parts` (log functions), run left to right."
-  [& parts]
-  (fn [logs]
-    (reduce (fn [shown part] (part shown)) (vec logs) parts)))
-
-(defn each
-  "A log function from `f`, a function of one entry returning the entry to
-   print, or nil to leave it out."
-  [f]
-  (fn [logs]
-    (into [] (keep f) logs)))
 
 ;;; choosing entries
 
@@ -53,11 +42,7 @@
 (defn without
   "A log function leaving out the entries of `kinds`: (without :args :return)."
   [& left-out]
-  (doseq [kind left-out]
-    (opts/check-choice! "log/without" :kind kinds kind))
-  (let [left-out? (set left-out)]
-    (each (fn [entry]
-            (when-not (left-out? (:kind entry)) entry)))))
+  (entries/without "log/without" kinds left-out))
 
 (defn only
   "A log function keeping the entries that meet every criterion, as

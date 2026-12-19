@@ -416,11 +416,14 @@
 
    Unknown options throw."
   [bucket & args]
-  (let [{:keys [out] :or {out :both} :as options} (opts/keyword-args "bucket/print" args)]
+  (let [options (opts/keyword-args "bucket/print" args)]
     (output/check-options! "bucket/print" #{} options)
-    (output/emit! out
-                  (fn [] (print/->stdout bucket))
-                  (fn [] (apply print/->file bucket (output/file-args options))))))
+    (output/print-part! (print/text bucket) options
+                        {:header "=== Bucket ===" :announce "Bucket"
+                         :bucket-name (:name bucket) :default-dir "bucket"
+                         :base (output/part-name bucket (:name options) "bucket")
+                         :type "bucket" :ext "edn"})
+    nil))
 
 ;;; tracing existing code (see bucket.wrap.trace)
 

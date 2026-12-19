@@ -80,6 +80,15 @@
     bucket-name (str "out/" bucket-name)
     :else default-dir))
 
+(defn write-text!
+  "Write `text` to the file at `path`, making its directories, and return
+   the path."
+  [path text]
+  (let [file (java.io.File. ^String path)]
+    (some-> (.getParentFile file) .mkdirs)
+    (spit file text)
+    path))
+
 (defn write-file!
   "Write `text` to a file and return the file's path. Every print function's
    ->file writes through here. Options:
@@ -91,11 +100,8 @@
    - :type, :ext  the fallback name and the extension"
   [text {:keys [dir bucket-name default-dir base timestamp? type ext]}]
   (let [chosen-dir (output-dir dir bucket-name default-dir)
-        filename (format/filename base :timestamp? (not (false? timestamp?)) :type type :ext ext)
-        path (str chosen-dir "/" filename)]
-    (.mkdirs (java.io.File. ^String chosen-dir))
-    (spit path text)
-    path))
+        filename (format/filename base :timestamp? (not (false? timestamp?)) :type type :ext ext)]
+    (write-text! (str chosen-dir "/" filename) text)))
 
 (defn emit!
   "Call `to-stdout!` and/or `to-file!` (no-argument functions) per output mode
@@ -107,3 +113,31 @@
     :file (to-file!)
     :both (do (to-stdout!)
               (to-file!))))
+
+(defn show!
+  "Print `text` to stdout: under `header` (after a blank line) when given,
+   else as it is, unless it is blank."
+  [header text]
+  (if header
+    (do (println (str "\n" header))
+        (print text)
+        (flush))
+    (when-not (str/blank? text)
+      (println text))))
+
+(defn print-part!
+  "What every print function does with the text of its part: show it on
+   stdout (under :header) and/or write it to the file `naming` names (see
+   `write-file!`), per the :out mode of `options` (default :both) and its file
+   options :dir, :name and :timestamp?. `naming` may hold :file-text (the
+   file's text from `text`, default as it is) and :announce (\"Bucket\":
+   print \"Bucket written to: <path>\"). Nothing at all when `text` is nil."
+  [text {:keys [out dir timestamp?] :or {out :both}} {:keys [header file-text announce] :as naming}]
+  (when (some? text)
+    (emit! out
+           (fn [] (show! header text))
+           (fn []
+             (let [path (write-file! ((or file-text identity) text)
+                                     (assoc naming :dir dir :timestamp? timestamp?))]
+               (when announce
+                 (println (str announce " written to: " path))))))))

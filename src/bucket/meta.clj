@@ -3,9 +3,20 @@
    redacted (see bucket.log.secret/redact) and lazy values are not realized
    (see bucket.log.limit/printable) before printing."
   (:refer-clojure :exclude [print])
-  (:require [bucket.meta.print :as print]
+  (:require [bucket.log.limit :as limit]
+            [bucket.log.secret :as secret]
+            [util.format :as format]
             [util.opts :as opts]
             [util.output :as output]))
+
+(defn- text
+  "`bucket`'s meta as printed: lazy values cut down, secrets redacted."
+  [bucket]
+  (-> bucket
+      :meta
+      limit/printable
+      secret/redact
+      format/pretty-text))
 
 (defn print
   "Print bucket metadata according to output mode.
@@ -31,8 +42,11 @@
 
    Unknown options and an invalid :out throw."
   [bucket & args]
-  (let [{:keys [out] :or {out :both} :as options} (opts/keyword-args "meta/print" args)]
+  (let [options (opts/keyword-args "meta/print" args)]
     (output/check-options! "meta/print" #{} options)
-    (output/emit! out
-                  (fn [] (print/->stdout bucket))
-                  (fn [] (apply print/->file bucket (output/file-args options))))))
+    (output/print-part! (text bucket) options
+                        {:header "=== Bucket Metadata ===" :announce "Metadata"
+                         :bucket-name (:name bucket) :default-dir "meta"
+                         :base (output/part-name bucket (:name options) "meta")
+                         :type "meta" :ext "edn"})
+    nil))

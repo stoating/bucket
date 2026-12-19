@@ -18,33 +18,18 @@
             [bucket.error.entry :as entry]
             [bucket.error.protocol :as protocol]
             [bucket.log.secret :as secret]
+            [util.entries :as entries :refer [each]]
             [util.opts :as opts]))
 
 ;;; putting parts together
 
-(defn pipeline
-  "One error function from `parts` (error functions), run left to right."
-  [& parts]
-  (fn [errors]
-    (reduce (fn [shown part] (part shown)) (vec errors) parts)))
-
-(defn each
-  "An error function from `f`, a function of one entry returning the entry
-   to print, or nil to leave it out."
-  [f]
-  (fn [errors]
-    (into [] (keep f) errors)))
 
 ;;; the parts
 
 (defn without
   "An error function leaving out the errors of `kinds`: (without :misuse)."
   [& left-out]
-  (doseq [kind left-out]
-    (opts/check-choice! "error/without" :kind (sort entry/kinds) kind))
-  (let [left-out? (set left-out)]
-    (each (fn [error]
-            (when-not (left-out? (:kind error)) error)))))
+  (entries/without "error/without" (sort entry/kinds) left-out))
 
 (defn- frames-of
   [op max-frames]

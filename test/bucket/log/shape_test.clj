@@ -1,6 +1,7 @@
 (ns bucket.log.shape-test
   (:require [bucket :as bucket]
             [bucket.log.shape :as shape]
+            [util.entries :as entries]
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private call
@@ -14,13 +15,6 @@
 
 (defn- messages [log-fn]
   (mapv :value (log-fn call)))
-
-(deftest pipeline
-  (is (= [3] ((shape/pipeline (fn [xs] (map inc xs)) (fn [xs] (filter odd? xs))) [1 2])))
-  (is (= [1 2] ((shape/pipeline) '(1 2))) "no parts: the entries as a vector"))
-
-(deftest each
-  (is (= [2 4] ((shape/each (fn [x] (when (even? x) x))) [1 2 3 4]))))
 
 (deftest without
   (is (= [:enter :output :exit nil] (mapv :kind ((shape/without :args :return) call))))
@@ -46,7 +40,7 @@
                         (map :kind)))))
   (testing "layered on limits given before"
     (is (= {:max-items 2 :max-depth 1}
-           (-> ((shape/pipeline (shape/limited {:max-items 2}) (shape/limited {:max-depth 1})) call)
+           (-> ((entries/pipeline (shape/limited {:max-items 2}) (shape/limited {:max-depth 1})) call)
                (nth 1)
                :limits))))
   (testing "checked"

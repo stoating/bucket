@@ -1,6 +1,6 @@
 (ns bucket.log.print
-  "Printing log entries, to stdout or a .log file. bucket.log/print is the
-   public front door."
+  "Log entries as the lines bucket.log/print and spill print, and how their
+   file is named."
   (:require [util.format :as format]
             [bucket.export :as export]
             [bucket.log.protocol :as protocol]
@@ -31,50 +31,22 @@
     name
     (output/labeled-name name "logs")))
 
-(defn- file-text
-  "The `lines` as a file's contents: JSON lines end with a newline."
-  [lines log-format]
-  (cond-> (str/join "\n" lines)
-    (and (not= :text log-format) (seq lines)) (str "\n")))
+(defn text
+  "The `lines` of `sink`'s logs in `log-format`, as one text."
+  [sink log-format]
+  (str/join "\n" (lines sink log-format)))
 
-(defn ->stdout
-  "Print logs from a sink (vector, bucket, etc.) to stdout, in `log-format`
-   (default :text)."
-  ([sink]
-   (->stdout sink :text))
-  ([sink log-format]
-   (doseq [line (lines sink log-format)]
-     (println line))
-   (protocol/-with-logs sink (protocol/-current-logs sink))))
-
-(defn ->file
-  "Write logs from a sink (vector, bucket, etc.) to a file.
-
-   Args:
-   - sink: any LogSink (log vector, bucket map, nil)
-   - dir: optional output directory (defaults to ./logs, or out/<bucket-name> when the sink is a bucket with a name)
-   - name: optional base filename (without extension)
-   - timestamp?: boolean, whether to prepend timestamp to filename (default: true)
-   - format: :text (default) or a structured format of bucket.export, written
-     to a .jsonl file
-
-   Filename generation (in a JSON format the name is <name>-logs, see
-   `file-base`, and the extension .jsonl):
-   - If both name and timestamp?: <timestamp>-<name>.log
-   - If only timestamp?: <timestamp>.log
-   - If only name: <name>.log
-   - If neither: logs.log
-
-   Returns the sink unchanged."
-  [sink & {:keys [dir name timestamp? format]
-           :or {format :text}}]
-  (-> (lines sink format)
-      (file-text format)
-      (output/write-file! {:dir dir
-                           :bucket-name (output/sink-name sink)
-                           :default-dir "logs"
-                           :base (file-base name format)
-                           :timestamp? timestamp?
-                           :type "logs"
-                           :ext (extension format)}))
-  (protocol/-with-logs sink (protocol/-current-logs sink)))
+(defn naming
+  "How the file of `sink`'s logs in `log-format` is named and written (see
+   util.output/print-part!): <name>.log, <name>-logs.jsonl (which may share a
+   directory with the errors'), logs.log without a name; ./logs, or
+   out/<bucket-name> for a named bucket. JSON lines end with a newline."
+  [sink name log-format]
+  {:bucket-name (output/sink-name sink)
+   :default-dir "logs"
+   :base (file-base name log-format)
+   :type "logs"
+   :ext (extension log-format)
+   :file-text (fn [text]
+                (cond-> text
+                  (and (not= :text log-format) (seq text)) (str "\n")))})

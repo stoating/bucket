@@ -575,11 +575,11 @@
     (is (= "job-logs" (file-base "job" :ecs)) "JSON lines may share a directory with the errors'")
     (is (nil? (file-base nil :ecs)))))
 
-(deftest print-file-text
-  (let [file-text @#'log-print/file-text]
-    (is (= "a\nb" (file-text ["a" "b"] :text)))
-    (is (= "{}\n{}\n" (file-text ["{}" "{}"] :json-lines)) "JSON lines end with a newline")
-    (is (= "" (file-text [] :json-lines)) "no lines, no newline")))
+(deftest print-naming-file-text
+  (let [file-text (fn [text log-format] ((:file-text (log-print/naming nil nil log-format)) text))]
+    (is (= "a\nb" (file-text "a\nb" :text)))
+    (is (= "{}\n{}\n" (file-text "{}\n{}" :json-lines)) "JSON lines end with a newline")
+    (is (= "" (file-text "" :json-lines)) "no lines, no newline")))
 
 (deftest print-format
   (testing ":format writes structured lines, files as .jsonl ending in a newline"

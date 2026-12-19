@@ -9,6 +9,7 @@
    bucket.spouts.reserve."
   (:require [util.format :as format]
             [util.opts :as opts]
+            [util.output :as output]
             [bucket.error.print :as error-print]
             [bucket.error.shape :as error-shape]
             [bucket.export :as export]
@@ -19,7 +20,6 @@
             [bucket.spouts.render :as render]
             [bucket.core.strategy :as strategy]
             [clj-ulid :as ulid]
-            [clojure.java.io :as io]
             [clojure.string :as str])
   (:import [java.time Instant]))
 
@@ -126,20 +126,13 @@
 
 (defn- to-stdout!
   [part text]
-  (if (render/edn? part)
-    (do (println (str "\n" (render/header part)))
-        (print text)
-        (flush))
-    (when-not (str/blank? text)
-      (println text))))
+  (output/show! (when (render/edn? part) (render/header part)) text))
 
 (defn- to-file!
   [part text file-path]
-  (let [file (io/file file-path)]
-    (some-> (.getParentFile file) .mkdirs)
-    (spit file (cond-> text
-                 (and (not (render/edn? part)) (seq text)) (str "\n")))
-    (println (str (str/capitalize (name part)) " written to: " file-path))))
+  (output/write-text! file-path (cond-> text
+                                  (and (not (render/edn? part)) (seq text)) (str "\n")))
+  (println (str (str/capitalize (name part)) " written to: " file-path)))
 
 (defn spill
   "Print parts of a bucket to stdout and, if asked, write them to files, then return

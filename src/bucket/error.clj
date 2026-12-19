@@ -15,6 +15,7 @@
             [bucket.error.shape :as shape]
             [bucket.export :as export]
             [bucket.error.protocol :as protocol]
+            [util.entries :as entries]
             [util.output :as output]))
 
 (defn handle
@@ -36,17 +37,14 @@
      whatever it returns. Leaving every error out prints nothing;
      :error-exit still applies"
   [sink & args]
-  (let [{:keys [out error-exit format error-fn] :or {out :both format :text} :as options} (opts/keyword-args "error/handle" args)]
+  (let [{:keys [error-exit format error-fn] :or {format :text} :as options} (opts/keyword-args "error/handle" args)]
     (output/check-options! "error/handle" #{:error-exit :format :error-fn} options)
     (print/check-error-exit! "error/handle" error-exit)
     (export/check-format! "error/handle" format :text)
     (shape/check-error-fn! "error/handle" error-fn)
     (when (seq (protocol/-current-errors sink))
       (let [shown (shape/shown error-fn sink)]
-        (when (seq (protocol/-current-errors shown))
-          (output/emit! out
-                        (fn [] (print/->stdout shown format))
-                        (fn [] (apply print/->file shown :format format (output/file-args options))))))
+        (output/print-part! (print/text shown format) options (print/naming shown (:name options) format)))
       (print/exit! error-exit))))
 
 (defn standard
@@ -60,13 +58,13 @@
   "One error function from `parts`, run left to right:
    (error/pipeline (error/without :misuse) (error/standard))."
   [& parts]
-  (apply shape/pipeline parts))
+  (apply entries/pipeline parts))
 
 (defn each
   "An error function from `f`, a function of one error entry returning the
    entry to print, or nil to leave it out."
   [f]
-  (shape/each f))
+  (entries/each f))
 
 (defn without
   "An error function leaving out the errors of `kinds` (:reported, :thrown,

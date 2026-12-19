@@ -1,6 +1,6 @@
 (ns bucket.error.print
-  "Rendering error entries as text, to stdout or an .err file. bucket.error/handle
-   is the public front door."
+  "Error entries as the text bucket.error/handle and spill print, and how
+   their file is named; exiting on errors."
   (:require [bucket.error.entry :as entry]
             [bucket.export :as export]
             [util.output :as output]
@@ -86,15 +86,6 @@
              seq
              (str/join "\n"))))
 
-(defn ->stdout
-  "Print the errors of a sink (error vector or bucket) to stdout, in
-   `error-format` (default :text)."
-  ([sink]
-   (->stdout sink :text))
-  ([sink error-format]
-   (when-let [printed (text sink error-format)]
-     (println printed))))
-
 (defn- file-naming
   "How the errors' file is named in `error-format`: <name>.err for :text,
    <name>-errors.jsonl for JSON lines, which may share a directory with the
@@ -104,25 +95,12 @@
     {:base name :type "error" :ext "err"}
     {:base (output/labeled-name name "errors") :type "errors" :ext "jsonl"}))
 
-(defn ->file
-  "Write the errors of a sink (error vector or bucket) to a file.
-
-   Args:
-   - sink: error vector or bucket
-   - dir: optional output directory (defaults to ./errors, or out/<bucket-name> for a named bucket)
-   - name: optional base filename (without extension)
-   - timestamp?: boolean, whether to prepend timestamp to filename (default: true)
-   - format: :text (default), or a structured format of bucket.export, written
-     to a .jsonl file
-
-   Returns the sink unchanged."
-  [sink & {:keys [dir name timestamp? format]
-           :or {format :text}}]
-  (when-let [printed (text sink format)]
-    (output/write-file! (str printed "\n")
-                        (merge {:dir dir
-                                :bucket-name (output/sink-name sink)
-                                :default-dir "errors"
-                                :timestamp? timestamp?}
-                               (file-naming name format))))
-  sink)
+(defn naming
+  "How the file of `sink`'s errors in `error-format` is named and written (see
+   util.output/print-part!): ./errors, or out/<bucket-name> for a named
+   bucket; the text ends with a newline."
+  [sink name error-format]
+  (merge {:bucket-name (output/sink-name sink)
+          :default-dir "errors"
+          :file-text (fn [text] (str text "\n"))}
+         (file-naming name error-format)))

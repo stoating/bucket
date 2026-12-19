@@ -55,8 +55,7 @@
    errors)."
   [part bucket format log-fn error-fn]
   (case part
-    :logs (->> (log-print/lines (log-shape/shown log-fn bucket) format)
-               (str/join "\n"))
+    :logs (log-print/text (log-shape/shown log-fn bucket) format)
     :errors (-> (error-shape/shown error-fn bucket)
                 (error-print/text format))
     :traces (->> bucket
@@ -65,5 +64,5 @@
                  export/traces
                  export/lines
                  first)
-    :bucket (format/pretty-text (bucket-print/printable bucket))
+    :bucket (bucket-print/text bucket)
     (edn-text (get bucket part))))

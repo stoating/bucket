@@ -27,6 +27,7 @@
             [bucket.log.print :as print]
             [bucket.log.protocol :as protocol]
             [bucket.log.shape :as shape]
+            [util.entries :as entries]
             [util.opts :as opts]
             [util.output :as output]))
 
@@ -62,15 +63,13 @@
 
    Unknown options and an invalid :out throw."
   [sink & args]
-  (let [{:keys [out format log-fn] :or {out :both format :text} :as options}
+  (let [{:keys [format log-fn] :or {format :text} :as options}
         (opts/keyword-args "log/print" args)]
     (output/check-options! "log/print" #{:format :log-fn} options)
     (export/check-format! "log/print" format :text)
     (shape/check-log-fn! "log/print" log-fn)
     (let [shown (shape/shown log-fn sink)]
-      (output/emit! out
-                    (fn [] (print/->stdout shown format))
-                    (fn [] (apply print/->file shown :format format (output/file-args options))))
+      (output/print-part! (print/text shown format) options (print/naming shown (:name options) format))
       sink)))
 
 (defn filter
@@ -196,13 +195,13 @@
   "One log function from `parts` (log functions), run left to right:
    (pipeline (without :args) note-passed render)."
   [& parts]
-  (apply shape/pipeline parts))
+  (apply entries/pipeline parts))
 
 (defn each
   "A log function from `f`, a function of one entry returning the entry to
    print (changed or not), or nil to leave it out."
   [f]
-  (shape/each f))
+  (entries/each f))
 
 (defn without
   "A log function leaving out the recorded entries of `kinds`: :enter :args
