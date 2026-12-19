@@ -57,16 +57,8 @@
     limits))
 
 (defn standard
-  "The standard recording function: every argument list, printed line and
-   returned value, whole.
-
-   Options:
-   - :args?, :output?, :return?  record that kind of entry (default true)
-   - :limits  how much of each value to keep (bucket.log.limit): a map of
-              some of :max-items, :max-depth, :max-string (none by
-              default) and :realize (default *limits*', :never), for every
-              kind or per kind, {:args {...} :return {...}}; false keeps
-              them whole"
+  "The standard recording function: bucket.record/standard, which documents
+   the options."
   [& args]
   (let [options (check-standard-opts! (opts/keyword-args "record/standard" args))
         limits (:limits options)]

@@ -425,35 +425,67 @@
 ;;; tracing existing code (see bucket.wrap.trace)
 
 (defn trace!
-  "Funnel vars or whole namespaces so their calls are recorded inside
-   `fill`, without changing what they take, return or throw. See
-   `bucket.wrap.trace/trace!`."
+  "Funnel vars so their calls are recorded inside `fill`. Each target is
+   a var (#'my.app/f) or a namespace (symbol or object) meaning all its
+   functions. Functions keep their behaviour; outside `fill` they just call
+   the original. Already-traced vars are left alone. Returns the vars
+   newly traced.
+
+   A var that can't be traced (a macro, a multimethod, a protocol method,
+   not a function, or in bucket's own namespaces or clojure.*) throws when
+   named directly and is skipped when part of a namespace."
   [& targets]
   (apply trace/trace! targets))
 
 (defn untrace!
-  "Undo `trace!` for `targets`, or for everything when called without
-   arguments. See `bucket.wrap.trace/untrace!`."
+  "Restore the original functions of `targets` (vars or namespaces), or of
+   every traced var when called without arguments. Returns the vars
+   restored."
   [& targets]
   (apply trace/untrace! targets))
 
 (defn fill
-  "Fill a bucket by calling `f` with `args`: its value (or error), what it
-   printed, and every traced call it made. An options map may come first.
+  "Fill a bucket by calling `f` with `args`: its value, or its error if an
+   exception escapes it, with everything it printed and every call it made
+   to a traced function (see `trace!`) as logs.
 
    ```clojure
-   (fill legacy/checkout cart)
+   (fill legacy/checkout cart)                  ; => Bucket
    (fill {:name \"nightly\"} legacy/checkout cart)
-   (fill (fn [] ...))                ; a block of code
-   (partial fill legacy/checkout)    ; a step, for pass, brigade, gather-with
+   (fill (fn [] (load-cart) (legacy/checkout cart)))   ; a block of code
+   (partial fill legacy/checkout)               ; a step: value -> Bucket
    ```
 
-   See `bucket.wrap.trace/fill`."
+   Pass the function and its arguments, not the result of calling it: in
+   (fill (legacy/checkout cart)) the call has already run, unrecorded, by
+   the time fill sees it, so that throws.
+
+   Each traced call is recorded as wrap records its calls (see
+   bucket.wrap.recorder): --> / <-- entries, args:, printed lines and
+   returning:, as data with secrets redacted, kept as the recording function
+   keeps them (bucket.record). What is printed of them is up
+   to the log function of spill and bucket.log/print (bucket.log/standard
+   by default).
+
+   `opts` (optional, first, so `args` can come last):
+   - :capture-stdout? record printed output as log lines; false lets it through
+                      (default true)
+   - :throw-if        a predicate on an exception escaping f: truthy lets
+                      it propagate, else it becomes the error (default:
+                      none, every exception becomes the error); any? lets
+                      all through
+   - :record-fn       what is recorded of each argument list, printed line
+                      and returned value (default (bucket.record/standard))
+   - :name, :meta    for the resulting bucket"
   [& arguments]
   (apply trace/fill arguments))
 
 (defn with-tracing
-  "Funnel `targets` while calling `thunk`, then undo it. See
-   `bucket.wrap.trace/with-tracing`."
+  "Funnel `targets` (vars or namespaces, see `trace!`), call `thunk`
+   (a function of no arguments), then restore those that weren't traced
+   before. Returns what thunk returns. Usually combined with `fill`:
+
+   (with-tracing [#'total #'report]
+     (fn [] (fill (fn [] (report [1 2 3])))))"
   [targets thunk]
   (trace/with-tracing targets thunk))
