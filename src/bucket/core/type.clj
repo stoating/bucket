@@ -13,7 +13,7 @@
    An entry without :bucket belongs to the bucket holding it; :bucket is set
    when entries move into a different bucket (gather, multi-argument calls).
 
-   Also here: what counts as a failure (`catchable?`, `try-catching`). The
+   Also here: what counts as a failure (`catchable?`, `attempt`). The
    machinery that runs steps on buckets lives in bucket.core.step."
   (:require [util.opts :as opts]
             [bucket.error.entry :as error-entry]
@@ -120,37 +120,39 @@
   (or (instance? InterruptedException t)
       (= closed-by-interrupt (.getName (class t)))))
 
-(defn handle-throwable
-  "Called with a caught Throwable `t`: rethrow it unless `catchable?`; after an
-   interrupt, set the thread's interrupt flag again (catching the exception
-   cleared it) so code further up still sees the request to stop; then return
-   (handler t)."
-  [t handler]
-  (when-not (catchable? t)
-    (throw t))
-  (when (interrupt? t)
-    (.interrupt (Thread/currentThread)))
-  (handler t))
-
-(defn try-catching
-  "Call `thunk` (a function of no arguments) and return what it returns. If it
-   throws, apply the failure rule (see `catchable?` and `handle-throwable`) and
-   return (handler throwable)."
-  [handler thunk]
-  (try
-    (thunk)
-    (catch Throwable t
-      (handle-throwable t handler))))
-
 (defn attempt
-  "Call `thunk` under the same failure rule as `try-catching` and return
-   [value nil], or [nil throwable] when it threw:
+  "Call `thunk`: [value nil], or [nil throwable] when it threw something
+   `catchable?` (anything else is rethrown). After an interrupt the thread's
+   interrupt flag is set again (catching cleared it), so code further up
+   still sees the request to stop.
 
    (let [[text failure] (attempt (fn [] (render x)))]
      (if failure ... ...))"
   [thunk]
-  (try-catching (fn [t] [nil t])
-                (fn [] [(thunk) nil])))
+  (try
+    [(thunk) nil]
+    (catch Throwable t
+      (when-not (catchable? t)
+        (throw t))
+      (when (interrupt? t)
+        (.interrupt (Thread/currentThread)))
+      [nil t])))
+
+(defn attempt-fn
+  "`attempt` as the :throw-if option `throw-if` sets it, a function of a thunk:
+   - nil or true    catch as `attempt` does (the default)
+   - false or any?  catch nothing
+   - pred           rethrow a caught throwable when (pred throwable) is
+                    truthy; a pred that throws counts as false"
+  [throw-if]
+  (cond
+    (or (nil? throw-if) (true? throw-if)) attempt
+    (or (false? throw-if) (= any? throw-if)) (fn [thunk] [(thunk) nil])
+    :else (fn [thunk]
+            (let [[_ failure :as outcome] (attempt thunk)]
+              (if (and failure (first (attempt (fn [] (throw-if failure)))))
+                (throw failure)
+                outcome)))))
 
 ;;; origin tagging
 

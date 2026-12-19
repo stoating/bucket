@@ -51,9 +51,7 @@
             [bucket.error.entry :as error-entry]
             [bucket.core.step :as step]
             [bucket.log.entry :as entry]
-            [bucket.record.standard :as record]
             [bucket.wrap.recorder :as recorder]
-            [util.opts :as opts]
             [clojure.string :as str]))
 
 ;;; the trace being collected
@@ -71,38 +69,17 @@
   (when options
     (swap! logs entry/append options)))
 
-(defn- recorded-or-unloggable
-  "The entry (bucket.wrap.recorder/recorded) that `make` returns, or, when
-   it throws (realizing a value), `raw` saying so: the call goes on."
-  [raw make]
-  (let [[made failure] (type/attempt make)]
-    (if failure
-      (assoc raw :value nil :unloggable (-> failure class .getSimpleName))
-      made)))
-
-(defn- record-args!
-  "Record the args: entry of the call of `fname`, as the trace's recording
+(defn- record-value!
+  "Record the raw args: or printed entry `raw` as the trace's recording
    function keeps it."
-  [trace depth fname args]
-  (let [raw {:kind :args :fn fname :depth depth :value (vec args)}]
-    (record! trace (recorded-or-unloggable raw (fn [] (recorder/recorded (:record-fn trace) raw))))))
+  [trace raw]
+  (record! trace (recorder/or-unloggable raw (fn [] (recorder/recorded (:record-fn trace) raw)))))
 
-(defn- record-output!
-  "Record a line printed at `depth`, by the traced call `fname` (nil
-   outside one), as the trace's recording function keeps it."
-  [trace depth fname line]
-  (let [raw {:kind :output :fn fname :depth depth :value line}]
-    (record! trace (recorded-or-unloggable raw (fn [] (recorder/recorded (:record-fn trace) raw))))))
-
-(defn- record-return!
-  "Record the returning: entry of the call of `fname`, as wrap does (see
-   bucket.wrap.recorder/return-data)."
-  [trace depth fname ret view passed?]
-  (let [raw (cond-> {:kind :return :fn fname :depth depth}
-              passed? (assoc :passed? true))]
-    (record! trace (recorded-or-unloggable
-                    raw
-                    (fn [] (recorder/return-data (:record-fn trace) view raw ret))))))
+(defn- return-entry
+  "The returning: entry of the call laid out in `place`, as wrap makes it."
+  [trace place fname view value]
+  (let [raw (recorder/return-raw place fname value)]
+    (recorder/or-unloggable raw (fn [] (recorder/return-data (:record-fn trace) view raw value)))))
 
 (defn- first-sighting!
   "True the first time this trace sees `t`. An exception passing up through
@@ -119,32 +96,12 @@
            .getSimpleName)
        (when-let [message (ex-message t)] (str ": " message))))
 
-(defn- describe-throw [t]
-  (str "threw " (throw-text t)))
-
-(defn- record-enter!
-  "Record the --> entry of a call of `fname`, marked with its :call marker
-   (see bucket.log.entry/call-marker)."
-  [trace depth fname]
-  (record! trace {:kind :enter :fn fname :depth depth
-                  :call (entry/call-marker :enter fname)}))
-
-(defn- record-exit!
-  "Record the <-- entry of a call of `fname`, returning to `caller`; `t` is
-   what it threw, or nil."
-  [trace depth fname caller t]
-  (record! trace {:kind :exit :fn fname :caller caller :threw? (some? t) :depth depth
-                  :call (if t
-                          (entry/call-marker :exit fname (throw-text t))
-                          (entry/call-marker :exit fname))}))
-
 (defn- record-throw!
-  "Record what `t` is (in the body, where it was thrown) and the <-- entry
-   (at the call's own depth)."
-  [trace call-depth body-depth fname caller t]
+  "Record what `t` is (in the body, where it was thrown) and the <-- entry."
+  [trace place fname t]
   (when (first-sighting! trace t)
-    (record! trace {:level :error :depth body-depth :value (describe-throw t)}))
-  (record-exit! trace call-depth fname caller t))
+    (record! trace {:level :error :depth (:body-depth place) :value (str "threw " (throw-text t))}))
+  (record! trace (assoc (recorder/exit-entry place fname (throw-text t)) :threw? true)))
 
 (defn- earlier-part
   "The longest start of `ret`'s logs or errors (`k`) that a bucket among
@@ -180,24 +137,17 @@
    then returning: its value, or the <-- line naming its new errors. A call
    at the top also takes the trace recorded before it, so it all stays in
    order once the bucket is poured into the next."
-  [trace {:keys [call-depth body-depth caller caller-returns returned-inside entered-at]} fname view args ret]
+  [trace {:keys [body-depth caller caller-returns entered-at] :as place} fname view args ret]
   (let [logs (vec (:logs ret))
         earlier (earlier-part :logs args ret)
         new-errors (drop (count (earlier-part :errors args ret)) (:errors ret))
         traced (take-trace! trace (if caller entered-at 0))
         closing (if (seq new-errors)
                   (do (recorder/hand-up! caller-returns nil)
-                      [{:kind :exit :fn fname :caller caller :threw? false :depth call-depth
-                        :call (entry/call-marker :exit fname (error-entry/describe-all new-errors))}])
-                  (let [passed? (recorder/noted-passed? returned-inside (:value ret))]
+                      [(recorder/exit-entry place fname (error-entry/describe-all new-errors))])
+                  (let [returning (return-entry trace place fname view (:value ret))]
                     (recorder/hand-up! caller-returns (:value ret))
-                    [(recorded-or-unloggable
-                      (cond-> {:kind :return :fn fname :depth body-depth} passed? (assoc :passed? true))
-                      (fn [] (recorder/return-data (:record-fn trace) view
-                                                   (cond-> {:fn fname :depth body-depth} passed? (assoc :passed? true))
-                                                   (:value ret))))
-                     {:kind :exit :fn fname :caller caller :threw? false :depth call-depth
-                      :call (entry/call-marker :exit fname)}]))]
+                    [returning (recorder/exit-entry place fname)]))]
     (assoc ret :logs (reduce (fn [sink options] (if options (entry/append sink options) sink))
                              (-> earlier
                                  (into traced)
@@ -205,40 +155,28 @@
                              closing))))
 
 (defn- traced-call
-  "Run (apply f args) recording the call in `trace`: the --> entry at the
-   caller's depth; the args, anything printed, nested calls and the return
-   value (or what was thrown) one level deeper; then the <-- entry back at
-   the caller's depth, naming the function returned to. A call returning a
-   bucket is recorded in that bucket, as wrap records it (see
-   `bucket-returned`).
-   Exceptions are rethrown unchanged. `view` is the function's view of its
-   value (see bucket.wrap.recorder/show-return-of), or nil."
+  "Run (apply f args) recording the call in `trace` as wrap records it (see
+   bucket.wrap.recorder): the --> entry at the caller's depth; the args,
+   anything printed, nested calls and the return value (or what was thrown)
+   one level deeper; then the <-- entry. A call returning a bucket is
+   recorded in that bucket (see `bucket-returned`). Exceptions are rethrown
+   unchanged. `view` is the function's view of its value, or nil."
   [trace fname view f args]
-  (let [call-depth entry/*depth*
-        caller entry/*caller*
-        caller-returns recorder/*nested-return*
-        returned-inside (atom nil)
-        body-depth (inc call-depth)
-        entered-at (count @(:logs trace))]
-    (record-enter! trace call-depth fname)
-    (record-args! trace body-depth fname args)
+  (let [{:keys [body-depth caller-returns] :as place} (assoc (recorder/layout [])
+                                                             :entered-at (count @(:logs trace)))]
+    (record! trace (recorder/enter-entry place fname))
+    (record-value! trace (recorder/raw-entry :args body-depth fname (vec args)))
     (let [ret (try
-                (binding [entry/*depth* body-depth
-                          entry/*caller* fname
-                          recorder/*nested-return* returned-inside]
-                  (apply f args))
+                (recorder/inside place fname (fn [] (apply f args)))
                 (catch Throwable t
-                  (record-throw! trace call-depth body-depth fname caller t)
+                  (record-throw! trace place fname t)
                   (recorder/hand-up! caller-returns nil)
                   (throw t)))]
       (if (type/bucket? ret)
-        (bucket-returned trace {:call-depth call-depth :body-depth body-depth :caller caller
-                                :caller-returns caller-returns :returned-inside returned-inside
-                                :entered-at entered-at}
-                         fname view args ret)
-        (do (record-return! trace body-depth fname ret view (recorder/noted-passed? returned-inside ret))
+        (bucket-returned trace place fname view args ret)
+        (do (record! trace (return-entry trace place fname view ret))
             (recorder/hand-up! caller-returns ret)
-            (record-exit! trace call-depth fname caller nil)
+            (record! trace (recorder/exit-entry place fname))
             ret)))))
 
 ;;; tracing vars
@@ -417,7 +355,7 @@
         flush-line! (fn []
                       (let [line (str buf)]
                         (.setLength buf 0)
-                        (record-output! trace entry/*depth* entry/*caller* line)))
+                        (record-value! trace (recorder/raw-entry :output entry/*depth* entry/*caller* line))))
         capture! (fn [text]
                    (locking buf
                      (doseq [c text]
@@ -476,21 +414,17 @@
 (defn- check-meta-map!
   "fill's :meta is the new bucket's meta, so it must be a map (unlike the
    :meta of pass or wrap, which is a combining strategy)."
-  [options]
-  (when (and (contains? options :meta) (not (map? (:meta options))))
-    (throw (ex-info (str "fill: :meta must be a map, the meta of the new bucket, got "
-                         (type/type-name (:meta options)))
+  [op meta]
+  (when-not (map? meta)
+    (throw (ex-info (str op ": :meta must be a map, the meta of the new bucket, got "
+                         (type/type-name meta))
                     {:option :meta}))))
 
 (defn- check-traced-opts!
   "Validate fill's options: known keys, a :meta map, a boolean
    :capture-stdout?."
   [opts]
-  (opts/check! "fill" traced-keys opts)
-  (check-meta-map! opts)
-  (step/check-booleans! "fill" [:capture-stdout?] opts)
-  (when (contains? opts :throw-if) (step/check-throw-if! "fill" (:throw-if opts)))
-  (record/check-record-fn! "fill" (:record-fn opts)))
+  (step/check-options! "fill" traced-keys opts {:meta check-meta-map!}))
 
 (defn- call-capturing
   "Call `thunk` with *out* bound to writer `out`, when there is one."
@@ -541,7 +475,7 @@
         out (when (:capture-stdout? opts true) (capture-writer trace))
         [value failure] (binding [*trace* trace
                                   entry/*depth* 0]
-                          ((step/attempt-fn (:throw-if opts))
+                          ((type/attempt-fn (:throw-if opts))
                            (fn [] (call-capturing call out))))]
     (when out (.close ^java.io.Writer out))
     (let [poured (when (and (nil? failure) (type/bucket? value)) value)

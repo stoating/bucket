@@ -84,7 +84,7 @@
 (defn- call-step
   "Call bind's step `f` on `x`: protected (exceptions become errors) when
    `catch?` is true, else exceptions propagate; `catch?` may also be an
-   :throw-if predicate (see bucket.core.step/attempt-fn). A non-bucket return
+   :throw-if predicate (see bucket.core.type/attempt-fn). A non-bucket return
    is an error either way."
   [op catch? f x]
   (step/call-step op f x catch?))
@@ -245,7 +245,7 @@
   ([bucket f {:keys [meta on-failure]
               :or {meta :merge on-failure :skip}
               :as options}]
-   (step/check-step-opts! "pass" #{:meta :on-failure} options)
+   (step/check-options! "pass" #{:meta :on-failure} options)
    (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass"})
            bucket f)))
 
@@ -286,7 +286,7 @@
   ([bucket]
    (join bucket {}))
   ([bucket {:keys [meta] :or {meta :merge} :as options}]
-   (step/check-meta-opts! "consolidate" options)
+   (step/check-options! "consolidate" #{:meta} options)
    (cond
      (type/failed? bucket) bucket
      (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate"}) bucket)
@@ -308,8 +308,7 @@
   [op f {:keys [meta grab-args fail-fast? throw-if]
          :or {meta :merge grab-args :never}
          :as options}]
-  (step/check-step-opts! op #{:meta :grab-args :fail-fast? :throw-if} options)
-  (when (contains? options :throw-if) (step/check-throw-if! op throw-if))
+  (step/check-options! op #{:meta :grab-args :fail-fast? :throw-if} options)
   (step/check-fail-fast! op options [:meta])
   (fn [& args]
     (let [buckets (step/grab-args op grab-args args)]
@@ -351,15 +350,14 @@
   ([f options]
    (lift-as "bucketize" f options)))
 
-(defn- check-recover-opts!
-  "Validate recover's options: :meta, and :when, which must be a function. A
-   keyword is refused even though it can be called: `:when :reported` would
-   look up :reported in each entry and never match."
-  [options]
-  (step/check-step-opts! "recover" #{:meta :when} options)
-  (when (and (contains? options :when) (not (fn? (:when options))))
-    (throw (ex-info (str "recover: :when must be a function of one error entry, such as "
-                         "bucket.error/reported?, got " (type/type-name (:when options)))
+(defn- check-when!
+  "recover's :when must be a function. A keyword is refused even though it can
+   be called: `:when :reported` would look up :reported in each entry and never
+   match."
+  [op pred]
+  (when-not (fn? pred)
+    (throw (ex-info (str op ": :when must be a function of one error entry, such as "
+                         "bucket.error/reported?, got " (type/type-name pred))
                     {:option :when}))))
 
 (defn- covers-every-error?
@@ -399,7 +397,7 @@
   ([bucket f]
    (recover bucket f {}))
   ([bucket f {:keys [meta] :or {meta :merge} :as options}]
-   (check-recover-opts! options)
+   (step/check-options! "recover" #{:meta :when} options {:when check-when!})
    (let [[covered? failure] (type/attempt (fn [] (covers-every-error? (:when options) bucket)))]
      (cond
        failure (type/fail-caught bucket failure)
@@ -418,18 +416,15 @@
   (ex-info (str "check: " what " must be a function of the value, got " (type/type-name x))
            {:fn "check"}))
 
-(defn- check-check-opts!
-  "Validate check's predicate `valid?` and its options: :explain must be a
-   function, :message a string."
-  [valid? {:keys [explain message] :as options}]
-  (step/check-step-opts! "check" check-options options)
-  (when-not (ifn? valid?)
-    (throw (not-a-function-error "the predicate" valid?)))
-  (when (and (contains? options :explain) (not (ifn? explain)))
-    (throw (not-a-function-error ":explain" explain)))
-  (when (and (contains? options :message) (not (string? message)))
-    (throw (ex-info (str "check: :message must be a string, got " (type/type-name message))
-                    {:fn "check" :option :message}))))
+(def ^:private check-checks
+  "check's own options: :explain must be a function, :message a string."
+  {:explain (fn [_ explain]
+              (when-not (ifn? explain)
+                (throw (not-a-function-error ":explain" explain))))
+   :message (fn [_ message]
+              (when-not (string? message)
+                (throw (ex-info (str "check: :message must be a string, got " (type/type-name message))
+                                {:fn "check" :option :message}))))})
 
 (defn- rejection
   "The :invalid entry for `value`, which `valid?` rejected: the :message
@@ -468,7 +463,9 @@
   ([bucket valid?]
    (check bucket valid? {}))
   ([bucket valid? options]
-   (check-check-opts! valid? options)
+   (when-not (ifn? valid?)
+     (throw (not-a-function-error "the predicate" valid?)))
+   (step/check-options! "check" check-options options check-checks)
    (step/check-buckets! "check" [bucket])
    (if (type/failed? bucket)
      (step/skip bucket "check" valid? true)

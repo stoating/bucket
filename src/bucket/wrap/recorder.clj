@@ -194,62 +194,78 @@
      :returned-inside (atom nil)
      :caller-returns *nested-return*}))
 
-;;; events to log entries
+;;; the entries of one call, shared by wrap (through `entry`) and fill
 
-(defn- enter-entry [{:keys [call-depth]} fname]
+(defn or-unloggable
+  "The entry `make` returns, or `raw` marked :unloggable when making it throws
+   (realizing a value): fill records it so, and the call goes on."
+  [raw make]
+  (let [[made failure] (type/attempt make)]
+    (if failure
+      (assoc raw :value nil :unloggable (unloggable failure))
+      made)))
+
+(defn raw-entry
+  "A value of the call of `fname` as a recording function sees it: :args,
+   :output or :return, at `depth`."
+  [kind depth fname value]
+  {:kind kind :fn fname :depth depth :value value})
+
+(defn return-raw
+  "The raw returning: entry of the call laid out in `place`, :passed? when it
+   only hands up what its last nested traced call returned."
+  [{:keys [body-depth returned-inside]} fname value]
+  (cond-> (raw-entry :return body-depth fname value)
+    (noted-passed? returned-inside value) (assoc :passed? true)))
+
+(defn enter-entry
+  "The --> entry of the call laid out in `place`."
+  [{:keys [call-depth]} fname]
   {:kind :enter
    :fn fname
    :value nil
    :depth call-depth
    :call (entry/call-marker :enter fname)})
 
-(defn- exit-entry [{:keys [call-depth caller]} fname failure]
-  (cond-> {:kind :exit
-           :fn fname
-           :value nil
-           :depth call-depth
-           :call (entry/call-marker :exit fname (some-> failure
-                                                        error-entry/describe-all))}
-    caller (assoc :caller caller)))
-
-(defn- args-entry [{:keys [body-depth]} fname args record-fn]
-  (recorded record-fn {:kind :args :fn fname :depth body-depth :value (vec args)}))
-
-(defn- output-entry
-  "A line the function printed (revealed secrets are also hidden by
-   bucket.log.entry/make)."
-  [{:keys [body-depth]} fname line record-fn]
-  (recorded record-fn {:kind :output :fn fname :depth body-depth :value line}))
+(defn exit-entry
+  "The <-- entry of the call laid out in `place`; `error` says why it failed,
+   or is nil."
+  ([place fname]
+   (exit-entry place fname nil))
+  ([{:keys [call-depth caller]} fname error]
+   (cond-> {:kind :exit
+            :fn fname
+            :value nil
+            :depth call-depth
+            :call (entry/call-marker :exit fname error)}
+     caller (assoc :caller caller))))
 
 (defn- returned
   "The :return event: the returning: entry, and the value handed up to the
    calling traced call."
-  [{:keys [body-depth returned-inside caller-returns]} fname value view record-fn]
-  (let [made (return-data record-fn view
-                          (cond-> {:fn fname :depth body-depth}
-                            (noted-passed? returned-inside value) (assoc :passed? true))
-                          value)]
-    (hand-up! caller-returns value)
+  [place fname value view record-fn]
+  (let [made (return-data record-fn view (return-raw place fname value) value)]
+    (hand-up! (:caller-returns place) value)
     made))
 
 (defn- exited
   "The :exit event: the <-- entry; a call that failed hands nothing up."
-  [{:keys [caller-returns] :as place} fname failure]
+  [place fname failure]
   (when failure
-    (hand-up! caller-returns nil))
-  (exit-entry place fname failure))
+    (hand-up! (:caller-returns place) nil))
+  (exit-entry place fname (some-> failure error-entry/describe-all)))
 
 (defn entry
   "A function turning each event of the call of `fname` into a log entry
    (options for bucket.log.entry/append), or nil when `record-fn` (nil: the
    standard one) leaves it out. The returning: entry holds what `view` (the
    function's own, or nil) shows of the value."
-  [place fname view record-fn]
+  [{:keys [body-depth] :as place} fname view record-fn]
   (fn [[kind detail failure]]
     (case kind
       :enter  (enter-entry place detail)
-      :args   (args-entry place fname detail record-fn)
-      :output (output-entry place fname detail record-fn)
+      :args   (recorded record-fn (raw-entry :args body-depth fname (vec detail)))
+      :output (recorded record-fn (raw-entry :output body-depth fname detail))
       :return (returned place fname detail view record-fn)
       :exit   (exited place detail failure))))
 
@@ -266,18 +282,22 @@
       (run args)
       (secret/with-revealed revealed (fn [] (run args))))))
 
+(defn inside
+  "Call `thunk` as the body of the call of `fname` laid out in `place`: traced
+   calls made in it nest under this one (bucket.log.entry/*depth* and
+   *caller*) and leave what they return in its :returned-inside."
+  [{:keys [body-depth returned-inside]} fname thunk]
+  (binding [*nested-return* returned-inside
+            entry/*depth* body-depth
+            entry/*caller* fname]
+    (thunk)))
+
 (defn around
-  "How the call runs (traced's :around): with the secrets marked in its
-   arguments hidden from everything recorded while it runs; with
-   *nested-return* bound to the call's :returned-inside, so nested traced
-   calls leave their values there; and with bucket.log.entry/*depth* and
-   *caller* bound so traced calls made inside it nest under this one."
-  [{:keys [body-depth returned-inside]} fname]
+  "How wrap's call runs (traced's :around): `inside` the call, with the
+   secrets marked in its arguments hidden from everything recorded meanwhile."
+  [place fname]
   (fn [run args]
-    (binding [*nested-return* returned-inside
-              entry/*depth* body-depth
-              entry/*caller* fname]
-      (hiding-marked run args))))
+    (inside place fname (fn [] (hiding-marked run args)))))
 
 (defn result
   "f's return value as a bucket (traced's :result): a bucket as it is, so its

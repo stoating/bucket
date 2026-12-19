@@ -80,24 +80,6 @@
   (is (= {:value nil :logs ["--> f" "<-- f"]}
          (@#'instrument/record-all logged logged-options [[:enter "f"] [:exit "f"]]))))
 
-(deftest printed-lines
-  (let [writer-with-text (doto (java.io.StringWriter.) (.write "a\n\n  \nb\n"))]
-    (is (= ["a" "b"] (@#'instrument/printed-lines writer-with-text)))))
-
-(deftest call-capturing
-  (testing "the outcome and the printed lines"
-    (is (= [["x!" nil] ["shouting x"]]
-           (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-stdout? true}))))
-  (testing "without capture, output goes to *out*"
-    (is (= "shouting x\n"
-           (with-out-str (@#'instrument/call-capturing shout ["x"] {:attempt instrument/attempt :capture-stdout? false})))))
-  (testing "a failure keeps what was printed before it"
-    (let [[[_ failure] printed] (@#'instrument/call-capturing (fn [] (println "before") (boom))
-                                                              []
-                                                              {:attempt instrument/attempt :capture-stdout? true})]
-      (is (some? failure))
-      (is (= ["before"] printed)))))
-
 (deftest returning
   (is (= {:value 3 :logs [:f "returning: 3"]}
          (@#'instrument/returning logged logged-options {:value 3 :logs [:f]})))

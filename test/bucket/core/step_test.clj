@@ -72,13 +72,13 @@
 
 (deftest attempt-fn
   (let [boom (fn [] (throw (ex-info "boom" {:fatal? true})))]
-    (is (= [1 nil] ((step/attempt-fn nil) (fn [] 1))))
-    (is (instance? clojure.lang.ExceptionInfo (second ((step/attempt-fn nil) boom))) "caught by default")
-    (is (thrown? clojure.lang.ExceptionInfo ((step/attempt-fn any?) boom)))
-    (is (thrown? clojure.lang.ExceptionInfo ((step/attempt-fn (fn [e] (:fatal? (ex-data e)))) boom)))
-    (is (some? (second ((step/attempt-fn (fn [_] false)) boom))))
-    (is (some? (second ((step/attempt-fn true) boom))) "bucket.core.monad's :catch? true")
-    (is (thrown? clojure.lang.ExceptionInfo ((step/attempt-fn false) boom)))))
+    (is (= [1 nil] ((type/attempt-fn nil) (fn [] 1))))
+    (is (instance? clojure.lang.ExceptionInfo (second ((type/attempt-fn nil) boom))) "caught by default")
+    (is (thrown? clojure.lang.ExceptionInfo ((type/attempt-fn any?) boom)))
+    (is (thrown? clojure.lang.ExceptionInfo ((type/attempt-fn (fn [e] (:fatal? (ex-data e)))) boom)))
+    (is (some? (second ((type/attempt-fn (fn [_] false)) boom))))
+    (is (some? (second ((type/attempt-fn true) boom))) "bucket.core.monad's :catch? true")
+    (is (thrown? clojure.lang.ExceptionInfo ((type/attempt-fn false) boom)))))
 
 (deftest check-throw-if!
   (is (= any? (step/check-throw-if! "op" any?)))

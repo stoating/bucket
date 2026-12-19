@@ -31,5 +31,5 @@
       (is (thrown? OutOfMemoryError (bucket/pass (bucket/grab 1) oom))))))
 
 (deftest attempt
-  (testing "what try-catching rethrows is rethrown"
+  (testing "what catchable? refuses is rethrown"
     (is (thrown? OutOfMemoryError (type/attempt (fn [] (throw (OutOfMemoryError. "x"))))))))

@@ -260,13 +260,13 @@
   (testing "a step returning a non-bucket is an error either way"
     (is (type/failed? (m/bind (monad/monad-with {:catch? false}) (monad/pure 1) (fn [_] 2))))))
 
-(deftest check-recover-opts!
-  (let [check-recover-opts! @#'monad/check-recover-opts!]
-    (is (nil? (check-recover-opts! {:meta :merge :when map?})))
+(deftest recover-options
+  (let [failed (monad/pure nil :errors ["a"])]
+    (is (type/bucket? (monad/recover failed (fn [_] (monad/pure 1)) {:meta :merge :when map?})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: :when must be a function"
-                          (check-recover-opts! {:when 3})))
+                          (monad/recover failed (fn [_] (monad/pure 1)) {:when 3})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: unknown option :only"
-                          (check-recover-opts! {:only map?})))))
+                          (monad/recover failed (fn [_] (monad/pure 1)) {:only map?})))))
 
 (deftest covers-every-error?
   (let [covers-every-error? @#'monad/covers-every-error?
@@ -339,14 +339,14 @@
     (is (= "check: :explain must be a function of the value, got java.lang.String" (ex-message error)))
     (is (= {:fn "check"} (ex-data error)))))
 
-(deftest check-check-opts!
-  (let [check-check-opts! @#'monad/check-check-opts!]
-    (is (nil? (check-check-opts! pos? {:explain str :message "m"})))
-    (is (nil? (check-check-opts! :email {})) "keywords and sets are predicates too")
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"the predicate must be a function" (check-check-opts! 1 {})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":explain must be a function" (check-check-opts! pos? {:explain 1})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":message must be a string" (check-check-opts! pos? {:message 1})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown" (check-check-opts! pos? {:when pos?})))))
+(deftest check-options
+  (let [b (monad/pure 1)]
+    (is (= b (monad/check b pos? {:explain str :message "m"})))
+    (is (type/bucket? (monad/check (monad/pure {}) :email {})) "keywords and sets are predicates too")
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"the predicate must be a function" (monad/check b 1 {})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":explain must be a function" (monad/check b pos? {:explain 1})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":message must be a string" (monad/check b pos? {:message 1})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown" (monad/check b pos? {:when pos?})))))
 
 (deftest rejection
   (let [rejection @#'monad/rejection]

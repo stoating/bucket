@@ -32,8 +32,8 @@ src/
   schemas/              malli schemas, as plain data (malli itself is not a dependency)
   bucket/               every top-level file is the front door to the directory of the same name
     core/
-      type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, try-catching, attempt, tag
-      step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke
+      type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, attempt, attempt-fn (:throw-if), tag
+      step.clj          running steps: absorb, call-step, skip, proceed?, collect, grab-args, combine-args, invoke; check-options! (one table of option checks)
       monad.clj         Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls
       strategy.clj      :meta / :logs / :errors combining strategies
     error.clj  error/   error entries, printing, handle; shape (error functions: standard and its parts)
@@ -85,6 +85,13 @@ Rules for the layout:
   parts (nesting depth, secrets, limits, unmarking arguments, binding
   `*depth*`/`*caller*`) are traced's `:entry` and `:around` options, made in
   `bucket.wrap.recorder`. Change what wrap logs there, not in `traced`.
+- wrap and fill record a call with the same builders in
+  `bucket.wrap.recorder`: `layout` (where the entries go), `inside` (the
+  call's body, bindings for nested calls), `enter-entry`, `exit-entry`,
+  `raw-entry` + `recorded`, `return-raw` + `return-data`, `hand-up!`. fill
+  adds only its policy: a value that throws while it is recorded becomes
+  `:unloggable` (`or-unloggable`) so traced code is never changed. A new
+  entry or field goes in the builders, for both.
 - `bucket.core.monad/instance` is the bare Bucket monad (no skip logs, meta
   `:merge`); it satisfies the monad laws exactly (`test/monad_test.clj`
   checks them, comparing buckets without `:id`).
@@ -112,8 +119,8 @@ Rules for the layout:
   returning a non-bucket, joining a non-bucket all become `:errors`. Only
   what `bucket.core.type/catchable?` rejects (VirtualMachineError except
   StackOverflowError, LinkageError) is rethrown; interrupts re-set the
-  thread's interrupt flag. Use `type/try-catching` or `type/attempt`, never
-  a bare `(catch Throwable ...)`.
+  thread's interrupt flag. Use `type/attempt` (or `type/attempt-fn` for a
+  :throw-if option), never a bare `(catch Throwable ...)`.
 - Every error entry has a `:kind` (`bucket.error.entry`): `:reported` for
   whatever the user passes (exceptions included), `:thrown` only where
   bucket catches an exception, `:invalid` for a value that failed
@@ -242,8 +249,7 @@ construct, even if it is a few lines longer.
 ### Clojure idioms
 
 - No macros. A function taking a thunk does the same job and is easier to
-  read, test and compose: `(type/try-catching handler (fn [] ...))`,
-  `(type/attempt (fn [] ...))`, `(secret/with-revealed values (fn [] ...))`,
+  read, test and compose: `(type/attempt (fn [] ...))`, `(secret/with-revealed values (fn [] ...))`,
   `(bucket/with-tracing vars (fn [] ...))`. Functions that take a thunk check it
   up front (`fn?`) so passing code by mistake throws a clear error. Where the
   work is usually one call, take the function and its arguments instead,

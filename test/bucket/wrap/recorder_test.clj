@@ -155,28 +155,43 @@
 
 (deftest enter-entry
   (is (= {:kind :enter :fn "f" :value nil :depth 2 :call {:event :enter :fn "f"}}
-         (@#'recorder/enter-entry place "f"))))
+         (recorder/enter-entry place "f"))))
 
 (deftest exit-entry
   (is (= {:kind :exit :fn "f" :caller "outer" :value nil :depth 2
           :call {:event :exit :fn "f"}}
-         (@#'recorder/exit-entry place "f" nil)))
-  (is (not (contains? (@#'recorder/exit-entry (assoc place :caller nil) "f" nil) :caller))
+         (recorder/exit-entry place "f")))
+  (is (not (contains? (recorder/exit-entry (assoc place :caller nil) "f") :caller))
       "no :caller at the top")
   (is (= {:event :exit :fn "f" :error "bad"}
-         (:call (@#'recorder/exit-entry place "f" [{:message "bad"}])))
+         (:call (recorder/exit-entry place "f" "bad")))
       "a failed call says why"))
 
-(deftest args-entry
+(deftest raw-entries-recorded
   (is (= {:kind :args :fn "f" :value [1 '<redacted>] :depth 3}
-         (@#'recorder/args-entry place "f" [1 (secret/mark "pw")] nil)))
-  (is (nil? (@#'recorder/args-entry place "f" [1] (record/standard :args? false)))))
-
-(deftest output-entry
+         (recorder/recorded nil (recorder/raw-entry :args 3 "f" [1 (secret/mark "pw")]))))
+  (is (nil? (recorder/recorded (record/standard :args? false) (recorder/raw-entry :args 3 "f" [1]))))
   (is (= {:kind :output :fn "f" :value "a line" :depth 3}
-         (@#'recorder/output-entry place "f" "a line" nil)))
-  (is (= "token=<redacted>" (:value (@#'recorder/output-entry place "f" "token=abc" nil)))
+         (recorder/recorded nil (recorder/raw-entry :output 3 "f" "a line"))))
+  (is (= "token=<redacted>" (:value (recorder/recorded nil (recorder/raw-entry :output 3 "f" "token=abc"))))
       "secret-looking text is redacted"))
+
+(deftest return-raw
+  (let [handed [1]
+        called {:body-depth 1 :returned-inside (atom handed)}]
+    (is (= {:kind :return :fn "f" :depth 1 :value handed :passed? true} (recorder/return-raw called "f" handed)))
+    (is (= {:kind :return :fn "f" :depth 1 :value [1]} (recorder/return-raw called "f" [1])))))
+
+(deftest or-unloggable
+  (is (= {:kind :args :value 1} (recorder/or-unloggable {:kind :args :value 0} (fn [] {:kind :args :value 1}))))
+  (is (= {:kind :args :value nil :unloggable "ExceptionInfo"}
+         (recorder/or-unloggable {:kind :args :value 0} (fn [] (throw (ex-info "no" {})))))))
+
+(deftest inside
+  (let [returned-inside (atom nil)]
+    (is (= [3 "f" returned-inside]
+           (recorder/inside {:body-depth 3 :returned-inside returned-inside} "f"
+                            (fn [] [entry/*depth* entry/*caller* recorder/*nested-return*]))))))
 
 (deftest returned
   (let [caller-returns (atom nil)

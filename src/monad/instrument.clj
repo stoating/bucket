@@ -9,12 +9,12 @@
    - `instrument-ns`  either, for every function of a namespace
 
    bucket.wrap/wrap is `traced` on the Bucket monad."
-  (:require [clojure.string :as str]
-            [monad]
+  (:require [monad]
             [monad.error :as error]
             [monad.writer :as writer]
             [util.format :as format]
             [util.opts :as opts]
+            [util.output :as output]
             [util.vars :as vars]))
 
 (def attempt
@@ -92,27 +92,6 @@
           (monad/pure m nil)
           events))
 
-(defn- printed-lines
-  "The non-blank lines of what was printed into `writer`."
-  [writer]
-  (->> writer
-       str
-       str/split-lines
-       (remove str/blank?)))
-
-(defn- call-capturing
-  "Run (apply f args) under :attempt. Returns [[value failure] printed], with
-   `printed` the non-blank lines f printed when :capture-stdout?, else []
-   (and the output goes where it always does)."
-  [f args {:keys [attempt capture-stdout?]}]
-  (let [call (fn [] (attempt (fn [] (apply f args))))]
-    (if capture-stdout?
-      (let [captured (java.io.StringWriter.)
-            outcome (binding [*out* (java.io.PrintWriter. captured true)]
-                      (call))]
-        [outcome (printed-lines captured)])
-      [(call) []])))
-
 (defn- returning
   "`result` (a monadic value) followed by the :return event for its value;
    the value stays. Nothing is recorded when result failed."
@@ -126,7 +105,8 @@
   "One call of `f` on `args`: the lines it printed, then its result (or its
    failure), then the :return event."
   [m f options args]
-  (let [[[value failure] printed] (call-capturing f args options)
+  (let [{:keys [attempt capture-stdout?]} options
+        [[value failure] printed] (output/capturing capture-stdout? (fn [] (attempt (fn [] (apply f args)))))
         output (->> printed
                     (map (fn [line] [:output line]))
                     (record-all m options))]

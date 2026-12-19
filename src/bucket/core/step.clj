@@ -12,10 +12,9 @@
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
             [bucket.log.entry :as log-entry]
+            [bucket.record.standard :as record]
             [clj-ulid :as ulid]
             [clojure.string]))
-
-(declare attempt-fn)
 
 ;;; one bucket continuing with the result of a step
 
@@ -47,11 +46,11 @@
 
 (defn call-step
   "Call (f x) for a step that must return a Bucket. Exceptions (all, or as
-   `throw-if` lets through, see `attempt-fn`) and non-bucket returns become
+   `throw-if` lets through, see bucket.core.type/attempt-fn) and non-bucket returns become
    a failed bucket instead of escaping. `op` names the caller."
   ([op f x] (call-step op f x nil))
   ([op f x throw-if]
-   (let [[ret failure] ((attempt-fn throw-if) (fn [] (f x)))]
+   (let [[ret failure] ((type/attempt-fn throw-if) (fn [] (f x)))]
      (if failure
        (type/caught-failure failure)
        (require-bucket op f ret)))))
@@ -76,26 +75,6 @@
                     {:option :throw-if :value pred})))
   pred)
 
-(defn attempt-fn
-  "How a call is run for the :throw-if option `throw-if`: a function of a
-   thunk returning [value nil], or [nil throwable] when the thunk threw and
-   the throwable is caught.
-   - nil   catch every exception (bucket.core.type/attempt: everything but
-           what means the JVM itself is broken): the default
-   - pred  let it propagate when (pred throwable) is truthy, else catch it;
-           a pred that throws counts as false, so the original failure is
-           caught. any? lets everything propagate.
-   bucket.core.monad's :catch? true and false mean nil and any?."
-  [throw-if]
-  (cond
-    (or (nil? throw-if) (true? throw-if)) type/attempt
-    (or (false? throw-if) (= any? throw-if)) (fn [thunk] [(thunk) nil])
-    :else (fn [thunk]
-            (let [[_ failure :as outcome] (type/attempt thunk)]
-              (if (and failure (first (type/attempt (fn [] (throw-if failure)))))
-                (throw failure)
-                outcome)))))
-
 (defn check-booleans!
   "Throw when any of the options `ks` is given with a value that isn't true
    or false."
@@ -104,6 +83,47 @@
           :when (and (contains? options k) (not (boolean? (get options k))))]
     (throw (ex-info (str op ": " k " must be true or false, got " (pr-str (get options k)))
                     {:option k :value (get options k)}))))
+
+(defn check-fn-name!
+  "Validate a :fn-name option: a non-blank string."
+  [op v]
+  (when-not (and (string? v) (not (clojure.string/blank? v)))
+    (throw (ex-info (str op ": :fn-name must be a non-blank string, got " (pr-str v))
+                    {:option :fn-name :value v})))
+  v)
+
+(defn- check-boolean! [k]
+  (fn [op v] (check-booleans! op [k] {k v})))
+
+(defn- check-choice! [k choices]
+  (fn [op v] (opts/check-choice! op k choices v)))
+
+(def ^:private option-checks
+  "How each option shared by several operations is checked: (check op value)."
+  {:meta strategy/check-meta!
+   :logs strategy/check-logs!
+   :errors strategy/check-errors!
+   :on-failure check-on-failure!
+   :grab-args (check-choice! :grab-args [:auto :never :always])
+   :unmark-args (check-choice! :unmark-args [:auto :never])
+   :fail-fast? (check-boolean! :fail-fast?)
+   :capture-stdout? (check-boolean! :capture-stdout?)
+   :throw-if check-throw-if!
+   :fn-name check-fn-name!
+   :record-fn record/check-record-fn!})
+
+(defn check-options!
+  "Throw unless `options` has only `allowed` keys, each with a valid value.
+   `own` holds the operation's own checks, (fn [op value]), over the shared ones."
+  ([op allowed options]
+   (check-options! op allowed options {}))
+  ([op allowed options own]
+   (opts/check! op allowed options)
+   (doseq [[k v] (sort-by key options)
+           :let [check (get own k (get option-checks k))]
+           :when check]
+     (check op v))
+   options))
 
 (defn- fail-fast-conflict-message
   "Why :fail-fast? can't be combined with the options `conflicting`."
@@ -122,23 +142,6 @@
     (when (and (true? (:fail-fast? options)) (seq conflicting))
       (throw (ex-info (fail-fast-conflict-message op conflicting)
                       {:fn op :options (vec conflicting)})))))
-
-(defn check-step-opts!
-  "Validate a step's options: only keys in `allowed`, and valid :meta,
-   :on-failure, :grab-args and :fail-fast? values."
-  [op allowed {:keys [meta on-failure] :as options}]
-  (opts/check! op allowed options)
-  (when (contains? options :meta) (strategy/check-meta! op meta))
-  (when (contains? options :on-failure) (check-on-failure! op on-failure))
-  (when (contains? options :grab-args)
-    (opts/check-choice! op :grab-args [:auto :never :always] (:grab-args options)))
-  (check-booleans! op [:fail-fast?] options)
-  options)
-
-(defn check-meta-opts!
-  "Validate an options map that only accepts :meta."
-  [op options]
-  (check-step-opts! op #{:meta} options))
 
 ;;; failure handling
 
@@ -219,12 +222,8 @@
 (defn check-collect-opts!
   "Validate the options of `collect` (:logs, :meta, :errors) and :fail-fast?,
    which can't be combined with them."
-  [op {:keys [logs meta errors] :as options}]
-  (opts/check! op #{:logs :meta :errors :fail-fast?} options)
-  (when (contains? options :logs) (strategy/check-logs! op logs))
-  (when (contains? options :meta) (strategy/check-meta! op meta))
-  (when (contains? options :errors) (strategy/check-errors! op errors))
-  (check-booleans! op [:fail-fast?] options)
+  [op options]
+  (check-options! op #{:logs :meta :errors :fail-fast?} options)
   (check-fail-fast! op options [:logs :meta :errors])
   options)
 
@@ -302,13 +301,13 @@
    f may return a plain value (it becomes :value) or a Bucket (absorbed like a
    step: its value, errors and logs are taken, meta combined). When :catch? is
    true (default), exceptions become :errors; it may also be a :throw-if
-   predicate (see `attempt-fn`). Logs f makes continue at the depth `call`'s
+   predicate (see bucket.core.type/attempt-fn). Logs f makes continue at the depth `call`'s
    logs reached (bucket.log.entry/next-depth)."
   [f call {:keys [meta catch? op] :or {meta :merge catch? true op "bucketize"}}]
   (binding [log-entry/*depth* (log-entry/next-depth (:logs call))]
     (if (type/failed? call)
       (skip call op f true)
-      (let [[ret failure] ((attempt-fn catch?) (fn [] (apply-to-values f call meta)))]
+      (let [[ret failure] ((type/attempt-fn catch?) (fn [] (apply-to-values f call meta)))]
         (if failure
           (type/fail-caught call failure)
           ret)))))

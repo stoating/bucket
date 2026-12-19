@@ -229,7 +229,7 @@
   {:malli/schema [:=> [:cat ifn? [:* :any]] ifn?]}
   [f & args]
   (let [{:keys [fn-name] :as options} (opts/keyword-args "bucketize" args)]
-    (when (contains? options :fn-name) (wrap/check-fn-name! "bucketize" fn-name))
+    (when (contains? options :fn-name) (step/check-fn-name! "bucketize" fn-name))
     (let [g (if fn-name
               (with-meta (fn [& args] (apply f args)) {:name fn-name})
               f)]

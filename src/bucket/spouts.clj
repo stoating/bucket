@@ -225,14 +225,10 @@
 (defn- check-pour-in-opts!
   "Validate pour-in's options: only known keys, and valid :type, :meta,
    :logs and :errors. Returns `options`."
-  [{:keys [meta logs errors] :as options}]
-  (opts/check! "pour-in" #{:name :meta :type :logs :errors} options)
-  (when (contains? options :type)
-    (opts/check-choice! "pour-in" :type pour/pour-types (:type options) fn? "a function"))
-  (when (contains? options :meta) (strategy/check-meta! "pour-in" meta [:snapshot]))
-  (when (contains? options :logs) (strategy/check-logs! "pour-in" logs))
-  (when (contains? options :errors) (strategy/check-errors! "pour-in" errors))
-  options)
+  [options]
+  (step/check-options! "pour-in" #{:name :meta :type :logs :errors} options
+                       {:type (fn [op t] (opts/check-choice! op :type pour/pour-types t fn? "a function"))
+                        :meta (fn [op meta] (strategy/check-meta! op meta [:snapshot]))}))
 
 (defn- entries-into
   "The `k` entries (:logs or :errors) of `bucket` as they go into the result
@@ -267,8 +263,10 @@
   [result pour-type from-bucket to-bucket]
   (if (type/failed? result)
     result
-    (type/try-catching (partial type/fail-caught result)
-                       (fn [] (assoc result :value (pour/combine pour-type (:value from-bucket) (:value to-bucket)))))))
+    (let [[value failure] (type/attempt (fn [] (pour/combine pour-type (:value from-bucket) (:value to-bucket))))]
+      (if failure
+        (type/fail-caught result failure)
+        (assoc result :value value)))))
 
 (defn pour-in
   "Fill `to-bucket` with `from-bucket`: the first argument is the bucket being

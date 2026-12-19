@@ -84,3 +84,14 @@
         (let [path (output/write-file! "z" {:dir dir :base "job" :timestamp? nil :type "t" :ext "txt"})]
           (is (re-find #"/\d{8}.*-job\.txt$" path) path)))
       (finally (test-helpers/delete-test-temp!)))))
+
+(deftest capturing
+  (testing "what the thunk returns and the non-blank lines it printed"
+    (is (= [:x ["a" "b"]] (output/capturing (fn [] (println "a") (println) (println "  ") (println "b") :x)))))
+  (testing "without capture, output goes to *out*"
+    (is (= "a\n" (with-out-str (is (= [:x []] (output/capturing false (fn [] (println "a") :x))))))))
+  (testing "a failure caught inside the thunk keeps what was printed before it"
+    (is (= [:caught ["before"]]
+           (output/capturing (fn [] (println "before") (try (throw (ex-info "boom" {})) (catch Exception _ :caught)))))))
+  (testing "a thunk that throws keeps nothing: catching is the caller's choice"
+    (is (thrown? clojure.lang.ExceptionInfo (output/capturing (fn [] (throw (ex-info "boom" {}))))))))

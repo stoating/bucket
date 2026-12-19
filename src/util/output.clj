@@ -1,9 +1,26 @@
 (ns util.output
   "Sending output to stdout and/or a file per an :out mode, shared by the
    print functions (bucket/print, bucket.log/print, bucket.meta/print,
-   bucket.error/handle)."
-  (:require [util.format :as format]
+   bucket.error/handle), and capturing what a function prints."
+  (:require [clojure.string :as str]
+            [util.format :as format]
             [util.opts :as opts]))
+
+(defn capturing
+  "Call `thunk` with what it prints captured: [what it returns, the non-blank
+   lines it printed]. With `capture?` false the output goes where it always
+   does, and there are no lines."
+  ([thunk]
+   (capturing true thunk))
+  ([capture? thunk]
+   (if capture?
+     (let [captured (java.io.StringWriter.)
+           made (binding [*out* (java.io.PrintWriter. captured true)]
+                  (thunk))]
+       [made (->> (str captured)
+                  str/split-lines
+                  (remove str/blank?))])
+     [(thunk) []])))
 
 (def modes
   "The :out modes."

@@ -18,26 +18,16 @@
   (:require [bucket.core.monad :as bucket-monad]
             [bucket.core.step :as step]
             [bucket.core.type :as type]
-            [bucket.core.strategy :as strategy]
             [bucket.log.entry :as entry]
             [bucket.log.secret :as secret]
-            [bucket.record.standard :as record]
             [bucket.wrap.recorder :as recorder]
-            [clojure.string :as str]
             [monad]
             [monad.error :as error]
             [monad.instrument :as instrument]
             [util.format :as format]
             [util.opts :as opts]
+            [util.output :as output]
             [util.vars :as vars]))
-
-(defn check-fn-name!
-  "Validate a :fn-name option: a non-blank string."
-  [op v]
-  (when-not (and (string? v) (not (str/blank? v)))
-    (throw (ex-info (str op ": :fn-name must be a non-blank string, got " (pr-str v))
-                    {:option :fn-name :value v})))
-  v)
 
 (defn- named
   "`g` carrying the name `fname`, and the :bucket/show-return of `f` (a var
@@ -56,25 +46,12 @@
    `attempting`, so :throw-if lets them propagate."
   (bucket-monad/monad-with {:op "step" :log-skip? false :catch? false}))
 
-(defn- printing
-  "Call `thunk`: [what it returns, the non-blank lines it printed]. With
-   `capture?` false the output goes where it always does, and no lines."
-  [capture? thunk]
-  (if capture?
-    (let [captured (java.io.StringWriter.)
-          made (binding [*out* (java.io.PrintWriter. captured true)]
-                 (thunk))]
-      [made (->> (str captured)
-                 str/split-lines
-                 (remove str/blank?))])
-    [(thunk) []]))
-
 (defn- output-logs
   "The log entries for the `lines` the function `fname` printed, at the
    current depth, as `record-fn` keeps them (secrets redacted)."
   [fname record-fn lines]
   (reduce (fn [logs line]
-            (if-let [kept (recorder/recorded record-fn {:kind :output :fn fname :depth entry/*depth* :value line})]
+            (if-let [kept (recorder/recorded record-fn (recorder/raw-entry :output entry/*depth* fname line))]
               (entry/append logs kept)
               logs))
           []
@@ -90,15 +67,6 @@
       (run args)
       (secret/with-revealed revealed (fn [] (run plain))))))
 
-(defn- check-step-opts! [options]
-  (opts/check! "step" step-keys options)
-  (when (contains? options :fn-name) (check-fn-name! "step" (:fn-name options)))
-  (when (contains? options :unmark-args)
-    (opts/check-choice! "step" :unmark-args [:auto :never] (:unmark-args options)))
-  (step/check-booleans! "step" [:capture-stdout?] options)
-  (when (contains? options :throw-if) (step/check-throw-if! "step" (:throw-if options)))
-  (record/check-record-fn! "step" (:record-fn options)))
-
 (defn step
   "The plain function `f` as a step, a function returning a Bucket: its
    value is what f returns, its logs the lines f printed, its error what f
@@ -109,11 +77,11 @@
   (let [{:keys [capture-stdout? throw-if record-fn fn-name unmark-args]
          :or {capture-stdout? true unmark-args :never}
          :as options} (opts/keyword-args "step" args)]
-    (check-step-opts! (or options {}))
+    (step/check-options! "step" step-keys (or options {}))
     (let [fname (or fn-name (format/fn-name f))
-          arrow (error/attempting step-monad f (step/attempt-fn throw-if))
+          arrow (error/attempting step-monad f (type/attempt-fn throw-if))
           run (fn [xs]
-                (let [[made printed] (printing capture-stdout? (fn [] (apply arrow xs)))
+                (let [[made printed] (output/capturing capture-stdout? (fn [] (apply arrow xs)))
                       joined (if (type/bucket? (:value made))
                                (monad/join step-monad made)
                                made)]
@@ -132,12 +100,6 @@
    propagate)."
   (bucket-monad/monad-with {:op "trace" :log-skip? false :catch? false}))
 
-(defn- check-trace-opts! [options]
-  (opts/check! "trace" trace-keys options)
-  (when (contains? options :fn-name) (check-fn-name! "trace" (:fn-name options)))
-  (when (contains? options :throw-if) (step/check-throw-if! "trace" (:throw-if options)))
-  (record/check-record-fn! "trace" (:record-fn options)))
-
 (defn- traced-options
   "The options for monad.instrument/traced, for a call of step `f`, named
    `fname`, recorded with `record-fn`, made now; exceptions (from f or from
@@ -150,7 +112,7 @@
      :around (recorder/around place fname)
      :result (partial recorder/result (partial monad/pure trace-monad))
      :capture-stdout? false
-     :attempt (step/attempt-fn throw-if)}))
+     :attempt (type/attempt-fn throw-if)}))
 
 (defn trace
   "The step `f` with each call recorded in the Bucket it returns: --> name,
@@ -159,7 +121,7 @@
    for the options."
   [f & args]
   (let [{:keys [record-fn fn-name throw-if] :as options} (opts/keyword-args "trace" args)]
-    (check-trace-opts! (or options {}))
+    (step/check-options! "trace" trace-keys (or options {}))
     (let [fname (or fn-name (format/fn-name f))]
       (named (fn [& xs]
                (apply (instrument/traced trace-monad f (traced-options f fname record-fn throw-if)) xs))
@@ -170,15 +132,8 @@
 (def ^:private wrap-keys
   #{:throw-if :capture-stdout? :meta :grab-args :unmark-args :fn-name :record-fn})
 
-(defn- check-wrap-opts! [{:keys [meta fn-name unmark-args] :or {meta :merge} :as options}]
-  (step/check-step-opts! "wrap" wrap-keys options)
-  (when (contains? options :fn-name) (check-fn-name! "wrap" fn-name))
-  (when (contains? options :unmark-args)
-    (opts/check-choice! "wrap" :unmark-args [:auto :never] unmark-args))
-  (step/check-booleans! "wrap" [:capture-stdout?] options)
-  (when (contains? options :throw-if) (step/check-throw-if! "wrap" (:throw-if options)))
-  (record/check-record-fn! "wrap" (:record-fn options))
-  (strategy/check-meta! "wrap" meta))
+(defn- check-wrap-opts! [options]
+  (step/check-options! "wrap" wrap-keys options))
 
 (defn- wrapped-fn
   "(bucketize (trace (step f))), with wrap's options shared out."
