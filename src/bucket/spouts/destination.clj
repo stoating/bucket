@@ -6,10 +6,7 @@
   (:require [bucket.types :refer [Bucket Thrown]]
             [bucket.opts :as opts]
             [bucket.error.print :as error-print]
-            [bucket.error.shape :as error-shape]
             [bucket.export :as export]
-            [bucket.log.shape :as shape]
-            [bucket.core.type :as type]
             [bucket.spouts.path :as path]))
 
 (def default-parts
@@ -71,14 +68,14 @@
     (when-not (and (coll? parts) (not (map? parts)))
       (throw (ex-info (str "spill: " which " must be a vector of parts, such as "
                            (pr-str default-parts) ", or a map with :parts, got "
-                           (type/type-name parts))
+                           (opts/type-name parts))
                       {:option which})))
     (doseq [part parts]
       (opts/check-choice! "spill" which (part-order bucket) part))
     (export/check-format! "spill" format :text)
     (when-not (ifn? (:path chosen (path/path)))
       (throw (ex-info (str "spill: :file :path must be a path function, such as (spouts/path :dir \"logs\"), got "
-                           (type/type-name (:path chosen)))
+                           (opts/type-name (:path chosen)))
                       {:option :path})))))
 
 (defn check-spill-opts!
@@ -88,8 +85,8 @@
   (opts/check! "spill" spill-options given)
   (doseq [which [:stdout :file]]
     (check-destination! bucket which (get given which)))
-  (shape/check-log-fn! "spill" (:log-fn given))
-  (error-shape/check-error-fn! "spill" (:error-fn given))
+  (some->> (:log-fn given) (opts/check-fn! "spill" :log-fn "the log entries"))
+  (some->> (:error-fn given) (opts/check-fn! "spill" :error-fn "the error entries"))
   (error-print/check-error-exit! "spill" (:error-exit given))
   given)
 

@@ -42,23 +42,15 @@
       seq
       boolean))
 
-(defn type-name
-  "Class name of `x` for error messages (\"nil\" for nil)."
-  {:malli/schema [:=> [:cat :any] :string]}
-  [x]
-  (if (nil? x) "nil" (-> x
-                         class
-                         .getName)))
-
 (defn make
   "A Bucket from an options map; unknown keys and malformed :meta, :logs, :errors throw."
   {:malli/schema [:=> [:cat :string :map] Bucket]}
   [fn-name {:keys [value logs errors meta name] :as options}]
   (opts/check! fn-name bucket-keys options)
   (when-not (or (nil? meta) (map? meta))
-    (throw (ex-info (str fn-name ": :meta must be a map, got " (type-name meta)) {:meta meta})))
+    (throw (ex-info (str fn-name ": :meta must be a map, got " (opts/type-name meta)) {:meta meta})))
   (when-not (or (nil? logs) (sequential? logs))
-    (throw (ex-info (str fn-name ": :logs must be a vector of log entries, got " (type-name logs)) {:logs logs})))
+    (throw (ex-info (str fn-name ": :logs must be a vector of log entries, got " (opts/type-name logs)) {:logs logs})))
   (cond-> {:id (ulid/ulid)
            :meta (or meta {})
            :value value
@@ -146,6 +138,15 @@
   {:malli/schema [:=> [:cat [:sequential :map] Id] [:vector :map]]}
   [entries id]
   (mapv (fn [entry] (if (contains? entry :bucket) entry (assoc entry :bucket id))) entries))
+
+(defn tagged-entries
+  "`bucket`'s `k` entries (:logs or :errors) as a vector, tagged with its
+   id unless that is `own-id` (the bucket they end up in)."
+  {:malli/schema [:=> [:cat [:enum :logs :errors] [:maybe Id] Bucket] [:vector :map]]}
+  [k own-id bucket]
+  (if (= own-id (:id bucket))
+    (vec (get bucket k))
+    (tag (get bucket k) (:id bucket))))
 
 (defn untag-own
   "Drop :bucket from entries that belong to the bucket holding them."

@@ -12,7 +12,3 @@
     (is (= :x (:value (apply-to-values (fn [_ _] (bucket/grab :x)) call :merge)))
         "a returned bucket is absorbed")))
 
-(deftest tagged-entries
-  (let [tagged-entries @#'combine/tagged-entries]
-    (is (= [{:kind :reported :message "m" :bucket "id1"}]
-           (tagged-entries :errors {:id "id1" :meta {} :value nil :logs [] :errors [{:kind :reported :message "m"}]})))))

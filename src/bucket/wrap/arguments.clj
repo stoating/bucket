@@ -4,6 +4,7 @@
    leading options map, wrap-ns's namespace, with-tracing's thunk.
    Mistakes found here throw."
   (:require [bucket.types :refer [Var]]
+            [bucket.opts :as opts]
             [bucket.core.options :as options]
             [bucket.core.type :as type]))
 
@@ -45,7 +46,7 @@
   (when-not (ifn? f)
     (throw (ex-info (str "wrap: expected a function"
                          (when (seq opts) " after the options map")
-                         ", got " (type/type-name f))
+                         ", got " (opts/type-name f))
                     {:f f}))))
 
 (defn check-ns-target!
@@ -53,7 +54,7 @@
   {:malli/schema [:=> [:cat :any] :nil]}
   [ns-sym]
   (when-not (symbol? ns-sym)
-    (throw (ex-info (str "wrap-ns: expected a namespace name (a symbol), got " (type/type-name ns-sym))
+    (throw (ex-info (str "wrap-ns: expected a namespace name (a symbol), got " (opts/type-name ns-sym))
                     {:ns ns-sym}))))
 
 (defn var-fn-name
@@ -92,7 +93,7 @@
   [f]
   (when-not (callable? f)
     (throw (ex-info (str "fill: expected a function to call, e.g. (fill f x) or (fill (fn [] ...)), got "
-                         (type/type-name f)
+                         (opts/type-name f)
                          (when (map? f) " (a map comes first only as options)"))
                     {:f f}))))
 
@@ -102,7 +103,7 @@
   [op meta]
   (when-not (map? meta)
     (throw (ex-info (str op ": :meta must be a map, the meta of the new bucket, got "
-                         (type/type-name meta))
+                         (opts/type-name meta))
                     {:option :meta}))))
 
 (defn check-fill-opts!
@@ -117,5 +118,5 @@
   [op thunk]
   (when-not (fn? thunk)
     (throw (ex-info (str op ": expected a function of no arguments, e.g. (" op
-                         " (fn [] ...)), got " (type/type-name thunk))
+                         " (fn [] ...)), got " (opts/type-name thunk))
                     {:thunk thunk}))))

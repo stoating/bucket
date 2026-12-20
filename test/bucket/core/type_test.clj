@@ -109,3 +109,11 @@
     (is (some? (second ((type/attempt-fn (fn [_] false)) boom))))
     (is (some? (second ((type/attempt-fn true) boom))) "bucket.monad's :catch? true")
     (is (thrown? clojure.lang.ExceptionInfo ((type/attempt-fn false) boom)))))
+
+(deftest tagged-entries
+  (let [b {:id "id1" :meta {} :value nil :logs [] :errors [{:kind :reported :message "m"}]}]
+    (is (= [{:kind :reported :message "m" :bucket "id1"}] (type/tagged-entries :errors nil b))
+        "tagged with the id of the bucket they come from")
+    (is (= [{:kind :reported :message "m"}] (type/tagged-entries :errors "id1" b))
+        "the bucket they end up in keeps them untagged")))
+

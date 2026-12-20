@@ -74,7 +74,7 @@
         (opts/keyword-args "log/print" args)]
     (output/check-options! "log/print" #{:format :log-fn} options)
     (export/check-format! "log/print" format :text)
-    (shape/check-log-fn! "log/print" log-fn)
+    (some->> log-fn (opts/check-fn! "log/print" :log-fn "the log entries"))
     (let [shown (shape/shown log-fn sink)]
       (output/print-part! (print/text shown format) options (print/naming shown (:name options) format))
       sink)))
@@ -105,7 +105,7 @@
   (let [criteria (opts/keyword-args "log/filter" args)]
     (filter/check-criteria! "log/filter" criteria)
     (->> (filter/keep-matching (entry/logs-of sink) criteria)
-         (entry/with-logs sink))))
+         (entries/with :logs sink))))
 
 (defn combine
   "Every log vector's entries, in order; history the buckets share (a common

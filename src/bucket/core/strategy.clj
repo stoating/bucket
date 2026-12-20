@@ -11,7 +11,8 @@
    - :errors-fn  default clojure.core/concat: every bucket's errors;
                  (fn [& es] (first (filter seq es))) keeps the first failing
                  bucket's"
-  (:require [bucket.types :refer [ErrorEntry Errors ErrorsFn LogEntry Logs LogsFn Meta MetaFn]]
+  (:require [bucket.types :refer [AnyFn Bucket Combined Id Strategies]]
+            [bucket.core.type :as type]
             [bucket.log.combine :as log-combine]))
 
 (def defaults
@@ -20,34 +21,21 @@
    :logs-fn log-combine/combine
    :errors-fn concat})
 
-(def ^:private what-each-gets
-  {:meta-fn "the metas"
-   :logs-fn "the log vectors"
-   :errors-fn "the error vectors"})
+(defn combine
+  "`parts` (metas, log vectors or error vectors) combined by `f`, called
+   with them in order, into `empty`: always a map ({}) or a vector ([])."
+  {:malli/schema [:=> [:cat AnyFn [:or :map [:vector :any]] [:sequential :any]] [:or :map [:vector :any]]]}
+  [f empty parts]
+  (into empty (apply f parts)))
 
-(defn check-fn!
-  "Throw unless `f`, given as `option` (:meta-fn, :logs-fn, :errors-fn), is a function."
-  {:malli/schema [:=> [:cat :keyword :string :any] :any]}
-  [option fn-name f]
-  (when-not (or (fn? f) (var? f))
-    (throw (ex-info (str fn-name ": " option " must be a function of " (what-each-gets option) ", got " (pr-str f))
-                    {:option option :value f})))
-  f)
-
-(defn combine-meta
-  "`metas` combined by `meta-fn`, called with them in order; always a map."
-  {:malli/schema [:=> [:cat MetaFn [:sequential [:maybe Meta]]] Meta]}
-  [meta-fn metas]
-  (or (apply meta-fn metas) {}))
-
-(defn combine-logs
-  "`log-vecs` combined by `logs-fn`, called with them in order; always a vector."
-  {:malli/schema [:=> [:cat LogsFn [:sequential [:sequential LogEntry]]] Logs]}
-  [logs-fn log-vecs]
-  (vec (apply logs-fn log-vecs)))
-
-(defn combine-errors
-  "`error-vecs` combined by `errors-fn`, called with them in order; always a vector."
-  {:malli/schema [:=> [:cat ErrorsFn [:sequential [:sequential ErrorEntry]]] Errors]}
-  [errors-fn error-vecs]
-  (vec (apply errors-fn error-vecs)))
+(defn combine-buckets
+  "The :meta, :logs and :errors of `buckets` combined by `strategies` (the
+   defaults for those not given); entries tagged with the id of the bucket
+   they came from, except the bucket `own-id` names."
+  {:malli/schema [:=> [:cat [:maybe Strategies] [:maybe Id] [:sequential Bucket]] Combined]}
+  [strategies own-id buckets]
+  (let [strategy (fn [k] (or (get strategies k) (get defaults k)))
+        entries (fn [k] (map (partial type/tagged-entries k own-id) buckets))]
+    {:meta (combine (strategy :meta-fn) {} (map :meta buckets))
+     :logs (combine (strategy :logs-fn) [] (entries :logs))
+     :errors (combine (strategy :errors-fn) [] (entries :errors))}))

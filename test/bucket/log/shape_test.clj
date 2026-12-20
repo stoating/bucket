@@ -17,12 +17,6 @@
 (defn- messages [log-fn]
   (mapv :value (log-fn call)))
 
-(deftest per-kind-limits?
-  (is (@#'shape/per-kind-limits? {:args {:max-items 2}}))
-  (is (not (@#'shape/per-kind-limits? {:max-items 2})))
-  (is (not (@#'shape/per-kind-limits? {})))
-  (is (not (@#'shape/per-kind-limits? false))))
-
 (deftest check-standard-opts!
   (let [check! @#'shape/check-standard-opts!]
     (is (= {:limits {:max-lines 8}} (check! {:limits {:max-lines 8}})))
@@ -51,12 +45,6 @@
   (is (= [0 4] (map :indent ((shape/standard) [{:depth 0 :time 0 :level :info :value "a"} {:depth 1 :time 0 :level :info :value "b"}]))) "4 by default")
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/standard: :spacing must be a non-negative integer"
                         (misusing (fn [] (shape/standard :spacing "2"))))))
-
-(deftest check-log-fn!
-  (is (nil? (shape/check-log-fn! "spill" nil)))
-  (is (= identity (shape/check-log-fn! "spill" identity)))
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :log-fn must be a function of the log entries, got java.lang.Long"
-                        (shape/check-log-fn! "spill" 3))))
 
 (deftest shown
   (testing "a bucket with its logs as the log function shows them"

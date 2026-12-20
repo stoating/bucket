@@ -87,6 +87,34 @@
                       {:option k :limit lk :value lv}))))
   v)
 
+(defn per-kind?
+  "Are `limits` given per kind, as {:args {...} :return {...}}, each key one of `kinds`?"
+  {:malli/schema [:=> [:cat [:sequential :keyword] :any] :boolean]}
+  [kinds limits]
+  (boolean (and (map? limits)
+                (seq limits)
+                (every? (set kinds) (keys limits)))))
+
+(defn check-per-kind!
+  "Throw unless `options`' :limits, when given, are limits, or limits per kind (one of `kinds` each)."
+  {:malli/schema [:=> [:cat :string [:sequential :keyword] :map] :nil]}
+  [fn-name kinds options]
+  (let [limits (:limits options)]
+    (if (per-kind? kinds limits)
+      (doseq [[kind kind-limits] limits]
+        (check! fn-name kind kind-limits))
+      (when (contains? options :limits)
+        (check! fn-name :limits limits)))
+    nil))
+
+(defn for-kind
+  "The limits `limits` set for entries of `kind`: its own when given per kind (`kinds`), else all of them."
+  {:malli/schema [:=> [:cat [:sequential :keyword] :any :keyword] :any]}
+  [kinds limits kind]
+  (if (per-kind? kinds limits)
+    (get limits kind)
+    limits))
+
 (defn layer
   "`limits` with override `v` on top: nil no change, false no size limits, a map merged."
   {:malli/schema [:=> [:cat [:maybe Limits] [:maybe LimitsOverride]] [:maybe Limits]]}

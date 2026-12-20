@@ -10,14 +10,6 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: step 2 is not a function \(java.lang.Long\)"
                           (options/check-steps! "brigade" [inc 42])))))
 
-(deftest check-booleans!
-  (testing "true, false and absent options pass"
-    (is (nil? (options/check-booleans! "gather" [:fail-fast?] {:fail-fast? true})))
-    (is (nil? (options/check-booleans! "gather" [:fail-fast?] {}))))
-  (testing "anything else throws, naming the option"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"gather: :fail-fast\? must be true or false, got :yes"
-                          (options/check-booleans! "gather" [:fail-fast?] {:fail-fast? :yes})))))
-
 (deftest fail-fast-conflict-message
   (is (= (str "gather: :fail-fast? true stops at the first failure like the plain monad, "
               "so it can't be combined with :logs-fn, :meta-fn")

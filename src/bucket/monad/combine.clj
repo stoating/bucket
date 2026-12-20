@@ -13,33 +13,17 @@
             [bucket.monad.run :as run]
             [clj-ulid :as ulid]))
 
-(defn- tagged-entries
-  "The `k` entries (:logs or :errors) of `bucket`, each tagged with its id."
-  {:malli/schema [:=> [:cat [:enum :logs :errors] Bucket] [:vector :map]]}
-  [k bucket]
-  (type/tag (get bucket k) (:id bucket)))
-
 (defn combine
   "A new Bucket holding the values of `buckets`, their entries tagged with
    their bucket's id and combined per the strategies in `options`."
   {:malli/schema [:=> [:cat :string [:sequential Bucket] [:maybe GatherOptions]] Bucket]}
-  [op buckets {:keys [logs-fn meta-fn errors-fn]
-               :or {logs-fn (:logs-fn strategy/defaults)
-                    meta-fn (:meta-fn strategy/defaults)
-                    errors-fn (:errors-fn strategy/defaults)}
-               :as options}]
+  [op buckets options]
   (options/check-combine-opts! op options)
-  (let [bs (vec buckets)]
+  (let [bs (vec buckets)
+        id (ulid/ulid)]
     (options/check-buckets! op bs)
-    {:id (ulid/ulid)
-     :meta (strategy/combine-meta meta-fn (map :meta bs))
-     :value (mapv :value bs)
-     :logs (->> bs
-                (map (partial tagged-entries :logs))
-                (strategy/combine-logs logs-fn))
-     :errors (->> bs
-                  (map (partial tagged-entries :errors))
-                  (strategy/combine-errors errors-fn))}))
+    (let [{:keys [meta logs errors]} (strategy/combine-buckets options id bs)]
+      {:id id :meta meta :value (mapv :value bs) :logs logs :errors errors})))
 
 (defn grab-args
   "Call arguments with each one `grab-if` accepts grabbed into a new Bucket; the rest as given."

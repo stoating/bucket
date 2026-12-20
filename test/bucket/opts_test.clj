@@ -58,3 +58,36 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
                           #"^f: options must come in key/value pairs, got 3 arguments: :out <value> :name\. Is a key or a value missing\?$"
                           (opts/keyword-args "f" [:out "secret" :name])))))
+
+(deftest type-name
+  (is (= "nil" (opts/type-name nil)))
+  (is (= "java.lang.Long" (opts/type-name 3))))
+
+(deftest shown-value
+  (is (= ":sorted" (opts/shown-value :sorted)))
+  (is (= "3" (opts/shown-value 3)))
+  (is (= "nil" (opts/shown-value nil)))
+  (is (= "java.lang.String" (opts/shown-value "hunter2")) "a string could be a secret")
+  (is (= "clojure.lang.PersistentArrayMap" (opts/shown-value {:a 1}))))
+
+(deftest check-fn!
+  (testing "a function or a var passes, and is returned"
+    (is (= identity (opts/check-fn! "spill" :log-fn "the log entries" identity)))
+    (is (= #'concat (opts/check-fn! "gather" :errors-fn "the error vectors" #'concat))))
+  (testing "anything else throws, a keyword too"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :log-fn must be a function of the log entries, got 3"
+                          (opts/check-fn! "spill" :log-fn "the log entries" 3)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"gather: :meta-fn must be a function of the metas, got :merge"
+                          (opts/check-fn! "gather" :meta-fn "the metas" :merge)))
+    (is (= {:fn "check" :option :explain :value "why"}
+           (ex-data (try (opts/check-fn! "check" :explain "the value" "why")
+                         (catch clojure.lang.ExceptionInfo e e)))))))
+
+(deftest check-booleans!
+  (testing "true, false and absent options pass"
+    (is (nil? (opts/check-booleans! "gather" [:fail-fast?] {:fail-fast? true})))
+    (is (nil? (opts/check-booleans! "gather" [:fail-fast?] {}))))
+  (testing "anything else throws, naming the option"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"gather: :fail-fast\? must be true or false, got :yes"
+                          (opts/check-booleans! "gather" [:fail-fast?] {:fail-fast? :yes})))))
+

@@ -42,7 +42,7 @@
     (output/check-options! "error/handle" #{:error-exit :format :error-fn} options)
     (print/check-error-exit! "error/handle" error-exit)
     (export/check-format! "error/handle" format :text)
-    (shape/check-error-fn! "error/handle" error-fn)
+    (some->> error-fn (opts/check-fn! "error/handle" :error-fn "the error entries"))
     (when (seq (entry/errors-of sink))
       (let [shown (shape/shown error-fn sink)]
         (output/print-part! (print/text shown format) options (print/naming shown (:name options) format)))

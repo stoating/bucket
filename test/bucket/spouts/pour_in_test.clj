@@ -279,15 +279,6 @@
     (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:type :pour-twice})))
     (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:meta-fn nil})) "an explicit nil is checked")))
 
-(deftest entries-into
-  (let [entries-into @#'pour-in/entries-into
-        to (bucket/grab 2 :errors ["to"])
-        from (bucket/grab 1 :errors ["from"])]
-    (is (= [{:kind :reported :message "from" :bucket (:id from)}] (entries-into to :errors from))
-        "entries from another bucket are tagged with its id")
-    (is (= [{:kind :reported :message "to"}] (entries-into to :errors to))
-        "the bucket being filled keeps its entries untagged")))
-
 (deftest poured
   (let [poured @#'pour-in/poured
         to (bucket/grab 2 :name "to" :meta {:b 2})

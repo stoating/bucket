@@ -1461,6 +1461,152 @@
    ```"
   [:=> [:cat [:* Errors]] [:maybe [:sequential ErrorEntry]]])
 
+(def Strategies
+  "How several buckets' :meta, :logs and :errors combine (see
+   bucket.core.strategy): any of :meta-fn (MetaFn), :logs-fn (LogsFn) and
+   :errors-fn (ErrorsFn); the default for each not given. Other keys, the
+   rest of a function's options, are left alone.
+
+   Type:
+   ```clojure
+   [:map
+    [:meta-fn {:optional true} [:maybe MetaFn]]
+    [:logs-fn {:optional true} [:maybe LogsFn]]
+    [:errors-fn {:optional true} [:maybe ErrorsFn]]]
+
+   ;; MetaFn
+   [:=> [:cat [:* Meta]] [:maybe Meta]]
+
+   ;; LogsFn
+   [:=> [:cat [:* Logs]] [:maybe [:sequential LogEntry]]]
+
+   ;; ErrorsFn
+   [:=> [:cat [:* Errors]] [:maybe [:sequential ErrorEntry]]]
+
+   ;; Meta
+   :map
+
+   ;; Logs
+   [:vector LogEntry]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
+
+   ;; Errors
+   [:vector ErrorEntry]
+
+   ;; ErrorEntry
+   [:map
+    [:kind ErrorKind]
+    [:message {:optional true} [:maybe :string]]
+    [:exception {:optional true} Thrown]
+    [:data {:optional true} :any]
+    [:bucket {:optional true} Id]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
+
+   ;; ErrorKind
+   [:enum :reported :thrown :invalid :misuse]
+
+   ;; Thrown
+   [:fn {:error/message \"should be a Throwable\"} throwable?]
+   ```"
+  [:map
+   [:meta-fn {:optional true} [:maybe MetaFn]]
+   [:logs-fn {:optional true} [:maybe LogsFn]]
+   [:errors-fn {:optional true} [:maybe ErrorsFn]]])
+
+(def Combined
+  "Several buckets' :meta, :logs and :errors, combined.
+
+   Type:
+   ```clojure
+   [:map
+    [:meta Meta]
+    [:logs Logs]
+    [:errors Errors]]
+
+   ;; Meta
+   :map
+
+   ;; Logs
+   [:vector LogEntry]
+
+   ;; Errors
+   [:vector ErrorEntry]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
+
+   ;; ErrorEntry
+   [:map
+    [:kind ErrorKind]
+    [:message {:optional true} [:maybe :string]]
+    [:exception {:optional true} Thrown]
+    [:data {:optional true} :any]
+    [:bucket {:optional true} Id]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
+
+   ;; ErrorKind
+   [:enum :reported :thrown :invalid :misuse]
+
+   ;; Thrown
+   [:fn {:error/message \"should be a Throwable\"} throwable?]
+   ```"
+  [:map
+   [:meta Meta]
+   [:logs Logs]
+   [:errors Errors]])
+
 (def ContinueIf
   "Whether pass runs its step on a bucket that has already failed: a
    predicate called with each error entry; the step runs (keeping the

@@ -41,6 +41,7 @@
    - bucket.core.strategy   combining :meta, :logs and :errors
    - bucket.core.type       the Bucket map itself"
   (:require [bucket.types :refer [AnyFn Bucket BucketFn BucketizeOptions CheckOptions ConsolidateOptions ContinueIf ErrorHandler GatherOptions GrabOptions MetaFn MonadInstance PassOptions Predicate PureFn RecoverOptions Step ThrowIf keyword-options]]
+            [bucket.opts :as opts]
             [bucket.core.options :as options]
             [bucket.core.type :as type]
             [bucket.monad.check :as check]
@@ -199,8 +200,8 @@
   ([bucket valid?]
    (check bucket valid? {}))
   ([bucket valid? options]
-   (when-not (ifn? valid?)
-     (throw (check/not-a-function-error "the predicate" valid?)))
+   (when-not (keyword? valid?)
+     (opts/check-fn! "check" "the predicate" "the value" valid?))
    (options/check-options! "check" check/options options check/option-checks)
    (options/check-buckets! "check" [bucket])
    (if (type/failed? bucket)

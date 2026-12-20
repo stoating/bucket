@@ -3,11 +3,6 @@
   (:require [bucket.monad.check :as check]
             [clojure.test :refer [deftest is]]))
 
-(deftest not-a-function-error
-  (let [error (@#'check/not-a-function-error ":explain" "why")]
-    (is (= "check: :explain must be a function of the value, got java.lang.String" (ex-message error)))
-    (is (= {:fn "check"} (ex-data error)))))
-
 (deftest rejection
   (let [rejection @#'check/rejection]
     (is (= {:kind :invalid :message "check failed: clojure.core/pos?"} (rejection pos? -1 {})))

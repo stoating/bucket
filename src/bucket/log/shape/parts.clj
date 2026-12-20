@@ -65,13 +65,19 @@
   (each (fn [entry]
           (assoc entry :value (line/line entry)))))
 
+(defn check-spacing!
+  "Throw unless `spacing`, given to `fn-name`, is a non-negative integer."
+  {:malli/schema [:=> [:cat :string :any] :nil]}
+  [fn-name spacing]
+  (when-not (nat-int? spacing)
+    (throw (ex-info (str fn-name ": :spacing must be a non-negative integer (spaces per nesting level), got "
+                         (pr-str spacing))
+                    {:option :spacing :value spacing}))))
+
 (defn indented
   "bucket.log/indented: each entry's :indent, `spacing` spaces per :depth."
   {:malli/schema [:=> [:cat nat-int?] LogFn]}
   [spacing]
-  (when-not (nat-int? spacing)
-    (throw (ex-info (str "log/indented: the spacing must be a non-negative integer (spaces per nesting level), got "
-                         (pr-str spacing))
-                    {:option :spacing :value spacing})))
+  (check-spacing! "log/indented" spacing)
   (each (fn [entry]
           (assoc entry :indent (* spacing (:depth entry 0))))))

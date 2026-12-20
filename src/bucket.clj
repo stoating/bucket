@@ -268,7 +268,8 @@
    A failed bucket skips the check. If `valid?` or :explain throws, the
    bucket fails with that exception instead.
 
-   Any predicate works, so do malli and clojure.spec: pass
+   Any predicate works, a keyword too ((check b :email): the value has
+   one); so do malli and clojure.spec: pass
    (m/validator Schema) or (partial s/valid? ::spec), with the matching
    explainer as :explain.
 

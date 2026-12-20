@@ -13,3 +13,13 @@
   (is (= [{:kind :b}] ((entries/without "t/without" [:a :b] [:a]) [{:kind :a} {:kind :b}])))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"t/without: invalid :kind :c"
                         (entries/without "t/without" [:a :b] [:c]))))
+
+(deftest of
+  (is (= [1] (entries/of :logs {:logs [1] :errors [2]})) "a bucket's")
+  (is (= [2] (entries/of :errors {:logs [1] :errors [2]})))
+  (is (= [1] (entries/of :logs [1])) "a vector is the entries")
+  (is (nil? (entries/of :errors nil))))
+
+(deftest with
+  (is (= {:logs [{:a 1}] :errors []} (entries/with :logs {:logs [] :errors []} [{:a 1}])) "a bucket's replaced")
+  (is (= [{:a 1}] (entries/with :errors [] [{:a 1}])) "else the entries"))

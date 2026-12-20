@@ -29,6 +29,7 @@
    secret, under ::scrub; `exception-message`, `exception-data` and
    `stacktrace` apply them."
   (:require [bucket.types :refer [ErrorEntry ErrorSink ErrorValue Errors Thrown]]
+            [bucket.util.entries :as entries]
             [bucket.log.secret :as secret]
             [clojure.stacktrace :as st]
             [clojure.string :as str]))
@@ -222,7 +223,7 @@
   "The normalized error entries of `sink`: errors, a bucket, or nil."
   {:malli/schema [:=> [:cat ErrorSink] Errors]}
   [sink]
-  (normalize (if (map? sink) (:errors sink) sink)))
+  (normalize (entries/of :errors sink)))
 
 (defn check-max-frames!
   "Throw unless `max-frames` is a whole number, or :all (every frame)."

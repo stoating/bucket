@@ -86,6 +86,45 @@
                        :allowed allowed})))
     opts))
 
+(defn type-name
+  "Class name of `x` for error messages (\"nil\" for nil)."
+  {:malli/schema [:=> [:cat :any] :string]}
+  [x]
+  (if (nil? x)
+    "nil"
+    (-> x
+        class
+        .getName)))
+
+(defn shown-value
+  "`x` as an error message shows it: nil, a keyword, symbol, number or
+   boolean as written; anything else by its class, so no secret is printed."
+  {:malli/schema [:=> [:cat :any] :string]}
+  [x]
+  (if (or (nil? x) (keyword? x) (symbol? x) (number? x) (boolean? x))
+    (pr-str x)
+    (type-name x)))
+
+(defn check-fn!
+  "Throw ex-info unless `f`, given as `option`, is a function or a var (not
+   a keyword: one called on the wrong thing gives nil). `what` is what it
+   is called with, for the message. Returns `f`."
+  {:malli/schema [:=> [:cat :string [:or :keyword :string] :string :any] :any]}
+  [fn-name option what f]
+  (when-not (or (fn? f) (var? f))
+    (throw (ex-info (str fn-name ": " option " must be a function of " what ", got " (shown-value f))
+                    {:fn fn-name :option option :value f})))
+  f)
+
+(defn check-booleans!
+  "Throw ex-info unless each of the options `ks` that `opts` holds is true or false."
+  {:malli/schema [:=> [:cat :string [:sequential :keyword] [:maybe :map]] :nil]}
+  [fn-name ks opts]
+  (doseq [k ks
+          :when (and (contains? opts k) (not (boolean? (get opts k))))]
+    (throw (ex-info (str fn-name ": " k " must be true or false, got " (pr-str (get opts k)))
+                    {:fn fn-name :option k :value (get opts k)}))))
+
 (defn check-choice!
   "Throw ex-info unless `v` is one of `choices` or satisfies `also-ok?`, whose
    accepted forms are described by `also-desc` (e.g. \"a function\")."

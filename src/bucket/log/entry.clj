@@ -2,6 +2,7 @@
   "Creating log entries and appending them to a log sink (a log vector or a
    bucket, see `logs-of`). bucket.log is the public front door."
   (:require [bucket.types :refer [CallMarker Level LogEntry LogSink Logs keyword-options]]
+            [bucket.util.entries :as entries]
             [bucket.log.secret :as secret]
             [clojure.string :as str]
             [bucket.opts :as opts])
@@ -95,16 +96,8 @@
   "The log entries of `sink` as a vector: a log vector, a bucket, or nil."
   {:malli/schema [:=> [:cat LogSink] Logs]}
   [sink]
-  (let [logs (if (map? sink) (:logs sink) sink)]
+  (let [logs (entries/of :logs sink)]
     (if (sequential? logs) (vec logs) [])))
-
-(defn with-logs
-  "`sink` holding `logs`: a bucket with its :logs replaced, else the logs."
-  {:malli/schema [:=> [:cat LogSink [:sequential LogEntry]] LogSink]}
-  [sink logs]
-  (if (map? sink)
-    (assoc sink :logs logs)
-    logs))
 
 (defn append
   "`sink` with an entry built from `opts` (:value, :level, :depth, :call,
@@ -130,4 +123,4 @@
                 call (assoc :call (cond-> call
                                     (:error call) (update :error hide-revealed))))
         updated-logs (conj logs entry)]
-    (with-logs sink updated-logs)))
+    (entries/with :logs sink updated-logs)))

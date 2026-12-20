@@ -39,11 +39,6 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/standard: unknown option :frames"
                           (misusing (fn [] (error/standard :frames 5)))))))
 
-(deftest check-error-fn!
-  (is (nil? (shape/check-error-fn! "spill" nil)))
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :error-fn must be a function of the error entries"
-                        (shape/check-error-fn! "spill" 1))))
-
 (defn- each-message
   "An error function setting each error's message to `message`."
   [message]

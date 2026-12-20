@@ -73,8 +73,7 @@
   "Every `k` entry of `buckets`, in order, tagged with its bucket's id."
   {:malli/schema [:=> [:cat [:enum :logs :errors] [:sequential Bucket]] [:vector :map]]}
   [k buckets]
-  (vec (mapcat (fn [bucket] (type/tag (get bucket k) (:id bucket)))
-               buckets)))
+  (vec (mapcat (partial type/tagged-entries k nil) buckets)))
 
 (defn collect-errors
   "All error entries of `buckets`, each tagged with :bucket (the id of the

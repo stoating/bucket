@@ -57,5 +57,5 @@
 
 (deftest indented
   (is (= [8 0] (map :indent ((parts/indented 4) [{:depth 2 :time 0 :level :info :value nil} {:depth 0 :time 0 :level :info :value nil}]))))
-  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/indented: the spacing must be a non-negative integer"
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/indented: :spacing must be a non-negative integer"
                         (misusing (fn [] (parts/indented -1))))))

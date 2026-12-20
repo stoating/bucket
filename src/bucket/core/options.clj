@@ -5,9 +5,7 @@
    does (see bucket.monad.run)."
   (:require [bucket.types :refer [OptionCheck]]
             [bucket.opts :as opts]
-            [bucket.core.strategy :as strategy]
             [bucket.core.type :as type]
-            [bucket.record.standard :as record]
             [clojure.string]))
 
 (def ^:private if-options
@@ -25,7 +23,7 @@
   (when-not (or (fn? pred) (var? pred))
     (let [[item example] (if-options option)]
       (throw (ex-info (str op ": " option " must be a function of " item ", such as " example
-                           ", got " (type/type-name pred))
+                           ", got " (opts/type-name pred))
                       {:option option :value pred}))))
   pred)
 
@@ -34,15 +32,6 @@
   {:malli/schema [:=> [:cat :string :any] :any]}
   [op pred]
   (check-if! :throw-if op pred))
-
-(defn check-booleans!
-  "Throw unless each of the options `ks` that is given is true or false."
-  {:malli/schema [:=> [:cat :string [:sequential :keyword] :map] :nil]}
-  [op ks options]
-  (doseq [k ks
-          :when (and (contains? options k) (not (boolean? (get options k))))]
-    (throw (ex-info (str op ": " k " must be true or false, got " (pr-str (get options k)))
-                    {:option k :value (get options k)}))))
 
 (defn check-fn-name!
   "Validate a :fn-name option: a non-blank string."
@@ -56,13 +45,21 @@
 (defn- check-boolean!
   {:malli/schema [:=> [:cat :keyword] OptionCheck]}
   [k]
-  (fn [op v] (check-booleans! op [k] {k v})))
+  (fn [op v] (opts/check-booleans! op [k] {k v})))
+
+(defn- check-fn-of!
+  "The check of option `k`, a function of `what`; nil too when `nil-ok?` (the default)."
+  {:malli/schema [:=> [:cat :keyword :string :boolean] OptionCheck]}
+  [k what nil-ok?]
+  (fn [op f]
+    (when-not (and nil-ok? (nil? f))
+      (opts/check-fn! op k what f))))
 
 (def ^:private option-checks
   "How each option shared by several operations is checked: (check op value)."
-  {:meta-fn (partial strategy/check-fn! :meta-fn)
-   :logs-fn (partial strategy/check-fn! :logs-fn)
-   :errors-fn (partial strategy/check-fn! :errors-fn)
+  {:meta-fn (check-fn-of! :meta-fn "the metas" false)
+   :logs-fn (check-fn-of! :logs-fn "the log vectors" false)
+   :errors-fn (check-fn-of! :errors-fn "the error vectors" false)
    :continue-if (partial check-if! :continue-if)
    :recover-if (partial check-if! :recover-if)
    :grab-if (partial check-if! :grab-if)
@@ -71,7 +68,7 @@
    :capture-stdout? (check-boolean! :capture-stdout?)
    :throw-if check-throw-if!
    :fn-name check-fn-name!
-   :record-fn record/check-record-fn!})
+   :record-fn (check-fn-of! :record-fn "one entry" true)})
 
 (defn check-options!
   "Throw unless `options` has only `allowed` keys, each valid; `own` checks go over the shared ones."
@@ -125,7 +122,7 @@
   ([op buckets hint]
    (doseq [[i b] (map-indexed vector buckets)]
      (when-not (type/bucket? b)
-       (throw (ex-info (str op ": argument " (inc i) " is not a bucket (" (type/type-name b)
+       (throw (ex-info (str op ": argument " (inc i) " is not a bucket (" (opts/type-name b)
                             "); wrap plain values with (bucket/grab x)" (when hint (str ", " hint)))
                        {:index i :arg b}))))))
 
@@ -135,6 +132,6 @@
   [op steps]
   (doseq [[i f] (map-indexed vector steps)]
     (when-not (ifn? f)
-      (throw (ex-info (str op ": step " (inc i) " is not a function (" (type/type-name f)
+      (throw (ex-info (str op ": step " (inc i) " is not a function (" (opts/type-name f)
                            "); a step takes a value and returns a bucket")
                       {:index i :arg f})))))

@@ -31,7 +31,7 @@ src/
   bucket/               every top-level file is the front door to the directory of the same name; read top down: a front door's docstring ends with a reading guide, each file one level down
     monad.clj  monad/   Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls; below it run (continue-with, call-step, skip, proceed?), combine (combine, grab-args, combine-args, invoke), recover, check, grab (pure's options)
     types.clj           the types, as malli schemas in plain data: Bucket, LogEntry, ErrorEntry, Step, the option maps, ...; keyword-options, bucket-of. Public, so tools built on bucket use them in their own schemas
-    opts.clj            keyword options, checked (keyword-args, check!, check-choice!): public, so tools built on bucket read options the same way
+    opts.clj            keyword options, checked (keyword-args, check!, check-choice!, check-fn!, check-booleans!): public, so tools built on bucket read options the same way
     util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), a namespace's functions (vars)
     core/
       type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, attempt, attempt-fn (:throw-if), tag
@@ -152,7 +152,10 @@ Rules for the layout:
   as `:invalid` would let `recover :when error/invalid?` hide them.
 - Misuse detectable up front throws immediately: unknown options (via
   `bucket.opts/check!`, which suggests "did you mean ...?"), invalid
-  strategies, non-bucket arguments. Validate options of every public function.
+  strategies, non-bucket arguments. Validate options of every public function,
+  with bucket.opts' checks (`check-fn!` for a function option,
+  `check-booleans!` for switches) rather than a new `ex-info` of the same
+  kind; a message shows a value through `opts/shown-value`.
 - Public functions take keyword options as `& args` and read them with
   `(bucket.opts/keyword-args "fn-name" args)`, not `& {:keys ...}`
   destructuring: options that don't pair up then throw a clear message
@@ -264,8 +267,13 @@ construct, even if it is a few lines longer.
   (the :out modes and option checks of the print functions, `print-part!`,
   which they all print through, `show!` and `write-text!`, which spill
   uses too), `bucket.util.entries` (pipeline, each, without: the log and error
-  functions are built from them), `compares?` (the log filters),
-  `with-marker`. Config files (deps.edn) are the exception: repeating
+  functions are built from them; `of` and `with`, a sink's entries),
+  `bucket.core.strategy` (`combine`, `combine-buckets`: what gather and
+  pour-in share), `bucket.log.limit` (`per-kind?`, `check-per-kind!`,
+  `for-kind`: limits per kind of entry), `compares?` (the log filters),
+  `with-marker`. Logs and errors are handled alike: a function doing the
+  same to both takes the key (:logs or :errors) as an argument rather than
+  being written twice. Config files (deps.edn) are the exception: repeating
   entries there is fine, so don't build aliases-of-aliases to dedupe them.
 
 ### Types

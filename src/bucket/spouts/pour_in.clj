@@ -2,7 +2,7 @@
   "The bucket pour-in returns: its options, the to-bucket's identity, both
    buckets' meta, logs and errors combined (bucket.core.strategy), and
    the values combined (bucket.spouts.pour). Used by bucket.spouts/pour-in."
-  (:require [bucket.types :refer [Bucket ErrorsFn LogsFn MetaFn PourType]]
+  (:require [bucket.types :refer [Bucket PourType Strategies]]
             [bucket.opts :as opts]
             [bucket.core.options :as options]
             [bucket.core.strategy :as strategy]
@@ -28,7 +28,7 @@
   [given]
   (-> (options/check-options! "pour-in" #{:name :meta-fn :snapshot? :type :logs-fn :errors-fn} given
                               {:type (fn [op t] (opts/check-choice! op :type pour/pour-types t fn? "a function"))
-                               :snapshot? (fn [op v] (options/check-booleans! op [:snapshot?] {:snapshot? v}))})
+                               :snapshot? (fn [op v] (opts/check-booleans! op [:snapshot?] {:snapshot? v}))})
       check-snapshot-alone!))
 
 (defn with-meta-fn
@@ -38,33 +38,14 @@
   (cond-> given
     (:snapshot? given) (assoc :meta-fn (pour/snapshot from-bucket))))
 
-(defn- entries-into
-  "`bucket`'s `k` entries as they go into the poured result: tagged when it
-   is another bucket, so strategies see them as they end up."
-  {:malli/schema [:=> [:cat Bucket [:enum :logs :errors] Bucket] [:vector :map]]}
-  [to-bucket k bucket]
-  (if (= (:id bucket) (:id to-bucket))
-    (vec (get bucket k))
-    (type/tag (get bucket k) (:id bucket))))
-
 (defn poured
   "The result of pouring, its value nil: to-bucket's identity, both buckets' meta, logs and errors combined."
-  {:malli/schema [:=> [:cat Bucket Bucket [:map
-                                         [:name {:optional true} [:maybe :string]]
-                                         [:meta-fn MetaFn]
-                                         [:logs-fn LogsFn]
-                                         [:errors-fn ErrorsFn]]]
+  {:malli/schema [:=> [:cat Bucket Bucket [:and Strategies [:map [:name {:optional true} [:maybe :string]]]]]
                   Bucket]}
-  [to-bucket from-bucket {:keys [name meta-fn logs-fn errors-fn]}]
-  (let [entries (fn [k] (mapv (partial entries-into to-bucket k) [from-bucket to-bucket]))
-        result-name (or name (:name to-bucket))]
-    (cond-> {:id (:id to-bucket)
-             :meta (strategy/combine-meta meta-fn [(:meta from-bucket) (:meta to-bucket)])
-             :value nil
-             :logs (->> (entries :logs)
-                        (strategy/combine-logs logs-fn)
-                        vec)
-             :errors (strategy/combine-errors errors-fn (entries :errors))}
+  [to-bucket from-bucket {:keys [name] :as options}]
+  (let [result-name (or name (:name to-bucket))
+        {:keys [meta logs errors]} (strategy/combine-buckets options (:id to-bucket) [from-bucket to-bucket])]
+    (cond-> {:id (:id to-bucket) :meta meta :value nil :logs logs :errors errors}
       result-name (assoc :name result-name))))
 
 (defn with-poured-value

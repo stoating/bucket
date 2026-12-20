@@ -217,3 +217,23 @@
   (testing "a value's own limits are kept, to apply when it is printed"
     (is (= [0 1 '...+8] (limit/limit (limit/kept (limit/with-limits (vec (range 10)) {:max-items 2}) limit/default-limits)
                                      limit/default-limits)))))
+
+(deftest per-kind?
+  (is (true? (limit/per-kind? [:args :return] {:args {:max-items 2}})))
+  (is (false? (limit/per-kind? [:args :return] {:max-items 2})))
+  (is (false? (limit/per-kind? [:args :return] {})))
+  (is (false? (limit/per-kind? [:args :return] false)))
+  (is (false? (limit/per-kind? [:args] {:output {:max-items 2}})) "only the kinds given"))
+
+(deftest check-per-kind!
+  (is (nil? (limit/check-per-kind! "f" [:args] {:limits {:args {:max-items 1}}})))
+  (is (nil? (limit/check-per-kind! "f" [:args] {:limits {:max-items 1}})))
+  (is (nil? (limit/check-per-kind! "f" [:args] {})) "no :limits, nothing to check")
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"f: :args must be a map of limits or false"
+                        (limit/check-per-kind! "f" [:args] {:limits {:args 3}}))))
+
+(deftest for-kind
+  (is (= {:max-items 1} (limit/for-kind [:args :return] {:max-items 1} :args)) "the same for every kind")
+  (is (= {:max-items 1} (limit/for-kind [:args :return] {:return {:max-items 1}} :return)))
+  (is (nil? (limit/for-kind [:args :return] {:return {:max-items 1}} :args))))
+

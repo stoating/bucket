@@ -6,7 +6,13 @@
                                         bucket.util.vars {function-vars {:arities {1 {:args [:symbol], :ret :sequential}}},
                                                           name-key {:arities {1 {:args [:any], :ret :keyword}}},
                                                           plain-function-var? {:arities {1 {:args [:any], :ret :boolean}}}},
-                                        bucket.opts {distance {:arities {2 {:args [:string :string], :ret :int}}},
+                                        bucket.opts {type-name {:arities {1 {:args [:any], :ret :string}}},
+                                                     distance {:arities {2 {:args [:string :string], :ret :int}}},
+                                                     shown-value {:arities {1 {:args [:any], :ret :string}}},
+                                                     check-booleans! {:arities {3 {:args [:string
+                                                                                          :sequential
+                                                                                          {:op :keys, :nilable true}],
+                                                                                   :ret :nil}}},
                                                      check! {:arities {3 {:args [:string
                                                                                  :coll
                                                                                  {:op :keys, :nilable true}],
@@ -14,6 +20,11 @@
                                                      join-keys {:arities {1 {:args [:seqable], :ret :string}}},
                                                      next-row {:arities {4 {:args [:vector :vector :vector :int],
                                                                             :ret :vector}}},
+                                                     check-fn! {:arities {4 {:args [:string
+                                                                                    #{:keyword :string}
+                                                                                    :string
+                                                                                    :any],
+                                                                             :ret :any}}},
                                                      shown-arg {:arities {1 {:args [:any], :ret :string}}},
                                                      unpaired-options-message {:arities {3 {:args [:string
                                                                                                    :sequential
@@ -212,9 +223,7 @@
                                                                                                     :realize :keyword}}],
                                                                                       :ret :seq}}},
                                                               pending? {:arities {1 {:args [:any], :ret :boolean}}}},
-                                        bucket.error.shape {check-error-fn! {:arities {2 {:args [:string :any],
-                                                                                          :ret :any}}},
-                                                            frames {:arities {1 {:args [#{:keyword :nat-int}],
+                                        bucket.error.shape {frames {:arities {1 {:args [#{:keyword :nat-int}],
                                                                                  :ret :ifn}}},
                                                             frames-of {:arities {2 {:args [:string :any], :ret :ifn}}},
                                                             kept-hidden {:arities {2 {:args [:set :any],
@@ -370,10 +379,13 @@
                                                                view-of {:arities {2 {:args [:nilable/fn :any],
                                                                                      :ret :any}}}},
                                         bucket.util.entries {each {:arities {1 {:args [:ifn], :ret :ifn}}},
+                                                             of {:arities {2 {:args [:keyword :any], :ret :any}}},
                                                              pipeline {:arities {:varargs {:args [{:op :rest,
                                                                                                    :spec :any}],
                                                                                            :ret :ifn,
                                                                                            :min-arity 0}}},
+                                                             with {:arities {3 {:args [:keyword :any :sequential],
+                                                                                :ret :any}}},
                                                              without {:arities {3 {:args [:string :coll :coll],
                                                                                    :ret :ifn}}}},
                                         bucket {pass {:arities {:varargs {:args [{:op :keys,
@@ -935,10 +947,6 @@
                                                                                                  :map],
                                                                                           :ret {:op :keys,
                                                                                                 :nilable true}}}},
-                                                             check-booleans! {:arities {3 {:args [:string
-                                                                                                  :sequential
-                                                                                                  {:op :keys}],
-                                                                                           :ret :nil}}},
                                                              check-buckets! {:arities {2 {:args [:string :sequential],
                                                                                           :ret :nil},
                                                                                        3 {:args [:string
@@ -961,7 +969,11 @@
                                                                                                    {:op :keys}
                                                                                                    :sequential],
                                                                                             :ret :nil}}},
-                                                             check-boolean! {:arities {1 {:args [:keyword], :ret :ifn}}}},
+                                                             check-boolean! {:arities {1 {:args [:keyword], :ret :ifn}}},
+                                                             check-fn-of! {:arities {3 {:args [:keyword
+                                                                                               :string
+                                                                                               :boolean],
+                                                                                        :ret :ifn}}}},
                                         bucket.spouts.serialize {error->edn {:arities {1 {:args [{:op :keys,
                                                                                                   :opt {:message :nilable/string,
                                                                                                         :exception :any,
@@ -1071,9 +1083,6 @@
                                                                                                  :ret {:op :keys}}}}},
                                         bucket.log.entry {set-keys {:arities {2 {:args [{:op :keys} :sequential],
                                                                                  :ret {:op :keys}}}},
-                                                          with-logs {:arities {2 {:args [#{:map :nil :sequential}
-                                                                                         :sequential],
-                                                                                  :ret #{:map :nil :sequential}}}},
                                                           hide-revealed {:arities {1 {:args [:any], :ret :any}}},
                                                           make {:arities {:varargs {:args [:any {:op :rest, :spec :any}],
                                                                                     :ret {:op :keys,
@@ -1365,8 +1374,6 @@
                                                                                                   :bucket :string},
                                                                                             :req {:kind :keyword},
                                                                                             :nilable true}}}},
-                                                            not-a-function-error {:arities {2 {:args [:string :any],
-                                                                                               :ret :any}}},
                                                             rejection {:arities {3 {:args [:ifn
                                                                                            :any
                                                                                            {:op :keys,
@@ -1636,12 +1643,9 @@
                                                            scrub-value {:arities {1 {:args [:any], :ret :any},
                                                                                   2 {:args [:set :any], :ret :any}}},
                                                            scrub-with {:arities {2 {:args [:set :any], :ret :any}}}},
-                                        bucket.log.shape {check-log-fn! {:arities {2 {:args [:string :any], :ret :any}}},
-                                                          check-standard-opts! {:arities {1 {:args [{:op :keys}],
+                                        bucket.log.shape {check-standard-opts! {:arities {1 {:args [{:op :keys}],
                                                                                              :ret {:op :keys}}}},
                                                           limit-parts {:arities {1 {:args [:any], :ret :vector}}},
-                                                          per-kind-limits? {:arities {1 {:args [:any],
-                                                                                         :ret :nilable/boolean}}},
                                                           shown {:arities {2 {:args [:nilable/fn
                                                                                      #{:map :nil :sequential}],
                                                                               :ret #{:map :nil :sequential}}}},
@@ -2157,7 +2161,9 @@
                                                                                         :nilable/fn
                                                                                         :nilable/fn],
                                                                                  :ret :nilable/string}}}},
-                                        bucket.log.shape.parts {indented {:arities {1 {:args [:nat-int], :ret :ifn}}},
+                                        bucket.log.shape.parts {check-spacing! {:arities {2 {:args [:string :any],
+                                                                                             :ret :nil}}},
+                                                                indented {:arities {1 {:args [:nat-int], :ret :ifn}}},
                                                                 limited {:arities {1 {:args [:any], :ret :ifn},
                                                                                    2 {:args [:nilable/keyword :any],
                                                                                       :ret :ifn}}},
@@ -2471,16 +2477,22 @@
                                                                                                     :realize :keyword},
                                                                                               :nilable true}],
                                                                                       :ret :any}}}},
-                                        bucket.core.strategy {check-fn! {:arities {3 {:args [:keyword :string :any],
-                                                                                      :ret :any}}},
-                                                              combine-errors {:arities {2 {:args [:ifn :sequential],
-                                                                                           :ret :vector}}},
-                                                              combine-logs {:arities {2 {:args [:ifn :sequential],
-                                                                                         :ret :vector}}},
-                                                              combine-meta {:arities {2 {:args [:ifn :sequential],
-                                                                                         :ret {:op :keys}}}}},
+                                        bucket.core.strategy {combine {:arities {3 {:args [:ifn
+                                                                                           #{:map :vector}
+                                                                                           :sequential],
+                                                                                    :ret #{:map :vector}}}},
+                                                              combine-buckets {:arities {3 {:args [{:op :keys,
+                                                                                                    :opt {:meta-fn :nilable/fn,
+                                                                                                          :logs-fn :nilable/fn,
+                                                                                                          :errors-fn :nilable/fn},
+                                                                                                    :nilable true}
+                                                                                                   :nilable/string
+                                                                                                   :sequential],
+                                                                                            :ret {:op :keys,
+                                                                                                  :req {:meta {:op :keys},
+                                                                                                        :logs :vector,
+                                                                                                        :errors :vector}}}}}},
                                         bucket.core.type {tag {:arities {2 {:args [:sequential :string], :ret :vector}}},
-                                                          type-name {:arities {1 {:args [:any], :ret :string}}},
                                                           attempt {:arities {1 {:args [:ifn], :ret :vector}}},
                                                           failed? {:arities {1 {:args [{:op :keys,
                                                                                         :opt {:name :string},
@@ -2564,6 +2576,16 @@
                                                                                                 :logs :vector,
                                                                                                 :errors :vector}},
                                                                                     :min-arity 1}}},
+                                                          tagged-entries {:arities {3 {:args [:keyword
+                                                                                              :nilable/string
+                                                                                              {:op :keys,
+                                                                                               :opt {:name :string},
+                                                                                               :req {:id :string,
+                                                                                                     :meta {:op :keys},
+                                                                                                     :value :any,
+                                                                                                     :logs :vector,
+                                                                                                     :errors :vector}}],
+                                                                                       :ret :vector}}},
                                                           interrupt? {:arities {1 {:args [:any], :ret :boolean}}}},
                                         bucket.log.secret.reveal {lazy-seq-value? {:arities {1 {:args [:any],
                                                                                                 :ret :boolean}}},
@@ -2694,14 +2716,8 @@
                                                                                         :ret :string}}},
                                                             name-from-var {:arities {1 {:args [:ifn], :ret :string}}},
                                                             interpreted? {:arities {1 {:args [:ifn], :ret :boolean}}}},
-                                        bucket.record.standard {check-record-fn! {:arities {2 {:args [:string :any],
-                                                                                               :ret :any}}},
-                                                                check-standard-opts! {:arities {1 {:args [{:op :keys}],
+                                        bucket.record.standard {check-standard-opts! {:arities {1 {:args [{:op :keys}],
                                                                                                    :ret {:op :keys}}}},
-                                                                kind-limits {:arities {2 {:args [:any :keyword],
-                                                                                          :ret :any}}},
-                                                                per-kind-limits? {:arities {1 {:args [:any],
-                                                                                               :ret :nilable/boolean}}},
                                                                 standard {:arities {:varargs {:args [{:op :rest,
                                                                                                       :spec :any}],
                                                                                               :ret :ifn,
@@ -2872,16 +2888,7 @@
                                                                                                :meta {:op :keys},
                                                                                                :value :any,
                                                                                                :logs :vector,
-                                                                                               :errors :vector}}}}},
-                                                              tagged-entries {:arities {2 {:args [:keyword
-                                                                                                  {:op :keys,
-                                                                                                   :opt {:name :string},
-                                                                                                   :req {:id :string,
-                                                                                                         :meta {:op :keys},
-                                                                                                         :value :any,
-                                                                                                         :logs :vector,
-                                                                                                         :errors :vector}}],
-                                                                                           :ret :vector}}}},
+                                                                                               :errors :vector}}}}}},
                                         bucket.log.secret.likely {name-text {:arities {1 {:args [:any],
                                                                                           :ret :nilable/string}}},
                                                                   hide-likely {:arities {1 {:args [:any], :ret :any}}},
@@ -3016,6 +3023,8 @@
                                                                                            :realize :keyword},
                                                                                      :nilable true}],
                                                                              :ret :any}}},
+                                                          for-kind {:arities {3 {:args [:sequential :any :keyword],
+                                                                                 :ret :any}}},
                                                           printable {:arities {1 {:args [:any], :ret :any}}},
                                                           limit {:arities {1 {:args [:any], :ret :any},
                                                                            2 {:args [:any
@@ -3041,6 +3050,10 @@
                                                                               :ret :any}}},
                                                           with-limits {:arities {2 {:args [:any :any], :ret :any}}},
                                                           unlimited {:arities {1 {:args [:any], :ret :any}}},
+                                                          check-per-kind! {:arities {3 {:args [:string
+                                                                                               :sequential
+                                                                                               {:op :keys}],
+                                                                                        :ret :nil}}},
                                                           render {:arities {4 {:args [:any
                                                                                       {:op :keys,
                                                                                        :opt {:max-items :nilable/pos-int,
@@ -3070,6 +3083,8 @@
                                                                                           :max-chars :nilable/pos-int,
                                                                                           :realize :keyword},
                                                                                     :nilable true}}}},
+                                                          per-kind? {:arities {2 {:args [:sequential :any],
+                                                                                  :ret :boolean}}},
                                                           entry-limits {:arities {2 {:args [:any
                                                                                             {:op :keys,
                                                                                              :opt {:max-items :nilable/pos-int,
@@ -3139,22 +3154,6 @@
                                                                                                        :nilable true}}}},
                                                                check-snapshot-alone! {:arities {1 {:args [{:op :keys}],
                                                                                                    :ret {:op :keys}}}},
-                                                               entries-into {:arities {3 {:args [{:op :keys,
-                                                                                                  :opt {:name :string},
-                                                                                                  :req {:id :string,
-                                                                                                        :meta {:op :keys},
-                                                                                                        :value :any,
-                                                                                                        :logs :vector,
-                                                                                                        :errors :vector}}
-                                                                                                 :keyword
-                                                                                                 {:op :keys,
-                                                                                                  :opt {:name :string},
-                                                                                                  :req {:id :string,
-                                                                                                        :meta {:op :keys},
-                                                                                                        :value :any,
-                                                                                                        :logs :vector,
-                                                                                                        :errors :vector}}],
-                                                                                          :ret :vector}}},
                                                                poured {:arities {3 {:args [{:op :keys,
                                                                                             :opt {:name :string},
                                                                                             :req {:id :string,
@@ -3170,10 +3169,9 @@
                                                                                                   :logs :vector,
                                                                                                   :errors :vector}}
                                                                                            {:op :keys,
-                                                                                            :opt {:name :nilable/string},
-                                                                                            :req {:meta-fn :ifn,
-                                                                                                  :logs-fn :ifn,
-                                                                                                  :errors-fn :ifn}}],
+                                                                                            :opt {:meta-fn :nilable/fn,
+                                                                                                  :logs-fn :nilable/fn,
+                                                                                                  :errors-fn :nilable/fn}}],
                                                                                     :ret {:op :keys,
                                                                                           :opt {:name :string},
                                                                                           :req {:id :string,

@@ -3,7 +3,6 @@
    public front door. Whatever an error function returns, the strings its
    errors hid stay hidden (see `shown`)."
   (:require [bucket.types :refer [ErrorEntry ErrorFn ErrorKind ErrorSink ErrorStandardOptions ErrorValue MaxFrames keyword-options]]
-            [bucket.core.type :as type]
             [bucket.error.entry :as entry]
             [bucket.log.secret :as secret]
             [bucket.util.entries :as entries :refer [each]]
@@ -18,7 +17,6 @@
 
 (defn- frames-of
   {:malli/schema [:=> [:cat :string :any] ErrorFn]}
- 
   [op max-frames]
   (entry/check-max-frames! op max-frames)
   (let [limit (when-not (= :all max-frames) max-frames)]
@@ -50,16 +48,6 @@
   "The error function used when none is given: (standard)."
   (standard))
 
-(defn check-error-fn!
-  "Throw unless :error-fn is nil or a function."
-  {:malli/schema [:=> [:cat :string :any] :any]}
-  [op error-fn]
-  (when-not (or (nil? error-fn) (ifn? error-fn))
-    (throw (ex-info (str op ": :error-fn must be a function of the error entries, got "
-                         (type/type-name error-fn))
-                    {:option :error-fn})))
-  error-fn)
-
 (defn- kept-hidden
   "`error`, returned by an error function, with `hidden` hidden again and
    likely secrets redacted: whatever the function changed, it can't show them."
@@ -77,6 +65,4 @@
         errors (entry/errors-of sink)
         hidden (into #{} (mapcat entry/hidden-strings) errors)
         printed (mapv (partial kept-hidden hidden) (show errors))]
-    (if (map? sink)
-      (assoc sink :errors printed)
-      printed)))
+    (entries/with :errors sink printed)))

@@ -3,6 +3,7 @@
    records, and catch-error (bucket/recover) replacing a failure with the
    bucket a handler returns, with its :recover-if option. Used by bucket.monad."
   (:require [bucket.types :refer [Bucket ErrorEntry ErrorHandler ErrorValue Errors MetaFn RecoverIf]]
+            [bucket.opts :as opts]
             [clojure.string]
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
@@ -46,7 +47,7 @@
   {:malli/schema [:=> [:cat :any] ErrorEntry]}
   [ret]
   (error-entry/misuse (str "recover: the handler must return a bucket (use grab), but it returned "
-                           (type/type-name ret))))
+                           (opts/type-name ret))))
 
 (defn- replace-failure
   "`bucket` continued with the handler's bucket `ret` in place of `errors`, logging the recovery when `log-recovery?`."

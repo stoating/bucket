@@ -5,6 +5,7 @@
    the bucket already failed. Also what join and tell make. Used by
    bucket.monad; many buckets at once are in bucket.monad.combine."
   (:require [bucket.types :refer [AnyFn Bucket ContinueIf MetaFn ThrowIf]]
+            [bucket.opts :as opts]
             [bucket.util.format :as format]
             [bucket.core.strategy :as strategy]
             [bucket.core.type :as type]
@@ -17,7 +18,7 @@
   [op f ret]
   (if (type/bucket? ret)
     ret
-    (type/failure (error-entry/misuse (str op ": " (format/fn-name f) " returned " (type/type-name ret)
+    (type/failure (error-entry/misuse (str op ": " (format/fn-name f) " returned " (opts/type-name ret)
                                            ", not a bucket. A step must return a bucket: make a plain"
                                            " function a step with b/step or b/wrap")))))
 
@@ -45,7 +46,7 @@
                          :errors
                          vec
                          (into (:errors inner)))
-             :meta (strategy/combine-meta meta-fn [(:meta outer) (:meta inner)]))
+             :meta (strategy/combine meta-fn {} [(:meta outer) (:meta inner)]))
       (update :logs into (:logs inner))
       type/untag-own))
 
@@ -54,7 +55,7 @@
   {:malli/schema [:=> [:cat Bucket] Bucket]}
   [bucket]
   (type/fail bucket (error-entry/misuse
-                     (str "consolidate: the value is " (type/type-name (:value bucket))
+                     (str "consolidate: the value is " (opts/type-name (:value bucket))
                           ", not a bucket, so there is nothing to flatten. Consolidate a"
                           " bucket whose value is a bucket, such as (grab (grab x))"))))
 
