@@ -1,15 +1,6 @@
 # Bucket API reference
 
-Every public function, with its arguments and options. Written for bucket
-0.1.0, as of December 2026 (newest additions: log functions, `log/standard`
-and its parts, as spill's and log/print's `:log-fn`, replacing wrap's and
-fill's logging options; secrets redacted when recorded, including likely
-ones; recording functions, wrap's and fill's `:record-fn`; error
-functions, spill's and error/handle's `:error-fn`; spill's `:stdout` and
-`:file` part lists with a format each; `:bucket/show-return`; `b/check`; the
-`:invalid` error kind; running in babashka). The library is pre-1.0: if the user's
-installed version disagrees with this page, its docstrings win (see "Checking
-the installed version" in SKILL.md).
+Every public function, with its arguments and options.
 
 Contents
 - Namespaces and aliases
@@ -17,14 +8,14 @@ Contents
 - `bucket`: grab, fail, failed?, bucket?, pass, stir-in, brigade, consolidate,
   bucketize, recover, check, gather, gather-with, print, trace!, untrace!, fill,
   with-tracing
-- `bucket.wrap`: wrap, wrap-ns
+- `bucket.wrap`: wrap, wrap-ns (and step, trace, the same as in `bucket`)
 - `bucket.log`: log, debug/info/warning/error/critical, filter, print
 - `bucket.spouts`: spill, drain-*, pour-in
 - `bucket.spouts.extra`: serialize-bucket, summarize, log-metrics,
   collect-logs, collect-errors
 - `bucket.error`: handle, ?, reported?, thrown?, invalid?, misuse?
-- `bucket.export`: logs, errors, traces
-- `bucket.log.secret`, `bucket.log.limit`
+- `bucket.export`: logs, errors, traces, lines, print-traces
+- `bucket.log.secret`, `bucket.log.limit`, `bucket.opts`
 - `monad`, `monad.instrument`, `bucket.core.monad`: the generic layer
 - Strategies: :meta, :logs, :errors, :on-failure, :grab-args
 
@@ -60,9 +51,24 @@ A bucket is a plain map:
 ```
 
 Log entry: `{:time 1797083856086 :level :info :value "message" :depth 0}`,
-plus `:call {:event :enter|:exit :fn "ns/name"}` on the `-->`/`<--` lines of
-traced calls, and `:bucket "<id>"` when it came from another bucket during a
+and `:bucket "<id>"` when it came from another bucket during a
 gather/pour. The message is under **`:value`**, not `:message`.
+
+Entries recorded by `wrap`, `trace` and `fill`, and skips, also carry
+`:kind` and `:fn`, and their `:value` is **data**, not text; the text
+lines are made only when printed (`log/render`):
+
+```clojure
+{:kind :enter  :fn "demo.billing/vat" :value nil  :depth 1 :call {:event :enter :fn "demo.billing/vat"} ...}  ; --> demo.billing/vat
+{:kind :args   :fn "demo.billing/vat" :value [100] :depth 2 ...}                                           ;     args: [100]
+{:kind :output :fn "demo.billing/vat" :value "computing" ...}                                              ;     computing
+{:kind :return :fn "demo.billing/vat" :value 19.0 :depth 2 ...}                                            ;     returning: 19.0
+{:kind :exit   :fn "demo.billing/vat" :value nil :caller "demo.billing/invoice-total" ...}                 ; <-- demo.billing/vat (demo.billing/invoice-total)
+{:kind :skip   :fn "clojure.core/inc" :level :warning :value "skipped pass clojure.core/inc: the bucket has 1 error"}
+```
+
+Match on `:kind` and `:fn` in tests. A failed call has no `:return`
+entry.
 
 Error entry: what you pass, normalized to a map with a `:kind`. An exception
 `e` becomes `{:kind :reported :exception e :message (ex-message e)}`, a
@@ -197,7 +203,9 @@ failure).
 
 ### `(b/print bucket & opts)`
 Print the whole bucket, secrets redacted. `:out` (`:both` default,
-`:stdout`, `:file`, `:none`), `:dir`, `:name`, `:timestamp?`.
+`:stdout`, `:file`, `:none`: note it writes a file by default, unlike
+`spill`), `:dir` (default `out/<bucket-name>`, or `./bucket` when
+unnamed), `:name`, `:timestamp?`. For a REPL look, `(b/print b :out :stdout)`.
 
 ### `(b/trace! & targets)`, `(b/untrace! & targets)`
 Targets: namespace symbols (`'my.ns`) or vars (`#'my.ns/f`). Traced
@@ -232,6 +240,9 @@ Trace `targets` while calling `thunk` (a zero-argument fn), then undo.
 
 ## `bucket.wrap`
 
+`bucket.wrap` also has `step` and `trace`; `b/step` and `b/trace` are the
+same functions.
+
 ### `wrap`
 ```clojure
 (wrap f a b ...)        ; call now -> bucket
@@ -260,7 +271,9 @@ Because options come first, a map argument is never mistaken for options:
 | `:fn-name` | from `f` | name in trace lines and skip warnings (in babashka, an anonymous or local `f` is named `fn`: pass this to name it) |
 
 A var with `{:bucket/show-return f}` metadata, `(fn [value] shown)` such as
-`count`, records that instead of the returned value. A view that throws
+`count`, records that instead of the returned value. The metadata is read
+from what `wrap` is given: `(wrap #'rows x)`, `wrap-ns` and traced vars
+under `fill` see it, `(wrap rows x)` (the bare function) doesn't. A view that throws
 records `<could not be logged: ...>`; the call still succeeds.
 
 ### Recording functions
@@ -349,7 +362,11 @@ the standard one: `<dir>/<timestamp>-<name>-<part>.<ext>`, with `:dir`
 
 Output order, whatever the vectors' order: id, name, logs, meta, errors,
 value, other keys, whole bucket, traces; each to stdout, then its file.
-Text log line format: `<timestamp> INFO    :message`.
+`spouts/default-parts` is `[:logs :errors :value]`. Text log line format:
+`Sun Dec 20 15:58:56 2026 - INFO    :message` (level padded to 7, nested
+lines indented after the colon). Errors: `error 1/2 (thrown): <message>`,
+then `from bucket: <id>` and up to 5 stack frames. EDN parts get a header
+such as `=== Bucket Value ===`.
 
 ### Drains
 `drain-value`, `drain-logs`, `drain-errors`, `drain-id`, `drain-name`,
@@ -391,9 +408,14 @@ sequential → from's items then to's; set union; nil → the other; else
 
 `(export/logs b fmt)`, `(export/errors b fmt)` with fmt `:json-lines`,
 `:ecs`, `:otel`: the records as maps. `(export/traces b)`: an OTLP traces
-document (map). A bucket is one trace (its ULID id becomes the trace id);
-each `wrap`/`fill` call is a span, nested by caller; every record carries
-`trace.id`/`span.id`.
+document (map). A bucket is one trace (its ULID id becomes the trace id)
+and its root span; each `wrap`/`fill` call is a child span of the call it
+was made in, the entries logged inside it its events; every record carries
+the trace and span ids. `(export/lines data)`: that data as JSON text, one
+line per object. `(export/print-traces b & opts)`: write the traces, with
+`:out` (`:both` default), `:dir`, `:name`, `:timestamp?` like `log/print`;
+returns the bucket. Most code needs only spill's `:format` and `:traces`
+part.
 
 ## `bucket.log.secret`
 
@@ -428,6 +450,15 @@ applies when a call is recorded (`(record/standard :limits {:realize :all})`
 as `:record-fn`, or bind `limit/*limits*`); size limits apply when it is
 recorded if the recording function sets them, and when it is printed (the
 log function's `:limits`).
+
+## `bucket.opts`: options for your own functions
+
+For a library or tool built on bucket that wants bucket's option checking:
+`(opts/keyword-args "my-fn" args)` turns `& args` into a map and throws a
+clear message (keywords only, never values) when they don't pair up;
+`(opts/check! "my-fn" #{:a :b} options)` throws on an unknown key with a
+"did you mean" hint; `(opts/check-choice! "my-fn" :mode [:x :y] v)` throws
+unless `v` is one of the choices.
 
 ## The generic monad layer
 

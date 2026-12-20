@@ -89,8 +89,11 @@ pipeline that must use existing functions, and for third-party calls.
              (:line-total legacy)))
 ```
 
-`wrap` traces one call. `(partial b/fill f)` traces `f` *and* every traced
-function it calls, which suits a legacy function with interesting internals.
+`(b/step f)` is the lightest wrapper: printed lines become logs, exceptions
+become errors, nothing else is recorded. `wrap` also traces the call (it is
+`(b/bucketize (b/trace (b/step f)))`). `(partial b/fill f)` traces `f`
+*and* every traced function it calls, which suits a legacy function with
+interesting internals.
 
 **Level 2: a bucket-returning facade.** Keep the old functions, add new ones
 that return buckets with meaningful logs and errors (not just traces), and

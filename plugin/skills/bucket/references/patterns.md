@@ -9,6 +9,8 @@ requires below are loaded. Adapt names and style to the user's codebase.
          '[bucket.spouts :as spouts]
          '[bucket.wrap :refer [wrap wrap-ns]]
          '[bucket.log.secret :as secret]
+         '[bucket.error :as error]
+         '[bucket.record :as record]
          '[clojure.string :as str])
 ```
 
@@ -61,9 +63,15 @@ puts a failure in `:errors` with enough data to act on.
 
 (-> (checkout "apple:4")
     (b/stir-in add-shipping)                  ; plain function
+    (b/pass (b/step legacy/reserve-stock))    ; existing code: its println lines become logs
     (b/pass (wrap charge-card))               ; existing code, traced
     (spouts/spill))
 ```
+
+`b/step` is the light way to put existing code in a pipeline: what it
+prints becomes log lines and what it throws becomes the error, with no
+trace lines. `wrap` adds the trace (`-->`, `args:`, `returning:`, `<--`).
+Use `b/trace` to add one to a step written for bucket.
 
 Once a step fails, the rest are skipped and each skip is logged as
 `skipped pass my.ns/charge-card: the bucket has 1 error`. To let one step run
@@ -117,23 +125,35 @@ produced, whichever step it came from:
 
 ## 4. Validation that reports every problem
 
-Run every check against the same value and gather. The result fails with all
-the problems at once, or holds the value:
+One rule: `b/check`. It fails the bucket with an `:invalid` error when
+the predicate rejects the value, and any predicate works (malli's
+`m/validator`, spec's `s/valid?`, a plain fn):
 
 ```clojure
-(defn check [pred message]
-  (fn [order]
-    (if (pred order)
-      (b/grab order)
-      (b/grab nil :errors [message]))))
+(-> (b/grab order)
+    (b/check (m/validator Order) :explain (m/explainer Order))   ; :data holds the explanation
+    (b/pass place-order))                                         ; skipped when invalid
+```
 
-(def checks [(check (comp seq :lines) "order has no lines")
-             (check :customer-id "order has no customer")])
+Every rule at once: check each against the same value and gather. The
+result fails with all the problems, or holds the value:
+
+```clojure
+(def rules [[(comp seq :lines) "order has no lines"]
+            [:customer-id      "order has no customer"]])
 
 (defn validate [order]
-  (-> (b/gather (map (fn [c] (c order)) checks))
-      (b/stir-in (fn [_] order))))
+  (-> (b/gather (map (fn [[valid? message]]
+                       (b/check (b/grab order) valid? :message message))   ; one bucket per rule
+                     rules))
+      (b/stir-in (fn [_] order))))                                          ; all passed: the order
+
+(map (juxt :kind :message) (spouts/drain-errors (validate {:lines []})))
+;; => ([:invalid "order has no lines"] [:invalid "order has no customer"])
 ```
+
+Because the errors are `:invalid`, a caller can handle bad input with
+`(b/recover b reject :when error/invalid?)` without hiding bugs.
 
 ## 5. Fallbacks and retries with `recover`
 
@@ -308,7 +328,9 @@ a span nested under its caller.
 ```
 
 - Ids and timestamps differ between runs. Compare values, error messages and
-  log `:value`s, not whole buckets. If you must compare buckets, `dissoc`
+  log `:value`s, not whole buckets. Entries a `wrap` records hold data
+  (`:kind`, `:fn`, the args or return as `:value`); test them by `:kind`,
+  as in `operating.md` section 1. If you must compare buckets, `dissoc`
   `:id` and strip `:time` from entries.
 - `spill` writes no files by default. In tests leave out `:file`, and use
   `:stdout []` or `with-out-str` to keep the output quiet.

@@ -336,10 +336,9 @@ construct, even if it is a few lines longer.
   - `references/patterns.md` (and `instrumenting.md`, `operating.md`,
     `planning.md`): any recipe the change alters
   Then:
-  - update the "as of" month and the newest additions named in SKILL.md
-    ("Check the installed version") and at the top of `references/api.md`.
-    The skill names no commit sha: a change can't know the sha of the
-    commit it lands in, which left an old sha there for months.
+  - describe only the library as it is now: replace what changed rather
+    than noting it. The skill has no history (old names, "newest
+    additions", signs of an older version) and no dates or commit shas.
   - bump the skill's version in its three manifests, together:
     `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and
     `gemini-extension.json` (minor for a new or changed name or behaviour,

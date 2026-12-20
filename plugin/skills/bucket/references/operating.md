@@ -54,20 +54,28 @@ Guidelines:
 - **Tracing in fixtures:** `b/with-tracing` keeps a failing test from leaving
   vars traced for the rest of the run.
 - **Characterization tests before a refactor:** trace the old code with
-  `fill`, assert on the sequence of `-->` lines (the calls made) and the
-  value, then refactor and keep the test green:
+  `fill`, assert on the calls made and the value, then refactor and keep
+  the test green. Traced entries are data (`:kind`, `:fn`, `:value`), so
+  assert on those rather than on printed `-->` text:
 
   ```clojure
+  (defn calls [bucket]
+    (->> (spouts/drain-logs bucket)
+         (filter (fn [entry] (= :enter (:kind entry))))
+         (map :fn)))
+
   (deftest invoice-total-calls
     (b/with-tracing ['legacy.billing]
       (fn []
         (let [result (b/fill legacy.billing/invoice-total {:country "DE" :net 100})]
           (is (= 119.0 (spouts/drain-value result)))
-          (is (= ["--> legacy.billing/invoice-total" "--> legacy.billing/vat"]
-                 (->> (log-lines result)
-                      (map clojure.string/trim)
-                      (filter (fn [line] (clojure.string/starts-with? line "-->"))))))))))
+          (is (= ["legacy.billing/invoice-total" "legacy.billing/vat"]
+                 (calls result)))))))
   ```
+
+  What a call returned is the `:value` of its `:kind :return` entry.
+  `log-lines` above suits steps written for bucket, whose own log
+  messages are text.
 - **Run the user's suite** after each step of the plan, with their command
   (`clojure -M:test`, `lein test`, `bb test`, kaocha...), and report the
   counts before and after.
@@ -80,7 +88,10 @@ In the REPL:
 (spouts/spill b)                       ; the whole story, no files
 (b/print b :out :stdout)                            ; logs, errors, meta and value
 (log/filter b :level [:gte :warning])               ; only warnings and worse
-(log/filter b :value [:eq #"--> app.billing"])      ; only calls into billing
+(->> (spouts/drain-logs b)                          ; only the entries of one function
+     (filter (fn [entry] (= "app.billing/invoice" (:fn entry)))))
+(spouts/spill b :stdout [:logs]                     ; only the printed lines that match
+              :log-fn (log/pipeline log/render (log/only :value [:eq #"app.billing"]) (log/indented 4)))
 (bucket.spouts.extra/summarize b)                 ; counts and value type
 ```
 
