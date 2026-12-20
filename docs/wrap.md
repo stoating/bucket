@@ -42,7 +42,7 @@ options:
 | `:throw-if` | none | A predicate on the exception: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through. |
 | `:capture-stdout?` | `true` | Record what `f` prints as log lines; `false` lets it through to the terminal. |
 | `:record-fn` | `(record/standard)` | What is recorded of the arguments, printed lines and returned value: a recording function (see [Logging](logging.md#what-is-recorded-recording-functions)). Secrets are redacted after it, whatever it returns. |
-| `:unmark-args` | `:never` | `:never` passes values marked with `secret/mark` to `f` still marked, so nothing can leak; `:auto` passes them unwrapped, for plain functions that use a secret (see [Secrets](secrets.md#marking-a-value)). |
+| `:unwrap-secrets?` | `false` | Whether `f` gets the real text of values marked with `secret/mark`. With `false`, `f` receives them still marked (a `Secret` that prints as `<redacted>`), so nothing can leak. With `true`, `f` receives the plain values (inside maps, vectors, sets and lists too), for plain functions that use a secret, such as an HTTP client. The logs never show the secret either way: while `f` runs, its text is hidden from every log line and error message. What `f` returns is not hidden, so don't return or keep the secret in the value. |
 
 What the `returning:` line shows of a value is the function's own choice:
 a var with `:bucket/show-return` metadata, `(fn [value] shown)` such as
@@ -58,7 +58,7 @@ a var with `:bucket/show-return` metadata, `(fn [value] shown)` such as
 ```
 
 - [`step`](step.md) makes `f` a step: its output logged, its exceptions
-  errors, marked arguments unwrapped only when asked (`:unmark-args :auto`).
+  errors, marked arguments unwrapped only when asked (`:unwrap-secrets? true`).
 - [`trace`](trace.md) records the step's calls: `-->`, `args:`,
   `returning:` and `<--`.
 - [`bucketize`](bucketize.md) lets the traced step take values or buckets.
@@ -75,7 +75,7 @@ Its options go to the piece they belong to. When the call happens:
 3. **Call `f`, made a [`step`](step.md),** on the plain values: everything
    it prints is captured into the logs (indented under the `-->` line)
    instead of going to the console, and an exception becomes the error.
-   Marked secrets reach `f` still marked, unless `:unmark-args :auto`
+   Marked secrets reach `f` still marked, unless `:unwrap-secrets? true`
    unwraps them. The step does this; `wrap` only adds
    the `-->`, `args:`, `returning:` and `<--` lines around it.
 4. **Record the returned value** and `<-- name`. If `f` threw, the
@@ -236,15 +236,15 @@ the logs, in order, between the call's `-->` and `<--` lines.
 Keep secrets out of the record. Marked values, the values of flagged
 keys, and keys and text that look secret are recorded as `<redacted>`.
 A marked argument reaches the function still marked, so nothing can leak;
-a plain function that needs the text asks for it with `:unmark-args
-:auto` (see [Secrets](secrets.md#marking-a-value)):
+a plain function that needs the text asks for it with `:unwrap-secrets?
+true` (see [Secrets](secrets.md#marking-a-value)):
 
 ```clojure
 (defn charge [card amount]
   (println "charging" amount)
   {:charged amount :last4 (subs card 15)})
 
-(-> (wrap {:unmark-args :auto} charge (secret/mark "4242 4242 4242 4242") 2.0)  ;; charge gets the real card number; the log doesn't
+(-> (wrap {:unwrap-secrets? true} charge (secret/mark "4242 4242 4242 4242") 2.0)  ;; charge gets the real card number; the log doesn't
     (spouts/spill))                           ;; print the bucket; return its value
 ;; => {:charged 2.0, :last4 "4242"}
 ;; prints:

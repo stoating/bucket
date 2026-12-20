@@ -44,10 +44,10 @@
                             "abc.def.ghi"))))
   (testing "by default marked arguments reach f still marked"
     (is (true? (:value ((wrap/step secret/secret?) (secret/mark "hunter22"))))))
-  (testing ":unmark-args :auto unwraps them, hidden from what f prints and throws"
-    (let [made ((wrap/step (fn [pw] (println "using" pw) (throw (ex-info (str "bad " pw) {}))) :unmark-args :auto)
+  (testing ":unwrap-secrets? true unwraps them, hidden from what f prints and throws"
+    (let [made ((wrap/step (fn [pw] (println "using" pw) (throw (ex-info (str "bad " pw) {}))) :unwrap-secrets? true)
                 (secret/mark "hunter22"))]
-      (is (false? (secret/secret? (:value ((wrap/step identity :unmark-args :auto) (secret/mark "hunter22"))))))
+      (is (false? (secret/secret? (:value ((wrap/step identity :unwrap-secrets? true) (secret/mark "hunter22"))))))
       (is (not (str/includes? (pr-str (:logs made)) "hunter22")))
       (is (= "bad <redacted>" (:message (first (:errors made)))))))
   (testing "options are checked"

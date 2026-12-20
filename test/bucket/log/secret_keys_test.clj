@@ -39,8 +39,8 @@
       (is (= "plain" (secret/reveal "plain")))
       (is (identical? pw (secret/mark pw)))
       (is (= pw (secret/mark "hunter2")))))
-  (testing "with :unmark-args :auto wrap logs a marked argument as <redacted> and passes it unwrapped"
-    (let [resp (wrap/wrap {:unmark-args :auto}
+  (testing "with :unwrap-secrets? true wrap logs a marked argument as <redacted> and passes it unwrapped"
+    (let [resp (wrap/wrap {:unwrap-secrets? true}
                           (fn [user pw] (str user ":" (count pw)))
                           (bucket/grab "ann") (bucket/grab (secret/mark "correct horse")))]
       (is (= "ann:13" (:value resp)))

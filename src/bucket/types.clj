@@ -840,18 +840,22 @@
    ```"
   [:=> [:cat RawEntry] [:maybe :map]])
 
-(def UnmarkArgs
-  "Whether secret arguments (bucket.log.secret/mark) reach a step's
-   function unwrapped:
-   - :never   they arrive still marked, so nothing can leak (the default)
-   - :auto    they arrive as plain values, hidden from every log and error
-              made while the function runs
+(def UnwrapSecrets
+  "Whether a step's function gets the real text of its marked arguments
+   (bucket.log.secret/mark):
+   - false (the default)  they arrive still marked, printing as <redacted>,
+                          so nothing can leak
+   - true                 they arrive as plain values, for plain functions
+                          that use a secret (an HTTP client). Logs and errors
+                          still show <redacted>: the text is hidden from
+                          everything recorded while the function runs, but
+                          not from what it returns
 
    Type:
    ```clojure
-   [:enum :auto :never]
+   :boolean
    ```"
-  [:enum :auto :never])
+  :boolean)
 
 (def Var
   "A var, such as #'my.app/f.
@@ -976,7 +980,7 @@
    - :throw-if         which exceptions propagate (ThrowIf)
    - :record-fn        what is kept of each printed line (RecordFn)
    - :fn-name          the name its lines are recorded under (FnName)
-   - :unmark-args      whether marked arguments arrive unwrapped (UnmarkArgs)
+   - :unwrap-secrets?  whether f gets marked arguments' real text (UnwrapSecrets)
 
    Type:
    ```clojure
@@ -985,7 +989,7 @@
     [:throw-if {:optional true} ThrowIf]
     [:record-fn {:optional true} RecordFn]
     [:fn-name {:optional true} FnName]
-    [:unmark-args {:optional true} UnmarkArgs]]
+    [:unwrap-secrets? {:optional true} UnwrapSecrets]]
 
    ;; ThrowIf
    [:=> [:cat Thrown] :any]
@@ -996,8 +1000,8 @@
    ;; FnName
    [:and :string [:fn {:error/message \"should not be blank\"} not-blank?]]
 
-   ;; UnmarkArgs
-   [:enum :auto :never]
+   ;; UnwrapSecrets
+   :boolean
 
    ;; Thrown
    [:fn {:error/message \"should be a Throwable\"} throwable?]
@@ -1014,7 +1018,7 @@
    [:throw-if {:optional true} ThrowIf]
    [:record-fn {:optional true} RecordFn]
    [:fn-name {:optional true} FnName]
-   [:unmark-args {:optional true} UnmarkArgs]])
+   [:unwrap-secrets? {:optional true} UnwrapSecrets]])
 
 (def TraceOptions
   "bucket/trace's options:

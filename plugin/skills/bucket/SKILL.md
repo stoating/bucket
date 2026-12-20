@@ -328,7 +328,7 @@ something behaves strangely.
   `:value`, so mark it again.
 - **`fill` doesn't unwrap marked secrets.** Traced code receives the
   `Secret` object itself, so a real HTTP client would send `<redacted>`.
-  Only `wrap`/`step` with `:unmark-args :auto` unwrap them. Under `fill`, keep the function
+  Only `wrap`/`step` with `:unwrap-secrets? true` unwrap them. Under `fill`, keep the function
   that consumes the secret untraced, or pass the secret in a map
   under a flagged key.
 - **Batch errors name a bucket id, not your input.** `gather` tags each

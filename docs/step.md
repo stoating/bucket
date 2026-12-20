@@ -38,14 +38,14 @@ Options come after `f`, in pairs:
 | `:throw-if` | none | A predicate on the exception: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through. |
 | `:record-fn` | `(record/standard)` | What is kept of each printed line: a recording function (see [Logging](logging.md#what-is-recorded-recording-functions)). Secrets are redacted after it, whatever it returns. |
 | `:fn-name` | from `f` | The name the printed lines are recorded under. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
-| `:unmark-args` | `:never` | `:never` passes values marked with `secret/mark` to `f` still marked, so nothing can leak. `:auto` passes them unwrapped, for plain functions that use a secret, and hides their text from every log line and error made while `f` runs (not from what `f` returns). |
+| `:unwrap-secrets?` | `false` | Whether `f` gets the real text of values marked with `secret/mark`. With `false`, `f` receives them still marked (a `Secret` that prints as `<redacted>`), so nothing can leak. With `true`, `f` receives the plain values (inside maps, vectors, sets and lists too), for plain functions that use a secret, such as an HTTP client. The logs never show the secret either way: while `f` runs, its text is hidden from every log line and error message. What `f` returns is not hidden, so don't return or keep the secret in the value. |
 
 ## How `step` works
 
 Calling the step with arguments:
 
 1. **Call `(f arg ...)`**, with what it prints captured. Marked arguments
-   reach it still marked, unless `:unmark-args :auto`.
+   reach it still marked, unless `:unwrap-secrets? true`.
 2. **Make a bucket**: the value `f` returned, or, if it threw, a failed
    bucket with the exception as a `thrown` error. A bucket `f` returns is
    used as it is, so making a step of a step changes nothing.

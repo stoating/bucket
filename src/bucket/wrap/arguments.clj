@@ -8,14 +8,14 @@
 
 (def step-keys
   "The options of step."
-  #{:capture-stdout? :throw-if :record-fn :fn-name :unmark-args})
+  #{:capture-stdout? :throw-if :record-fn :fn-name :unwrap-secrets?})
 
 (def trace-keys
   "The options of trace."
   #{:record-fn :fn-name :throw-if})
 
 (def ^:private wrap-keys
-  #{:throw-if :capture-stdout? :meta-fn :grab-if :unmark-args :fn-name :record-fn})
+  #{:throw-if :capture-stdout? :meta-fn :grab-if :unwrap-secrets? :fn-name :record-fn})
 
 (defn check-wrap-opts!
   "Throw unless wrap's (and wrap-ns's) options are valid."

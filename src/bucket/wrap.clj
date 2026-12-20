@@ -47,11 +47,11 @@
   "The plain function `f` as a step, a function returning a Bucket: its
    value is what f returns, its logs the lines f printed, its error what f
    threw. A Bucket f returns is joined. Marked arguments reach f still
-   marked, unless :unmark-args :auto.
+   marked, unless :unwrap-secrets? true.
    See bucket/step for the options."
   [f & args]
-  (let [{:keys [capture-stdout? throw-if record-fn fn-name unmark-args]
-         :or {capture-stdout? true unmark-args :never}
+  (let [{:keys [capture-stdout? throw-if record-fn fn-name unwrap-secrets?]
+         :or {capture-stdout? true unwrap-secrets? false}
          :as given} (opts/keyword-args "step" args)]
     (options/check-options! "step" arguments/step-keys (or given {}))
     (let [fname (or fn-name (format/fn-name f))
@@ -59,7 +59,7 @@
           run (fn [xs]
                 (let [[made printed] (output/capturing capture-stdout? (fn [] (apply arrow xs)))]
                   (call/with-output made fname record-fn printed)))]
-      (call/named (fn [& xs] (call/unmarking (not= :never unmark-args) run xs))
+      (call/named (fn [& xs] (call/unwrapping-secrets unwrap-secrets? run xs))
                   fname f))))
 
 (defn trace
@@ -81,7 +81,7 @@
   (arguments/check-wrap-opts! opts)
   (let [fname (or fn-name (format/fn-name f))
         step-options (-> opts
-                         (select-keys [:capture-stdout? :throw-if :record-fn :unmark-args])
+                         (select-keys [:capture-stdout? :throw-if :record-fn :unwrap-secrets?])
                          (assoc :fn-name fname))
         made-step (apply step f (apply concat step-options))
         traced (apply trace made-step (cond-> [:fn-name fname]
@@ -112,11 +112,11 @@
    by default, passed to `f` still marked, so nothing can leak: a function
    written for bucket keeps them marked until it uses them, and a plain
    function that needs the text fails rather than leak it. Pass
-   {:unmark-args :auto} to give `f` the unwrapped values (at any depth of
+   {:unwrap-secrets? true} to give `f` the unwrapped values (at any depth of
    maps, vectors, sets and lists), for plain functions that use a secret.
    While `f` runs, the secrets' text is hidden from everything logged
    (printed output, nested wrap calls, the returning: line) and from error
-   messages; after the call it isn't, so with :auto, if f returns the secret
+   messages; after the call it isn't, so with it, if f returns the secret
    or keeps it in its value, the value holds it. Strings shorter than 4
    characters are only hidden where they are a whole value.
 
@@ -169,10 +169,11 @@
                                           of each argument list, printed line
                                           and returned value, e.g.
                                           (record/standard :return? false)
-   - :unmark-args        (default :never) :never pass marked arguments as they
-                                          are | :auto pass them unwrapped, for
-                                          plain functions that use a secret
-                                          (see above)
+   - :unwrap-secrets?    (default false)  false: f gets marked arguments still
+                                          marked | true: f gets their plain
+                                          values, for plain functions that use a
+                                          secret; logs and errors still show
+                                          <redacted> (see above)
 
    Examples:
    ```clojure

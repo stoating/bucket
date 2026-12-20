@@ -135,8 +135,8 @@ arguments reach `f` unwrapped, their text hidden from its logs and errors.
 No trace (add one with `b/trace`). Turns legacy functions into steps that
 read like ones written for bucket: `(b/pass b (b/step legacy/check-email))`,
 or lined up with `brigade`. Options after `f`: `:capture-stdout?` (true),
-`:throw-if`, `:record-fn`, `:fn-name`, `:unmark-args` (`:never` default,
-`:auto`). It is `monad.error/attempting` on the Bucket monad plus stdout
+`:throw-if`, `:record-fn`, `:fn-name`, `:unwrap-secrets?` (`false`
+default: marked arguments reach `f` still marked). It is `monad.error/attempting` on the Bucket monad plus stdout
 capture.
 
 ### `(b/trace step & opts)`
@@ -267,7 +267,7 @@ Because options come first, a map argument is never mistaken for options:
 | `:grab-if` | `(complement bucket?)` | `(constantly false)` requires buckets, `(constantly true)` grabs buckets too |
 | `:throw-if` | none | exceptions become `:errors`, except those `(pred e)` lets through; `any?` lets all through |
 | `:capture-stdout?` | true | capture printed output into the logs |
-| `:unmark-args` | `:never` | marked secrets reach `f` still marked; `:auto` unwraps them, for plain functions that use one |
+| `:unwrap-secrets?` | `false` | marked secrets reach `f` still marked; `true` gives `f` their plain values, for plain functions that use one. Logs and errors show `<redacted>` either way |
 | `:record-fn` | `(record/standard)` | what is recorded of args, printed lines, the return (see "Recording functions") |
 | `:fn-name` | from `f` | name in trace lines and skip warnings (in babashka, an anonymous or local `f` is named `fn`: pass this to name it) |
 
@@ -428,7 +428,7 @@ part.
 - `(secret/mark v)`: prints as `<redacted>` everywhere (pr, str, logs,
   spill, serialization). `@marked` or `(secret/reveal x)` to use it
   (`reveal` works on plain values too). `wrap`/`step` pass marked arguments
-  still marked by default, so nothing leaks; with `:unmark-args :auto` they
+  still marked by default, so nothing leaks; with `:unwrap-secrets? true` they
   unwrap them at any depth of maps/vectors/sets/lists (not lazy seqs) and
   hide the revealed strings from everything recorded during the call (not
   from what the function returns).

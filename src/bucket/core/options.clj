@@ -51,9 +51,6 @@
 (defn- check-boolean! [k]
   (fn [op v] (check-booleans! op [k] {k v})))
 
-(defn- check-choice! [k choices]
-  (fn [op v] (opts/check-choice! op k choices v)))
-
 (def ^:private option-checks
   "How each option shared by several operations is checked: (check op value)."
   {:meta-fn (partial strategy/check-fn! :meta-fn)
@@ -62,7 +59,7 @@
    :continue-if (partial check-if! :continue-if)
    :recover-if (partial check-if! :recover-if)
    :grab-if (partial check-if! :grab-if)
-   :unmark-args (check-choice! :unmark-args [:auto :never])
+   :unwrap-secrets? (check-boolean! :unwrap-secrets?)
    :fail-fast? (check-boolean! :fail-fast?)
    :capture-stdout? (check-boolean! :capture-stdout?)
    :throw-if check-throw-if!

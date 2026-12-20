@@ -38,10 +38,10 @@
                             printed)]
     (update joined :logs (fn [logs] (into output-logs logs)))))
 
-(defn unmarking
-  "Call (run args) with marked arguments unwrapped (when `unmark?`), the revealed strings hidden meanwhile."
-  [unmark? run args]
-  (let [[plain revealed] (if unmark? (secret/reveal-all (vec args)) [args []])]
+(defn unwrapping-secrets
+  "Call (run args) with marked arguments unwrapped (when `unwrap?`), the revealed strings hidden meanwhile."
+  [unwrap? run args]
+  (let [[plain revealed] (if unwrap? (secret/reveal-all (vec args)) [args []])]
     (if (empty? revealed)
       (run args)
       (secret/with-revealed revealed (fn [] (run plain))))))

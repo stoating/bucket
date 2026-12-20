@@ -1,6 +1,6 @@
 {
   "name": "bucket",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Use the Bucket Clojure library: find where buckets help in a codebase, plan the adoption, add them, then test and monitor the result.",
   "author": {
     "name": "stoating"

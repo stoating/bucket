@@ -112,7 +112,7 @@ the error is `reported` rather than `thrown`, since the step returned it:
 **Traced.** [`wrap`](wrap.md) traces either kind, so you don't need to
 know which you have: it makes the function a step, which changes nothing
 for one that already is, and traces it. Marked secrets reach either kind
-still marked, unless you ask for `:unmark-args :auto`. The two print the
+still marked, unless you ask for `:unwrap-secrets? true`. The two print the
 same trace, but for the namespace in the names:
 
 ```clojure
@@ -270,7 +270,7 @@ everything else:
 | what `f` prints | goes to the terminal, as it happens | becomes the bucket's log lines | (`f` logs instead of printing) |
 | an exception | becomes the error | becomes the error | becomes the error |
 | a returned bucket | is nested, as the value | is poured in: its logs, errors, value | is poured in |
-| marked secrets | reach `f` still marked | reach `f` still marked, unless `:unmark-args :auto` | reach `f` still marked |
+| marked secrets | reach `f` still marked | reach `f` still marked, unless `:unwrap-secrets? true` | reach `f` still marked |
 | in monad terms | `fmap` | `bind` on a lifted function | `bind` |
 
 So `stir-in` is for plain functions whose output you don't need in the

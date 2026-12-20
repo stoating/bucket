@@ -148,12 +148,12 @@
                       redacted after it)
    - :fn-name         the name its log lines are recorded under (default:
                       from f, see bucket.util.format/fn-name)
-   - :unmark-args     :never (default): marked arguments
+   - :unwrap-secrets? false (default): marked arguments
                       (bucket.log.secret/mark) reach f still marked, so
-                      nothing can leak | :auto: they reach f unwrapped, for
-                      plain functions that use a secret, their text hidden
-                      from every log and error made while f runs (not from
-                      what f returns)"
+                      nothing can leak | true: f gets their plain values, for
+                      plain functions that use a secret. Either way the logs
+                      show <redacted>: the text is hidden from every log and
+                      error made while f runs (not from what f returns)"
   {:malli/schema [:=> [:cat AnyFn (keyword-options StepOptions)] BucketFn]}
   [f & args]
   (apply wrap/step f args))

@@ -54,12 +54,12 @@ text, so it fails rather than leak it:
 ```
 
 For a plain function that uses a secret, ask for it unwrapped with
-`:unmark-args :auto`. Its text is hidden from everything recorded while
+`:unwrap-secrets? true`. Its text is hidden from everything recorded while
 the function runs, but not from what the function returns, so use it for
 functions that use the secret, not ones that keep it:
 
 ```clojure
-(-> (wrap {:unmark-args :auto} check-password "ann" (secret/mark "correct horse"))  ;; check-password gets the real password
+(-> (wrap {:unwrap-secrets? true} check-password "ann" (secret/mark "correct horse"))  ;; check-password gets the real password
     (spouts/spill))                                                                 ;; print the bucket; return its value
 ;; => true
 ;; prints:

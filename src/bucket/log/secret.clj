@@ -5,9 +5,10 @@
    - mark a value: (mark \"hunter2\") returns a Secret that prints as
      <redacted> everywhere (pr, str, println, pprint, logs, spill,
      serialization). Use @s or (reveal s) to get the value back.
-     `step` (and so `wrap`) unwraps marked arguments before calling the
-     function (see `reveal-all`), and hide the revealed values wherever they
-     reappear during the call (see `*revealed*`).
+     `step` (and so `wrap`) passes marked arguments to the function still
+     marked; with :unwrap-secrets? true it unwraps them first (see
+     `reveal-all`) and hides the revealed values wherever they reappear
+     during the call (see `*revealed*`).
    - flag a key: (flag-keys! :conn-str) redacts the value under that key, at
      any depth, wherever bucket logs or prints data (argument logs, spill,
      bucket/meta printing, serialization).
