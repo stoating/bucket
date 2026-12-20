@@ -4,8 +4,6 @@
    trace id and the entry's position, so exporting twice gives the same ids."
   (:import [java.security MessageDigest]))
 
-;;; ids
-
 (def ^:private crockford
   "The ULID alphabet (Crockford's base 32), lowercase."
   "0123456789abcdefghjkmnpqrstvwxyz")
@@ -47,8 +45,6 @@
   "The span id for position `place` (an entry index, or :root) in trace `trace-id`."
   [trace-id place]
   (digest-hex 8 (str trace-id "/" place)))
-
-;;; walking the logs
 
 (defn- millis
   "An entry's time as epoch millis."

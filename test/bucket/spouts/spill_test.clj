@@ -109,14 +109,6 @@
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: unknown option :format"
                             (spouts/spill job :format :text))))))
 
-(deftest destination
-  (let [destination @#'spouts/destination]
-    (is (= {:parts [:logs :errors :value] :format :text} (destination :stdout nil)))
-    (is (= {:parts [:value] :format :text} (destination :stdout [:value])))
-    (is (= {:parts [:logs :errors :value] :format :ecs} (destination :stdout {:format :ecs})))
-    (is (= [] (:parts (destination :file nil))) "no files by default")
-    (is (fn? (:path (destination :file nil))))))
-
 (deftest path
   (let [job (bucket/grab 1 :name "job")
         at (java.time.Instant/parse "2026-12-17T10:00:00Z")
@@ -169,10 +161,6 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :file must be a vector of parts"
                           (spouts/spill (bucket/grab 1) :file :logs)))))
 
-(deftest part-order
-  (is (= [:id :name :logs :meta :errors :value :alpha :zeta :bucket :traces]
-         (@#'spouts/part-order (assoc (bucket/grab 1) :zeta 1 :alpha 2)))))
-
 (deftest spill-order-test
   (testing "parts print in a fixed order, whatever the list's"
     (let [out-str (with-out-str
@@ -204,20 +192,6 @@
 
 (deftest spill-options-map-test
   (is (= 1 (spouts/spill (bucket/grab 1) {:stdout []}))))
-
-(deftest check-spill-opts!
-  (let [check-spill-opts! @#'spouts/check-spill-opts!
-        job (bucket/grab 1)]
-    (is (= {:stdout [:logs]} (check-spill-opts! job {:stdout [:logs]})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :stdout" (check-spill-opts! job {:stdot []})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :out" (check-spill-opts! job {:out :stdout})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :log-fn must be a function of the log entries"
-                          (check-spill-opts! job {:log-fn "x"})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :error-fn must be a function of the error entries"
-                          (check-spill-opts! job {:error-fn "x"})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :error-exit must be an exit status from 0 to 255"
-                          (check-spill-opts! job {:error-exit :fail})))
-    (is (= {:error-exit 1} (check-spill-opts! job {:error-exit 1})))))
 
 (deftest spill-log-fn-test
   (let [job (bucket/grab 1 :logs [(log-entry/make "shown")

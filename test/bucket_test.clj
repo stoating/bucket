@@ -2,7 +2,7 @@
   (:require [bucket :as bucket]
             [bucket.spouts :as spouts]
             [clojure.test :refer [deftest is testing use-fixtures]]
-            [bucket.core.monad :as monad]
+            [bucket.monad :as monad]
             [test-helpers :as th])
   (:import [java.time Instant]))
 

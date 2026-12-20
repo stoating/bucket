@@ -1,6 +1,5 @@
 (ns bucket.api.pass-test
   (:require [bucket :as bucket]
-            [bucket.core.step]
             [bucket.error :as error]
             [bucket.log :as log]
             [clojure.test :refer [deftest is testing]])

@@ -1,7 +1,7 @@
 (ns bucket.wrap
-  "Plain functions as steps, traced, and lifted to take Buckets.
+  "Plain functions as steps, traced, and lifted to take Buckets; and
+   tracing existing code without changing it.
 
-   Three pieces, each one idea:
    - `step`   a plain function as a step (a function returning a Bucket): its
               value what f returns, its logs what f prints, its error what f
               throws. A Kleisli arrow: monad.error/attempting on the Bucket
@@ -10,57 +10,38 @@
               traced calls made inside it, the arguments and the return
               value (as the recording function keeps them, see bucket.record,
               with secrets redacted). monad.instrument/traced on the Bucket
-              monad; bucket.wrap.recorder turns its events into log entries.
+              monad.
    - `wrap`   (bucketize (trace (step f))): the traced step lifted to take
-              values or Buckets (bucket.core.monad/lift).
+              values or Buckets (bucket.monad/lift).
+   - `wrap-ns` every function of a namespace, wrapped.
+   - `trace!`, `untrace!`, `with-tracing`, `fill`: trace vars so that
+              `fill` records their calls (bucket/trace! and bucket/fill
+              document them).
 
-   `wrap-ns` wraps every function of a namespace."
-  (:require [bucket.core.monad :as bucket-monad]
-            [bucket.core.step :as step]
+   Reading on, top to bottom: each file is one level down.
+   - bucket.wrap.arguments  reading and checking these functions' arguments
+   - bucket.wrap.call       what step and trace put around the call of f
+   - bucket.wrap.trace      swapping a var's function, for trace!
+   - bucket.wrap.collect    what fill collects while it runs (over
+                            collect.record and collect.returned)
+   - bucket.wrap.recorder   each event of a traced call as a log entry (wrap)
+   - bucket.wrap.returning  what the returning: entry of a call holds
+   - bucket.wrap.entries    the entries of one call, for wrap and fill alike
+   - bucket.wrap.snapshot  what an entry keeps of a value
+   - bucket.wrap.capture    printed output, line by line"
+  (:require [bucket.monad :as bucket-monad]
             [bucket.core.type :as type]
-            [bucket.log.entry :as entry]
-            [bucket.log.secret :as secret]
-            [bucket.wrap.recorder :as recorder]
-            [monad]
             [monad.error :as error]
             [monad.instrument :as instrument]
             [bucket.util.format :as format]
             [bucket.opts :as opts]
             [bucket.util.output :as output]
-            [bucket.util.vars :as vars]))
-
-(defn- named
-  "`g` carrying `fname` and `f`'s :bucket/show-return, so whatever wraps g next sees them."
-  [g fname f]
-  (with-meta g (cond-> {:name fname}
-                 (recorder/show-return-of f) (assoc :bucket/show-return (recorder/show-return-of f)))))
-
-;;; step: a plain function as a step
-
-(def ^:private step-keys
-  #{:capture-stdout? :throw-if :record-fn :fn-name :unmark-args})
-
-(def ^:private step-monad
-  "The monad a step's result is made in; exceptions left to `attempting`, so :throw-if applies."
-  (bucket-monad/monad-with {:op "step" :catch? false}))
-
-(defn- output-logs
-  "Log entries for the `lines` `fname` printed, as `record-fn` keeps them."
-  [fname record-fn lines]
-  (reduce (fn [logs line]
-            (if-let [kept (recorder/recorded record-fn (recorder/raw-entry :output entry/*depth* fname line))]
-              (entry/append logs kept)
-              logs))
-          []
-          lines))
-
-(defn- unmarking
-  "Call (run args) with marked arguments unwrapped (when `unmark?`), the revealed strings hidden meanwhile."
-  [unmark? run args]
-  (let [[plain revealed] (if unmark? (secret/reveal-all (vec args)) [args []])]
-    (if (empty? revealed)
-      (run args)
-      (secret/with-revealed revealed (fn [] (run plain))))))
+            [bucket.util.vars :as vars]
+            [bucket.core.options :as options]
+            [bucket.wrap.arguments :as arguments]
+            [bucket.wrap.call :as call]
+            [bucket.wrap.collect :as collect]
+            [bucket.wrap.trace :as trace]))
 
 (defn step
   "The plain function `f` as a step, a function returning a Bucket: its
@@ -71,38 +52,15 @@
   [f & args]
   (let [{:keys [capture-stdout? throw-if record-fn fn-name unmark-args]
          :or {capture-stdout? true unmark-args :never}
-         :as options} (opts/keyword-args "step" args)]
-    (step/check-options! "step" step-keys (or options {}))
+         :as given} (opts/keyword-args "step" args)]
+    (options/check-options! "step" arguments/step-keys (or given {}))
     (let [fname (or fn-name (format/fn-name f))
-          arrow (error/attempting step-monad f (type/attempt-fn throw-if))
+          arrow (error/attempting call/step-monad f (type/attempt-fn throw-if))
           run (fn [xs]
-                (let [[made printed] (output/capturing capture-stdout? (fn [] (apply arrow xs)))
-                      joined (if (type/bucket? (:value made))
-                               (monad/join step-monad made)
-                               made)]
-                  (update joined :logs (fn [logs] (into (output-logs fname record-fn printed) logs)))))]
-      (named (fn [& xs] (unmarking (not= :never unmark-args) run xs))
-             fname f))))
-
-;;; trace: a step, with its calls recorded
-
-(def ^:private trace-keys
-  #{:record-fn :fn-name :throw-if})
-
-(def ^:private trace-monad
-  "The monad a traced call runs in; exceptions left to traced's :attempt, so :throw-if applies."
-  (bucket-monad/monad-with {:op "trace" :catch? false}))
-
-(defn- traced-options
-  "monad.instrument/traced's options for a call of step `f` named `fname`."
-  [f fname record-fn throw-if]
-  (let [place (recorder/layout [])]
-    {:name fname
-     :entry (recorder/entry place fname (recorder/show-return-of f) record-fn)
-     :around (recorder/around place fname)
-     :result (partial recorder/result (partial monad/pure trace-monad))
-     :capture-stdout? false
-     :attempt (type/attempt-fn throw-if)}))
+                (let [[made printed] (output/capturing capture-stdout? (fn [] (apply arrow xs)))]
+                  (call/with-output made fname record-fn printed)))]
+      (call/named (fn [& xs] (call/unmarking (not= :never unmark-args) run xs))
+                  fname f))))
 
 (defn trace
   "The step `f` with each call recorded in the Bucket it returns: --> name,
@@ -110,54 +68,27 @@
    <-- name, nested under a traced call it is called from. See bucket/trace
    for the options."
   [f & args]
-  (let [{:keys [record-fn fn-name throw-if] :as options} (opts/keyword-args "trace" args)]
-    (step/check-options! "trace" trace-keys (or options {}))
+  (let [{:keys [record-fn fn-name throw-if] :as given} (opts/keyword-args "trace" args)]
+    (options/check-options! "trace" arguments/trace-keys (or given {}))
     (let [fname (or fn-name (format/fn-name f))]
-      (named (fn [& xs]
-               (apply (instrument/traced trace-monad f (traced-options f fname record-fn throw-if)) xs))
-             fname f))))
-
-;;; wrap: a step, traced, lifted
-
-(def ^:private wrap-keys
-  #{:throw-if :capture-stdout? :meta :grab-args :unmark-args :fn-name :record-fn})
-
-(defn- check-wrap-opts! [options]
-  (step/check-options! "wrap" wrap-keys options))
+      (call/named (fn [& xs]
+                    (apply (instrument/traced call/trace-monad f (call/traced-options f fname record-fn throw-if)) xs))
+                  fname f))))
 
 (defn- wrapped-fn
   "(bucketize (trace (step f))), with wrap's options shared out."
-  [f {:keys [meta grab-args fn-name record-fn] :or {meta :merge grab-args :auto} :as options}]
-  (check-wrap-opts! options)
+  [f {:keys [meta grab-args fn-name record-fn] :or {meta :merge grab-args :auto} :as opts}]
+  (arguments/check-wrap-opts! opts)
   (let [fname (or fn-name (format/fn-name f))
-        step-options (-> options
+        step-options (-> opts
                          (select-keys [:capture-stdout? :throw-if :record-fn :unmark-args])
                          (assoc :fn-name fname))
         made-step (apply step f (apply concat step-options))
         traced (apply trace made-step (cond-> [:fn-name fname]
                                         record-fn (into [:record-fn record-fn])
-                                        (contains? options :throw-if) (into [:throw-if (:throw-if options)])))]
-    (named (bucket-monad/lift-as "wrap" traced {:meta meta :grab-args grab-args :throw-if any?})
-           fname f)))
-
-(defn- options-map?
-  "Is `x` wrap's leading options map (a map that isn't a bucket)?"
-  [x]
-  (and (map? x) (not (type/bucket? x))))
-
-(defn- split-options
-  "wrap's arguments as [options f & args], with {} when no options were given."
-  [args]
-  (if (options-map? (first args))
-    args
-    (cons {} args)))
-
-(defn- check-wrappable! [opts f]
-  (when-not (ifn? f)
-    (throw (ex-info (str "wrap: expected a function"
-                         (when (seq opts) " after the options map")
-                         ", got " (type/type-name f))
-                    {:f f}))))
+                                        (contains? opts :throw-if) (into [:throw-if (:throw-if opts)])))]
+    (call/named (bucket-monad/lift-as "wrap" traced {:meta meta :grab-args grab-args :throw-if any?})
+                fname f)))
 
 (defn wrap
   "Call a plain function on values or buckets, returning a Bucket.
@@ -203,7 +134,7 @@
    asked), `trace`
    records the call, `bucketize` lets it take values or buckets.
 
-   Every call records its log entries as data (see bucket.wrap.recorder):
+   Every call records its log entries as data (see bucket.wrap.entries):
    --> f, args: [...], what f printed, returning: ..., <-- f. What is kept
    of the arguments, printed lines and returned value is the recording
    function's choice (:record-fn, bucket.record/standard by default: all of
@@ -251,22 +182,12 @@
    (bucket/pass (grab 5) (wrap inc))              ; a wrapped fn works as a step
    ```"
   [& args]
-  (let [[opts f & more] (split-options args)]
-    (check-wrappable! opts f)
+  (let [[opts f & more] (arguments/split-options args)]
+    (arguments/check-wrappable! opts f)
     (let [g (wrapped-fn f opts)]
       (if (empty? more)
         g
         (apply g more)))))
-(defn- var-fn-name
-  "The name wrap shows for the function of var `v`: \"my.ns/f\"."
-  [v]
-  (let [{:keys [ns name]} (meta v)]
-    (str (ns-name ns) "/" name)))
-
-(defn- check-ns-target! [ns-sym]
-  (when-not (symbol? ns-sym)
-    (throw (ex-info (str "wrap-ns: expected a namespace name (a symbol), got " (type/type-name ns-sym))
-                    {:ns ns-sym}))))
 
 (defn wrap-ns
   "Every function of a namespace, wrapped: a map from each public function's
@@ -280,7 +201,7 @@
    with plain values, so code that uses them works as before. The map holds
    steps for new code: each takes plain values or buckets and returns a
    traced bucket. They call through the var, so a function redefined or
-   traced later (see bucket.wrap.trace/trace!) is the one called. Macros,
+   traced later (see `trace!`) is the one called. Macros,
    multimethods and plain values are left out; the namespace must be loaded.
 
    ```clojure
@@ -292,9 +213,47 @@
   ([ns-sym]
    (wrap-ns {} ns-sym))
   ([opts ns-sym]
-   (check-ns-target! ns-sym)
-   (check-wrap-opts! opts)
+   (arguments/check-ns-target! ns-sym)
+   (arguments/check-wrap-opts! opts)
    (->> ns-sym
         vars/function-vars
-        (map (fn [v] [(vars/name-key v) (wrap (assoc opts :fn-name (var-fn-name v)) v)]))
+        (map (fn [v] [(vars/name-key v) (wrap (assoc opts :fn-name (arguments/var-fn-name v)) v)]))
         (into (sorted-map)))))
+
+(defn trace!
+  "bucket/trace!: funnel `targets` (vars or namespaces) so `fill` records their calls."
+  [& targets]
+  (->> targets
+       (mapcat trace/target->vars)
+       distinct
+       (remove trace/traced?)
+       (mapv trace/trace-var!)))
+
+(defn untrace!
+  "Undo `trace!` for `targets`, or for every traced var: bucket/untrace!."
+  [& targets]
+  (let [candidates (if (seq targets)
+                     (mapcat trace/restorable-vars targets)
+                     (seq (trace/traced-vars)))]
+    (->> candidates
+         distinct
+         (filter trace/traced?)
+         (mapv trace/untrace-var!))))
+
+(defn with-tracing
+  "`trace!` `targets` while calling `thunk`, then undo it: bucket/with-tracing."
+  [targets thunk]
+  (arguments/check-thunk! "with-tracing" thunk)
+  (let [added (apply trace! targets)]
+    (try
+      (thunk)
+      (finally
+        (apply untrace! added)))))
+
+(defn fill
+  "bucket/fill: call `f` with `args`, recording its traced calls."
+  [& arguments]
+  (let [[opts f args] (arguments/split-fill-args arguments)]
+    (arguments/check-callable! f)
+    (arguments/check-fill-opts! opts)
+    (collect/filled opts (fn [] (apply f args)))))

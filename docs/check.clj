@@ -24,7 +24,7 @@
 (def page-requires
   "What every page can use without requiring it."
   '[[bucket :as b]
-    [bucket.core.monad :as bucket-monad]
+    [bucket.monad :as bucket-monad]
     [bucket.error :as error]
     [bucket.export :as export]
     [bucket.log :as log]

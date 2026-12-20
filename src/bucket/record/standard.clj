@@ -1,7 +1,7 @@
 (ns bucket.record.standard
   "Recording functions: what wrap and fill keep of each call. bucket.record
    is the public front door. Whatever one returns is then snapshot
-   (bucket.wrap.recorder), so no recording function can keep a secret."
+   (bucket.wrap.snapshot), so no recording function can keep a secret."
   (:require [bucket.core.type :as type]
             [bucket.log.limit :as limit]
             [bucket.opts :as opts]))

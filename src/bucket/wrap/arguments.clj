@@ -1,0 +1,107 @@
+(ns bucket.wrap.arguments
+  "Reading and checking the arguments of bucket.wrap's functions before
+   they run: the options of step, trace and wrap, wrap's and fill's
+   leading options map, wrap-ns's namespace, with-tracing's thunk.
+   Mistakes found here throw."
+  (:require [bucket.core.options :as options]
+            [bucket.core.type :as type]))
+
+(def step-keys
+  "The options of step."
+  #{:capture-stdout? :throw-if :record-fn :fn-name :unmark-args})
+
+(def trace-keys
+  "The options of trace."
+  #{:record-fn :fn-name :throw-if})
+
+(def ^:private wrap-keys
+  #{:throw-if :capture-stdout? :meta :grab-args :unmark-args :fn-name :record-fn})
+
+(defn check-wrap-opts!
+  "Throw unless wrap's (and wrap-ns's) options are valid."
+  [opts]
+  (options/check-options! "wrap" wrap-keys opts))
+
+(defn- options-map?
+  "Is `x` wrap's leading options map (a map that isn't a bucket)?"
+  [x]
+  (and (map? x) (not (type/bucket? x))))
+
+(defn split-options
+  "wrap's arguments as [options f & args], with {} when no options were given."
+  [args]
+  (if (options-map? (first args))
+    args
+    (cons {} args)))
+
+(defn check-wrappable!
+  "Throw unless wrap was given a function to call."
+  [opts f]
+  (when-not (ifn? f)
+    (throw (ex-info (str "wrap: expected a function"
+                         (when (seq opts) " after the options map")
+                         ", got " (type/type-name f))
+                    {:f f}))))
+
+(defn check-ns-target!
+  "Throw unless wrap-ns was given a namespace name."
+  [ns-sym]
+  (when-not (symbol? ns-sym)
+    (throw (ex-info (str "wrap-ns: expected a namespace name (a symbol), got " (type/type-name ns-sym))
+                    {:ns ns-sym}))))
+
+(defn var-fn-name
+  "The name wrap shows for the function of var `v`: \"my.ns/f\"."
+  [v]
+  (let [{:keys [ns name]} (meta v)]
+    (str (ns-name ns) "/" name)))
+
+(def ^:private fill-keys
+  #{:capture-stdout? :name :meta :record-fn :throw-if})
+
+(defn- options-first?
+  "Whether fill's first argument is its options map (nil counts as no options)."
+  [first-arg]
+  (or (map? first-arg) (nil? first-arg)))
+
+(defn split-fill-args
+  "fill's arguments as [opts f args]."
+  [[first-arg & more :as arguments]]
+  (if (options-first? first-arg)
+    [(or first-arg {}) (first more) (rest more)]
+    [{} first-arg (rest arguments)]))
+
+(defn- callable?
+  "A function, or a var holding one; not any IFn, so a map passed by mistake isn't called."
+  [f]
+  (or (fn? f) (var? f)))
+
+(defn check-callable!
+  "Throw unless `f` is callable: (fill (report x)) fails up front rather than run unrecorded."
+  [f]
+  (when-not (callable? f)
+    (throw (ex-info (str "fill: expected a function to call, e.g. (fill f x) or (fill (fn [] ...)), got "
+                         (type/type-name f)
+                         (when (map? f) " (a map comes first only as options)"))
+                    {:f f}))))
+
+(defn- check-meta-map!
+  "Throw unless fill's :meta is a map (it is the new bucket's meta, not a strategy)."
+  [op meta]
+  (when-not (map? meta)
+    (throw (ex-info (str op ": :meta must be a map, the meta of the new bucket, got "
+                         (type/type-name meta))
+                    {:option :meta}))))
+
+(defn check-fill-opts!
+  "Throw unless fill's options are valid."
+  [opts]
+  (options/check-options! "fill" fill-keys opts {:meta check-meta-map!}))
+
+(defn check-thunk!
+  "Throw unless `thunk` is a function: (with-tracing vars (report x)) fails up front."
+  [op thunk]
+  (when-not (fn? thunk)
+    (throw (ex-info (str op ": expected a function of no arguments, e.g. (" op
+                         " (fn [] ...)), got " (type/type-name thunk))
+                    {:thunk thunk}))))

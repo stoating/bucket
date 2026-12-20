@@ -1,0 +1,83 @@
+(ns bucket.wrap.entries-test
+  "Helpers in bucket.wrap.entries."
+  (:require [bucket.log.entry :as entry]
+            [bucket.log.secret :as secret]
+            [bucket.record :as record]
+            [bucket.wrap.entries :as entries]
+            [clojure.test :refer [deftest is testing]]))
+
+(def ^:private place
+  "A call at depth 2 with its body at 3, returning to \"outer\", called
+   from no traced call."
+  {:call-depth 2 :body-depth 3 :caller "outer" :returned-inside (atom nil) :caller-returns nil})
+
+(deftest recorded
+  (let [raw {:kind :args :fn "f" :depth 3 :value [{:password "p"} (vec (range 10))]}]
+    (testing "by default the whole value, copied and redacted"
+      (is (= {:kind :args :fn "f" :depth 3 :value [{:password '<redacted>} (vec (range 10))]}
+             (entries/recorded nil raw))))
+    (testing "as the recording function keeps it, within its :limits"
+      (is (= [{:password '<redacted>} [0 1 '...+8]]
+             (:value (entries/recorded (record/standard :limits {:max-items 2}) raw))))
+      (is (nil? (entries/recorded (record/standard :args? false) raw)) "left out"))
+    (testing "what it returns is still redacted, and keeps raw's kind, fn and depth"
+      (is (= {:kind :args :fn "f" :depth 3 :value {:token '<redacted>}}
+             (entries/recorded (fn [entry] (assoc entry :value {:token "t"} :kind :exit :depth 0)) raw))))
+    (testing "a recording function that throws: its class, the call goes on"
+      (is (= {:kind :args :fn "f" :depth 3 :value nil :unloggable "ExceptionInfo"}
+             (entries/recorded (fn [_] (throw (ex-info "no" {}))) raw))))
+    (testing "realizing that throws, throws"
+      (is (thrown? ArithmeticException
+                   (entries/recorded (record/standard :limits {:realize :all})
+                                      (assoc raw :value (map (fn [x] (/ 1 x)) [0]))))))))
+
+(deftest layout
+  (testing "the body is one level deeper than the call"
+    (binding [entry/*caller* "outer"]
+      (is (= {:call-depth 2 :body-depth 3 :caller "outer"}
+             (-> (entries/layout [{:depth 2 :value "pre"}])
+                 (select-keys [:call-depth :body-depth :caller]))))))
+  (testing "a fresh atom for nested returns, and the caller's to hand up to"
+    (let [caller-returns (atom nil)
+          laid-out (binding [entries/*nested-return* caller-returns]
+                     (entries/layout []))]
+      (is (nil? @(:returned-inside laid-out)))
+      (is (identical? caller-returns (:caller-returns laid-out)))))
+  (testing "with no logs, the call starts at bucket.log.entry/*depth*"
+    (is (= 0 (:call-depth (entries/layout []))))
+    (binding [entry/*depth* 2]
+      (is (= 2 (:call-depth (entries/layout [])))))))
+
+(deftest enter-entry
+  (is (= {:kind :enter :fn "f" :value nil :depth 2 :call {:event :enter :fn "f"}}
+         (entries/enter-entry place "f"))))
+
+(deftest exit-entry
+  (is (= {:kind :exit :fn "f" :caller "outer" :value nil :depth 2
+          :call {:event :exit :fn "f"}}
+         (entries/exit-entry place "f")))
+  (is (not (contains? (entries/exit-entry (assoc place :caller nil) "f") :caller))
+      "no :caller at the top")
+  (is (= {:event :exit :fn "f" :error "bad"}
+         (:call (entries/exit-entry place "f" "bad")))
+      "a failed call says why"))
+
+(deftest raw-entries-recorded
+  (is (= {:kind :args :fn "f" :value [1 '<redacted>] :depth 3}
+         (entries/recorded nil (entries/raw-entry :args 3 "f" [1 (secret/mark "pw")]))))
+  (is (nil? (entries/recorded (record/standard :args? false) (entries/raw-entry :args 3 "f" [1]))))
+  (is (= {:kind :output :fn "f" :value "a line" :depth 3}
+         (entries/recorded nil (entries/raw-entry :output 3 "f" "a line"))))
+  (is (= "token=<redacted>" (:value (entries/recorded nil (entries/raw-entry :output 3 "f" "token=abc"))))
+      "secret-looking text is redacted"))
+
+(deftest or-unloggable
+  (is (= {:kind :args :value 1} (entries/or-unloggable {:kind :args :value 0} (fn [] {:kind :args :value 1}))))
+  (is (= {:kind :args :value nil :unloggable "ExceptionInfo"}
+         (entries/or-unloggable {:kind :args :value 0} (fn [] (throw (ex-info "no" {})))))))
+
+(deftest inside
+  (let [returned-inside (atom nil)]
+    (is (= [3 "f" returned-inside]
+           (entries/inside {:body-depth 3 :returned-inside returned-inside} "f"
+                            (fn [] [entry/*depth* entry/*caller* entries/*nested-return*]))))))

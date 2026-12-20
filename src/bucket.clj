@@ -24,7 +24,7 @@
    - check       - fail the bucket when its value doesn't pass a predicate
    - fail, failed?, bucket?
 
-   The monad names refer to bucket.core.monad, which builds these on the
+   The monad names refer to bucket.monad, which builds these on the
    plain monad in `monad`.
 
    Failures never escape as exceptions from these helpers: they become :errors.
@@ -37,12 +37,11 @@
   (:refer-clojure :exclude [print])
   (:require [bucket.opts :as opts]
             [bucket.util.output :as output]
-            [bucket.core.step :as step]
+            [bucket.core.options :as options]
             [bucket.core.type :as type]
-            [bucket.wrap :as wrap]
             [bucket.spouts.print :as print]
-            [bucket.wrap.trace :as trace]
-            [bucket.core.monad :as monad]))
+            [bucket.monad :as monad]
+            [bucket.wrap :as wrap]))
 
 (defn bucket?
   "True when `x` is a Bucket: a map carrying :id, :logs and :errors."
@@ -204,7 +203,7 @@
                   result as the value as it is. Can't be combined with :meta"
   [f & args]
   (let [{:keys [fn-name] :as options} (opts/keyword-args "bucketize" args)]
-    (when (contains? options :fn-name) (step/check-fn-name! "bucketize" fn-name))
+    (when (contains? options :fn-name) (options/check-fn-name! "bucketize" fn-name))
     (let [g (if fn-name
               (with-meta (fn [& args] (apply f args)) {:name fn-name})
               f)]
@@ -291,7 +290,7 @@
    non-bucket return from any step fails the bucket instead of escaping.
    Throws up front if a step isn't a function."
   [first-step & more-steps]
-  (step/check-steps! "brigade" (cons first-step more-steps))
+  (options/check-steps! "brigade" (cons first-step more-steps))
   (apply monad/>> first-step more-steps))
 
 (defn gather
@@ -369,8 +368,6 @@
                          :type "bucket" :ext "edn"})
     nil))
 
-;;; tracing existing code (see bucket.wrap.trace)
-
 (defn trace!
   "Funnel vars so their calls are recorded inside `fill`. Each target is
    a var (#'my.app/f) or a namespace (symbol or object) meaning all its
@@ -382,14 +379,14 @@
    not a function, or in bucket's own namespaces or clojure.*) throws when
    named directly and is skipped when part of a namespace."
   [& targets]
-  (apply trace/trace! targets))
+  (apply wrap/trace! targets))
 
 (defn untrace!
   "Restore the original functions of `targets` (vars or namespaces), or of
    every traced var when called without arguments. Returns the vars
    restored."
   [& targets]
-  (apply trace/untrace! targets))
+  (apply wrap/untrace! targets))
 
 (defn fill
   "Fill a bucket by calling `f` with `args`: its value, or its error if an
@@ -408,7 +405,7 @@
    the time fill sees it, so that throws.
 
    Each traced call is recorded as wrap records its calls (see
-   bucket.wrap.recorder): --> / <-- entries, args:, printed lines and
+   bucket.wrap.entries): --> / <-- entries, args:, printed lines and
    returning:, as data with secrets redacted, kept as the recording function
    keeps them (bucket.record). What is printed of them is up
    to the log function of spill and bucket.log/print (bucket.log/standard
@@ -425,7 +422,7 @@
                       and returned value (default (bucket.record/standard))
    - :name, :meta    for the resulting bucket"
   [& arguments]
-  (apply trace/fill arguments))
+  (apply wrap/fill arguments))
 
 (defn with-tracing
   "Funnel `targets` (vars or namespaces, see `trace!`), call `thunk`
@@ -435,4 +432,4 @@
    (with-tracing [#'total #'report]
      (fn [] (fill (fn [] (report [1 2 3])))))"
   [targets thunk]
-  (trace/with-tracing targets thunk))
+  (wrap/with-tracing targets thunk))

@@ -12,20 +12,21 @@
    - :value        the message: your text, or for a recorded entry its data
    - :kind         (recorded entries) :enter :args :output :return :exit, the
                    calls wrap and fill record, or :skip, a skipped step; with
-                   :fn, the function's name (see bucket.wrap.recorder)
+                   :fn, the function's name (see bucket.wrap.entries)
    - :bucket       (optional) id of the bucket the entry came from, set when
                    entries move into a different bucket (see bucket.core.type/tag)
 
    A log function takes the entries and returns those to print, as printed:
    spill and `print` run one, `standard` unless given another. Build your
    own from `pipeline` and the parts `note-passed`, `limited`, `render`,
-   `indented`, `without`, `only` and `each` (see bucket.log.shape)."
+   `indented`, `without`, `only` and `each` (see bucket.log.shape.parts)."
   (:refer-clojure :exclude [filter print])
   (:require [bucket.export :as export]
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.print :as print]
             [bucket.log.shape :as shape]
+            [bucket.log.shape.parts :as shape-parts]
             [bucket.util.entries :as entries]
             [bucket.opts :as opts]
             [bucket.util.output :as output]))
@@ -165,8 +166,6 @@
   [sink message & args]
   (log-at :critical "log/critical" sink message args))
 
-;;; log functions: what of the logs is printed, and how (see bucket.log.shape)
-
 (defn standard
   "The standard log function, the one spill and `print` run by default:
    `note-passed`, `limited` to :limits when given, `render`, then
@@ -205,35 +204,35 @@
   "A log function leaving out the recorded entries of `kinds`: :enter :args
    :output :return :exit :skip. (without :args :return) shows only the calls."
   [& kinds]
-  (apply shape/without kinds))
+  (apply shape-parts/without kinds))
 
 (defn only
   "A log function keeping the entries that meet every criterion, as `filter`
    takes them: (only :level [:gte :warning]). Put it after `render` to match
    :value against the printed text."
   [& criteria]
-  (apply shape/only criteria))
+  (apply shape-parts/only criteria))
 
 (def note-passed
   "A log function showing \"returning: (passing previous result)\" for each
    call that only hands up what its last nested traced call returned."
-  shape/note-passed)
+  shape-parts/note-passed)
 
 (defn limited
   "A log function cutting the values of the args: and returning: lines (or
    only those of `kind`, :args or :return) down to `limits`, as for
    `standard`'s :limits. Put it before `render`."
-  ([limits] (shape/limited limits))
-  ([kind limits] (shape/limited kind limits)))
+  ([limits] (shape-parts/limited limits))
+  ([kind limits] (shape-parts/limited kind limits)))
 
 (def render
   "A log function turning every recorded entry into the text line printed:
    --> f, args: [...], returning: ..., <-- f (caller). Put it after the
    parts that look at the recorded data."
-  shape/render)
+  shape-parts/render)
 
 (defn indented
   "A log function giving each entry's text line `spacing` spaces per nesting
    level, as `standard`'s :spacing."
   [spacing]
-  (shape/indented spacing))
+  (shape-parts/indented spacing))

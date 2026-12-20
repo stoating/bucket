@@ -8,10 +8,6 @@
             [bucket.util.entries :as entries :refer [each]]
             [bucket.opts :as opts]))
 
-;;; putting parts together
-
-
-;;; the parts
 
 (defn without
   "An error function leaving out the errors of `kinds`: (without :misuse)."
@@ -28,8 +24,6 @@
   "bucket.error/frames: at most `max-frames` frames of each stack trace (:all for every frame)."
   [max-frames]
   (frames-of "error/frames" max-frames))
-
-;;; the standard error function
 
 (def default-max-frames
   "Frames of each stack trace the standard error function prints."
@@ -58,8 +52,6 @@
                          (type/type-name error-fn))
                     {:option :error-fn})))
   error-fn)
-
-;;; what is printed
 
 (defn- kept-hidden
   "`error`, returned by an error function, with `hidden` hidden again and

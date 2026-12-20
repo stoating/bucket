@@ -146,7 +146,7 @@ become bucket steps while a price lookup becomes an Either:
   (if (= :right side) (b/grab detail) (b/grab nil :errors [detail])))
 ```
 
-Use `wrap-ns` rather than `(instrument-ns bucket.core.monad/instance ...)`
+Use `wrap-ns` rather than `(instrument-ns bucket.monad/instance ...)`
 for bucket code. It also accepts bucket arguments, nests and indents traces,
 redacts secrets, and calls through the var.
 

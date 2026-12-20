@@ -6,27 +6,26 @@
    - drain-*    read one part of a bucket (value, logs, errors, meta, id,
                 name, creation timestamp)
    Less common output (serialize, summarize, metrics) is in
-   bucket.spouts.extra."
-  (:require [bucket.util.format :as format]
-            [bucket.opts :as opts]
-            [bucket.util.output :as output]
+   bucket.spouts.extra.
+
+   Reading on, top to bottom: each file is one level down.
+   - bucket.spouts.destination  spill's options: what goes to stdout and
+                                to files, in what order
+   - bucket.spouts.path         the standard path function
+   - bucket.spouts.emit         printing and writing each part
+   - bucket.spouts.render       the text of one part
+   - bucket.spouts.print        the whole bucket as text,
+   - bucket.spouts.pour-in      the bucket pour-in returns
+   - bucket.spouts.pour         how two values are poured together"
+  (:require [bucket.opts :as opts]
             [bucket.error.print :as error-print]
-            [bucket.error.shape :as error-shape]
-            [bucket.export :as export]
-            [bucket.log.shape :as shape]
-            [bucket.core.step :as step]
+            [bucket.core.options :as options]
             [bucket.core.type :as type]
-            [bucket.spouts.pour :as pour]
-            [bucket.spouts.render :as render]
-            [bucket.core.strategy :as strategy]
-            [clj-ulid :as ulid]
-            [clojure.string :as str])
-  (:import [java.time Instant]))
-
-;;; where spill writes files
-
-(def ^:private path-keys
-  #{:dir :name :timestamp?})
+            [bucket.spouts.destination :as destination]
+            [bucket.spouts.emit :as emit]
+            [bucket.spouts.path :as path]
+            [bucket.spouts.pour-in :as pour-in]
+            [clj-ulid :as ulid]))
 
 (defn path
   "The standard path function, for spill's :file :path: each part goes to
@@ -37,98 +36,11 @@
    - :timestamp?  start the file names with the time of the spill (default
                   true)"
   [& options]
-  (let [{:keys [dir name timestamp?] :or {timestamp? true} :as given} (opts/keyword-args "spouts/path" options)]
-    (opts/check! "spouts/path" path-keys given)
-    (step/check-booleans! "spouts/path" [:timestamp?] given)
-    (fn [{:keys [bucket part ext time]}]
-      (let [base (or name (:name bucket) (:id bucket))]
-        (str (or dir ".") "/"
-             (when timestamp? (str (format/timestamp-text time) "-"))
-             base "-" (clojure.core/name part) "." ext)))))
-
-;;; spill's options
+  (apply path/path options))
 
 (def default-parts
   "The parts spill prints to stdout unless told otherwise."
-  [:logs :errors :value])
-
-(def ^:private destination-defaults
-  {:stdout {:parts default-parts :format :text}
-   :file {:parts [] :format :json-lines :path (path)}})
-
-(def ^:private destination-keys
-  {:stdout #{:parts :format}
-   :file #{:parts :format :path}})
-
-(def ^:private spill-options
-  #{:stdout :file :log-fn :error-fn :error-exit :throw-on-nil?})
-
-(def ^:private first-parts
-  "The parts printed before any other key of the bucket, in this order."
-  [:id :name :logs :meta :errors :value])
-
-(def ^:private last-parts
-  "The parts that aren't keys of the bucket, printed last."
-  [:bucket :traces])
-
-(defn- part-order
-  "Every part spill can print for `bucket`, in its order."
-  [bucket]
-  (let [own (set first-parts)
-        others (->> (keys bucket)
-                    (filter keyword?)
-                    (remove own)
-                    (sort-by str))]
-    (concat first-parts others last-parts)))
-
-(defn- destination
-  "spill's :stdout or :file option as a map, over its defaults."
-  [which given]
-  (merge (destination-defaults which)
-         (cond
-           (map? given) given
-           (some? given) {:parts given})))
-
-(defn- check-destination!
-  "Throw unless spill's `which` option is a vector of parts or a map of valid keys."
-  [bucket which given]
-  (when (map? given)
-    (opts/check! (str "spill " which) (destination-keys which) given))
-  (let [{:keys [parts format] :as chosen} (destination which given)]
-    (when-not (and (coll? parts) (not (map? parts)))
-      (throw (ex-info (str "spill: " which " must be a vector of parts, such as "
-                           (pr-str default-parts) ", or a map with :parts, got "
-                           (type/type-name parts))
-                      {:option which})))
-    (doseq [part parts]
-      (opts/check-choice! "spill" which (part-order bucket) part))
-    (export/check-format! "spill" format :text)
-    (when-not (ifn? (:path chosen (path)))
-      (throw (ex-info (str "spill: :file :path must be a path function, such as (spouts/path :dir \"logs\"), got "
-                           (type/type-name (:path chosen)))
-                      {:option :path})))))
-
-(defn- check-spill-opts!
-  [bucket options]
-  (opts/check! "spill" spill-options options)
-  (doseq [which [:stdout :file]]
-    (check-destination! bucket which (get options which)))
-  (shape/check-log-fn! "spill" (:log-fn options))
-  (error-shape/check-error-fn! "spill" (:error-fn options))
-  (error-print/check-error-exit! "spill" (:error-exit options))
-  options)
-
-;;; printing and writing a part
-
-(defn- to-stdout!
-  [part text]
-  (output/show! (when (render/edn? part) (render/header part)) text))
-
-(defn- to-file!
-  [part text file-path]
-  (output/write-text! file-path (cond-> text
-                                  (and (not (render/edn? part)) (seq text)) (str "\n")))
-  (println (str (str/capitalize (name part)) " written to: " file-path)))
+  destination/default-parts)
 
 (defn spill
   "Print parts of a bucket to stdout and, if asked, write them to files, then return
@@ -181,74 +93,18 @@
   [bucket & args]
   (let [{:keys [log-fn error-fn error-exit throw-on-nil?]
          :or {throw-on-nil? false}
-         :as options} (opts/keyword-args "spill" args)]
-    (check-spill-opts! bucket options)
-    (let [stdout (destination :stdout (:stdout options))
-          file (destination :file (:file options))
-          time (Instant/now)
-          listed? (fn [chosen part] (some (partial = part) (:parts chosen)))
-          text-for (fn [part chosen] (render/text part bucket (:format chosen) log-fn error-fn))]
-      (doseq [part (part-order bucket)]
-        (when-let [text (and (listed? stdout part) (text-for part stdout))]
-          (to-stdout! part text))
-        (when-let [text (and (listed? file part) (text-for part file))]
-          (to-file! part text ((:path file) {:bucket bucket
-                                             :part part
-                                             :ext (render/extension part (:format file))
-                                             :time time}))))
-      (when (seq (:errors bucket))
-        (error-print/exit! error-exit))
-      (when (and throw-on-nil? (nil? (:value bucket)))
-        (throw (ex-info (str "spill: the bucket's value is nil, but :throw-on-nil? is true. "
-                             "Pass :throw-on-nil? false to allow a nil value.")
-                        {:op :spill :throw-on-nil? true :id (:id bucket)})))
-      (:value bucket))))
-
-(def ^:private pour-in-defaults
-  "pour-in's options when not given."
-  {:type :auto
-   :meta :merge
-   :logs :concat
-   :errors :collect})
-
-(defn- check-pour-in-opts!
-  "Throw unless pour-in's options are valid."
-  [options]
-  (step/check-options! "pour-in" #{:name :meta :type :logs :errors} options
-                       {:type (fn [op t] (opts/check-choice! op :type pour/pour-types t fn? "a function"))
-                        :meta (fn [op meta] (strategy/check-meta! op meta [:snapshot]))}))
-
-(defn- entries-into
-  "`bucket`'s `k` entries as they go into the poured result: tagged when it
-   is another bucket, so strategies see them as they end up."
-  [to-bucket k bucket]
-  (if (= (:id bucket) (:id to-bucket))
-    (vec (get bucket k))
-    (type/tag (get bucket k) (:id bucket))))
-
-(defn- poured
-  "The result of pouring, its value nil: to-bucket's identity, both buckets' meta, logs and errors combined."
-  [to-bucket from-bucket {:keys [name meta logs errors]}]
-  (let [entries (fn [k] (mapv (partial entries-into to-bucket k) [from-bucket to-bucket]))
-        result-name (or name (:name to-bucket))]
-    (cond-> {:id (:id to-bucket)
-             :meta (pour/combine-meta meta from-bucket to-bucket)
-             :value nil
-             :logs (->> (entries :logs)
-                        (strategy/combine-logs logs)
-                        vec)
-             :errors (strategy/combine-errors errors (entries :errors))}
-      result-name (assoc :name result-name))))
-
-(defn- with-poured-value
-  "`result` holding the poured values combined per `pour-type`, unless it failed; a throw fails it."
-  [result pour-type from-bucket to-bucket]
-  (if (type/failed? result)
-    result
-    (let [[value failure] (type/attempt (fn [] (pour/combine pour-type (:value from-bucket) (:value to-bucket))))]
-      (if failure
-        (type/fail-caught result failure)
-        (assoc result :value value)))))
+         :as given} (opts/keyword-args "spill" args)]
+    (destination/check-spill-opts! bucket given)
+    (emit/emit-parts! bucket
+                      (destination/destination :stdout (:stdout given))
+                      (destination/destination :file (:file given))
+                      log-fn
+                      error-fn)
+    (when (seq (:errors bucket))
+      (error-print/exit! error-exit))
+    (when (and throw-on-nil? (nil? (:value bucket)))
+      (throw (destination/nil-value-error bucket)))
+    (:value bucket)))
 
 (defn pour-in
   "Fill `to-bucket` with `from-bucket`: the first argument is the bucket being
@@ -285,12 +141,12 @@
    bucket failed, the values are not combined and :value is nil. An exception
    while combining becomes an error. Unknown options throw."
   [to-bucket from-bucket & args]
-  (let [options (->> (opts/keyword-args "pour-in" args)
-                     check-pour-in-opts!
-                     (merge pour-in-defaults))]
-    (step/check-buckets! "pour-in" [to-bucket from-bucket])
-    (-> (poured to-bucket from-bucket options)
-        (with-poured-value (:type options) from-bucket to-bucket)
+  (let [given (->> (opts/keyword-args "pour-in" args)
+                   pour-in/check-pour-in-opts!
+                   (merge pour-in/defaults))]
+    (options/check-buckets! "pour-in" [to-bucket from-bucket])
+    (-> (pour-in/poured to-bucket from-bucket given)
+        (pour-in/with-poured-value (:type given) from-bucket to-bucket)
         type/untag-own)))
 
 (defn drain-logs

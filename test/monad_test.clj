@@ -1,7 +1,7 @@
 (ns monad-test
   "The generic operations in `monad`, checked on a small Maybe instance and on
    the bare Bucket instance."
-  (:require [bucket.core.monad :as bm]
+  (:require [bucket.monad :as bm]
             [bucket.core.type :as type]
             [clojure.test :refer [deftest is testing]]
             [monad :as m]))

@@ -14,12 +14,10 @@
    when entries move into a different bucket (gather, multi-argument calls).
 
    Also here: what counts as a failure (`catchable?`, `attempt`). The
-   machinery that runs steps on buckets lives in bucket.core.step."
+   machinery that runs steps on buckets lives in bucket.monad.run."
   (:require [bucket.opts :as opts]
             [bucket.error.entry :as error-entry]
             [clj-ulid :as ulid]))
-
-;;; the type
 
 (def bucket-keys
   "Options accepted when constructing a bucket."
@@ -75,8 +73,6 @@
   [& errors]
   (make "failure" {:errors (vec errors)}))
 
-;;; what counts as a failure
-
 (defn caught-failure
   "A new failed bucket holding the caught exception `t` (:thrown, or :invalid when marked)."
   [t]
@@ -131,8 +127,6 @@
               (if (and failure (first (attempt (fn [] (throw-if failure)))))
                 (throw failure)
                 outcome)))))
-
-;;; origin tagging
 
 (defn tag
   "Set :bucket to `id` on entries that don't record an origin yet."

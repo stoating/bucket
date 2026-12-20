@@ -32,9 +32,16 @@
    3. metadata on a value: (with-limits v {...}) or (unlimited v), which
       applies to that value and everything inside it
    At levels 2 and 3, a map overrides the given keys and `false` turns all
-   size limits off (:realize is kept)."
+   size limits off (:realize is kept).
+
+   Below the limits themselves are the four ways a value is cut down:
+   `limit` (a copy within the limits), `render` (printed, lines and
+   characters capped), `printable` and `kept`. How each kind of value is
+   cut is one level down, in bucket.log.limit.cut; the copy `kept` makes,
+   in bucket.log.limit.kept."
   (:require [bucket.opts :as opts]
-            [bucket.log.secret :as secret]
+            [bucket.log.limit.cut :as cut]
+            [bucket.log.limit.kept :as kept]
             [clojure.string :as str]))
 
 (def default-limits
@@ -103,195 +110,37 @@
   [x]
   (with-limits x false))
 
-(defn- own-limits [x limits]
-  (if-let [entry (when (instance? clojure.lang.IMeta x)
-                   (-> x
-                       meta
-                       (find ::limits)))]
-    (layer limits (val entry))
-    limits))
-
-(def ^:private depth-marker
-  "Printed in place of a collection nested deeper than :max-depth."
-  (symbol "#"))
-
-(defn- marker [x n]
-  (if (counted? x)
-    (symbol (str "...+" (- (count x) n)))
-    '...))
-
-(defn cap-chars
-  "Cut text `s` to `max-chars` characters, saying how many more there were."
-  [s max-chars]
-  (if (and max-chars (> (count s) max-chars))
-    (str (subs s 0 max-chars) "...+" (- (count s) max-chars) " chars")
-    s))
-
-(defn- shown
-  "[items-to-show more-marker-or-nil] for collection `x`."
-  [x n]
-  (if (nil? n)
-    [(seq x) nil]
-    (let [items (take (inc n) x)]
-      (if (> (count items) n)
-        [(take n items) (marker x n)]
-        [items nil]))))
-
-(def ^:private unrealized (symbol "<unrealized>"))
-(def ^:private unrealized-whole (symbol "<lazy, unrealized>"))
-
-(defn- pending? [x]
-  (and (instance? clojure.lang.IPending x) (not (realized? x))))
-
-(defn- shown-realized
-  "Like `shown`, walking seq `x` only as far as it is realized; nil when none of it is."
-  [x n]
-  (when-not (pending? x)
-    (loop [remaining x
-           items []]
-      (let [remaining-items (when-not (pending? remaining) (seq remaining))]
-        (cond
-          (pending? remaining) [items unrealized]
-          (nil? remaining-items) [items nil]
-          (and n (= n (count items))) [items (marker x n)]
-          :else (recur (rest remaining-items) (conj items (first remaining-items))))))))
-
-(defn realize-all
-  "Realize every lazy seq in `x`, at any depth, leaving reference types alone; returns `x`."
-  [x]
-  (cond
-    (instance? clojure.lang.IDeref x) x
-    (map? x) (do (doseq [[k v] x] (realize-all k) (realize-all v)) x)
-    (or (coll? x) (seq? x)) (do (doseq [e x] (realize-all e)) x)
-    :else x))
-
-(defn- collection?
-  "Seqs count as collections here: a lazy seq is cut down like a list."
-  [x]
-  (or (coll? x) (seq? x)))
-
-(defn- too-deep?
-  "Is a collection at `depth` past :max-depth?"
-  [depth {:keys [max-depth]}]
-  (and max-depth (>= depth max-depth)))
-
-(defn- keep-unrealized?
-  "Should seq `x` be shown only as far as it is realized (:realize :never)?"
-  [x {:keys [realize]}]
-  (and (seq? x) (= :never (or realize :never))))
-
-(defn- with-marker
-  "`items` with the more-marker appended when there is one."
-  [items more]
-  (cond-> items
-    more (conj more)))
-
-(defn- map-marker-entry
-  "The more-marker of a map as one last entry: ...+3 becomes '... +3."
-  [more]
-  ['... (-> more
-            str
-            (subs 3)
-            symbol)])
-
-;; Each limit-* function cuts down one kind of value; `sub` limits a child
-;; (one level deeper) with the same limits.
-
-(defn- limit-string [s {:keys [max-string]}]
-  ;; hide revealed secrets before cutting, so no prefix of one survives
-  (let [scrubbed (secret/scrub-value s)]
-    (if (string? scrubbed)
-      (cap-chars scrubbed max-string)
-      scrubbed)))
-
-(defn- limit-record
-  "Records keep every field (their keys are fixed); only the values are cut."
-  [record sub]
-  (reduce-kv (fn [limited k v] (assoc limited k (sub v))) record record))
-
-(defn- limit-map
-  "Built in one step so the entries, and the marker, keep their order."
-  [m sub {:keys [max-items]}]
-  (let [[items more] (shown m max-items)
-        kvs (->> items
-                 (mapcat (fn [[k v]] [(sub k) (sub v)]))
-                 vec)]
-    (->> (cond-> kvs
-           more (into (map-marker-entry more)))
-         (apply array-map))))
-
-(defn- limit-set [s sub {:keys [max-items]}]
-  (let [[items more] (shown s max-items)]
-    (-> (->> items
-             (map sub)
-             set)
-        (with-marker more))))
-
-(defn- limit-vector [v sub {:keys [max-items]}]
-  (let [[items more] (shown v max-items)]
-    (-> (mapv sub items)
-        (with-marker more))))
-
-(defn- limit-seq
-  "Any other seq, realized as far as :max-items needs."
-  [xs sub {:keys [max-items]}]
-  (let [[items more] (shown xs max-items)]
-    (->> (with-marker (mapv sub items) more)
-         (apply list))))
-
-(defn- limit-realized-part
-  "A lazy seq shown as far as it is realized; <lazy, unrealized> when none of it is."
-  [xs sub {:keys [max-items]}]
-  (if-let [[items more] (shown-realized xs max-items)]
-    (->> (with-marker (mapv sub items) more)
-         (apply list))
-    unrealized-whole))
-
-(defn- limit-tagged
-  "A tagged literal (#atom {:n 1}) with its form cut down at the same depth."
-  [x limit-form]
-  (tagged-literal (:tag x) (limit-form (:form x))))
-
 (defn limit
   "A copy of `x` cut down to `limits`, realizing lazy seqs only as :realize allows."
   ([x] (limit x (resolve-limits)))
   ([x limits] (limit x limits 0))
   ([x limits depth]
-   (let [limits (own-limits x limits)
+   (let [limits (cut/own-limits layer x limits)
          sub (fn [child] (limit child limits (inc depth)))]
      (cond
        (nil? limits) x
-       (string? x) (limit-string x limits)
-       (tagged-literal? x) (limit-tagged x (fn [form] (limit form limits depth)))
-       (not (collection? x)) x
-       (too-deep? depth limits) depth-marker
-       (record? x) (limit-record x sub)   ; before map?: records are maps
-       (map? x) (limit-map x sub limits)
-       (set? x) (limit-set x sub limits)
-       (vector? x) (limit-vector x sub limits)
-       (keep-unrealized? x limits) (limit-realized-part x sub limits)
-       :else (limit-seq x sub limits)))))
-
-(defn cap-lines
-  "The first `max-lines` of `lines`, then a \"...+N lines\" line."
-  [lines max-lines]
-  (if (and max-lines (> (count lines) max-lines))
-    (-> lines
-        (subvec 0 max-lines)
-        (conj (str "...+" (- (count lines) max-lines) " lines")))
-    lines))
+       (string? x) (cut/limit-string x limits)
+       (tagged-literal? x) (cut/limit-tagged x (fn [form] (limit form limits depth)))
+       (not (cut/collection? x)) x
+       (cut/too-deep? depth limits) cut/depth-marker
+       (record? x) (cut/limit-record x sub)   ; before map?: records are maps
+       (map? x) (cut/limit-map x sub limits)
+       (set? x) (cut/limit-set x sub limits)
+       (vector? x) (cut/limit-vector x sub limits)
+       (cut/keep-unrealized? x limits) (cut/limit-realized-part x sub limits)
+       :else (cut/limit-seq x sub limits)))))
 
 (defn- entry-limits
   "The limits for the whole printed entry: `limits` with `x`'s own on top."
   [x limits]
   (when limits
-    (own-limits x limits)))
+    (cut/own-limits layer x limits)))
 
 (defn render
   "`x` printed for a log entry within `limits` (nil: none): cut down,
    `prepare`d, printed with `print-fn`, then lines and characters capped."
   [x limits prepare print-fn]
-  (when (= :all (:realize limits)) (realize-all x))
+  (when (= :all (:realize limits)) (cut/realize-all x))
   (let [whole (entry-limits x limits)
         lines (-> (cond-> x
                     limits (limit limits))
@@ -299,47 +148,18 @@
                   print-fn
                   str/split-lines
                   vec
-                  (cap-lines (:max-lines whole)))]
+                  (cut/cap-lines (:max-lines whole)))]
     (-> (str/join "\n" lines)
-        (cap-chars (:max-chars whole)))))
+        (cut/cap-chars (:max-chars whole)))))
 
 (defn printable
   "`x` for a full printout (spill): no size limits, lazy seqs realized only as `*limits*` allows."
   [x]
   (limit x (layer *limits* false)))
 
-;;; what a log entry keeps of a value: cut down only when printed
-
-(defn- keep-meta
-  "`copy` with `x`'s metadata, so its own limits still apply when printed."
-  [x copy]
-  (if (instance? clojure.lang.IObj copy)
-    (with-meta copy (meta x))
-    copy))
-
-(defn- kept-seq
-  "The part of sequence `xs` a log entry keeps, per :realize (see `kept`)."
-  [xs sub {:keys [realize max-items]}]
-  (case (or realize :never)
-    :never (limit-realized-part xs sub {:max-items nil})
-    :shown (limit-seq xs sub {:max-items max-items})
-    :all (limit-seq xs sub {:max-items nil})))
-
-(defn- kept-copy
-  "`x` copied as `kept` says, collections rebuilt with their metadata."
-  [x limits]
-  (let [sub (fn [child] (kept-copy child limits))]
-    (cond
-      (map-entry? x) (clojure.lang.MapEntry. (sub (key x)) (sub (val x)))
-      (record? x) (limit-record x sub)
-      (map? x) (into (empty x) (map (fn [[k v]] [(sub k) (sub v)])) x)
-      (or (vector? x) (set? x)) (into (empty x) (map sub) x)
-      (seq? x) (keep-meta x (kept-seq x sub limits))
-      :else x)))
-
 (defn kept
   "A copy of `x` for a log entry to keep: uncut, lazy seqs realized as
    `limits`'s :realize allows. May throw while realizing."
   [x limits]
-  (when (= :all (:realize limits)) (realize-all x))
-  (kept-copy x limits))
+  (when (= :all (:realize limits)) (cut/realize-all x))
+  (kept/kept-copy x limits))

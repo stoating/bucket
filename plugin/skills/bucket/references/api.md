@@ -16,7 +16,7 @@ Contents
 - `bucket.error`: handle, ?, reported?, thrown?, invalid?, misuse?
 - `bucket.export`: logs, errors, traces, lines, print-traces
 - `bucket.log.secret`, `bucket.log.limit`, `bucket.opts`
-- `monad`, `monad.instrument`, `bucket.core.monad`: the generic layer
+- `monad`, `monad.instrument`, `bucket.monad`: the generic layer
 - Strategies: :meta, :logs, :errors, :on-failure, :grab-args
 
 ## Namespaces and aliases
@@ -478,7 +478,7 @@ say):
   `instrument/traced [m f]`: also `tell`s each call event (needs
   MonadWriter). `(instrument/instrument-ns m 'ns)` /
   `(instrument/instrument-ns m 'ns instrument/traced)`: a map like `wrap-ns`.
-- `bucket.core.monad/instance`: the bare Bucket monad (no skip logs).
+- `bucket.monad/instance`: the bare Bucket monad (no skip logs).
 
 ## Strategies
 

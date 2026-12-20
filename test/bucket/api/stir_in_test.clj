@@ -1,7 +1,6 @@
 (ns bucket.api.stir-in-test
   "Bucket/stir-in - apply pure function to value."
   (:require [bucket :as bucket]
-            [bucket.core.step]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 

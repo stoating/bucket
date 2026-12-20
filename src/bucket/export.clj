@@ -26,7 +26,8 @@
   (:require [bucket.error.entry :as error-entry]
             [bucket.export.ecs :as ecs]
             [bucket.export.json-lines :as json-lines]
-            [bucket.export.otel :as otel]
+            [bucket.export.otel.logs :as otel-logs]
+            [bucket.export.otel.traces :as otel-traces]
             [bucket.export.record :as record]
             [bucket.util.json :as json]
             [bucket.opts :as opts]
@@ -51,7 +52,7 @@
   (case format
     :json-lines (mapv json-lines/->object records)
     :ecs (mapv ecs/->object records)
-    :otel (when (seq records) (otel/logs-document records))))
+    :otel (when (seq records) (otel-logs/logs-document records))))
 
 (defn logs
   "The log entries of `sink` (a bucket or a vector of entries) in `format`:
@@ -80,7 +81,7 @@
   [bucket]
   (let [bucket-errors (error-entry/errors-of bucket)
         failure (when (seq bucket-errors) (error-entry/describe-all bucket-errors))]
-    (otel/traces-document (record/identity-of bucket)
+    (otel-traces/traces-document (record/identity-of bucket)
                           (record/walk-of bucket (now))
                           (mapv record/error-fields bucket-errors)
                           failure)))

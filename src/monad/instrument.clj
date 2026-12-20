@@ -49,8 +49,6 @@
      (error/attempting m f (:attempt options attempt))
      (monad/arr m f))))
 
-;;; traced: instrument, recording each call
-
 (defn describe-event
   "The default log entry `traced` records for an event: a line of text.
 
@@ -172,8 +170,6 @@
        (let [started (record-all m options [[:enter name] [:args args]])
              body (then m started (fn [] (around (partial run-call m f options) args)))]
          (with-exit m options name body))))))
-
-;;; a whole namespace
 
 (defn instrument-ns
   "A map from the name (a keyword) of each public function of the namespace

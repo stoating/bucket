@@ -1007,14 +1007,15 @@ bucket/
 │   ├── bucket.clj          the main API: grab, pass, stir-in, gather, recover, fill, ...
 │   ├── bucket/             each top-level file is the front door to the directory of the same name
 │   │   ├── opts.clj              keyword options, checked
-│   │   ├── core/                 the Bucket type, running steps, the Monad instance, combining strategies
+│   │   ├── monad.clj  monad/     the Bucket monad's operations; below: running steps, combining, recover, check
+│   │   ├── core/                 the Bucket type, option checks, combining strategies
 │   │   ├── error.clj  error/     error entries and kinds, printing, handle
 │   │   ├── export.clj export/    JSON lines, ECS, OpenTelemetry logs and spans
 │   │   ├── log.clj    log/       log entries, filters, size limits, printing, secrets
 │   │   ├── meta.clj              meta printing
 │   │   ├── record.clj record/    recording functions: what wrap and fill keep of each call
 │   │   ├── spouts.clj spouts/    spill, pour-in, drain-*, serialize, summarize
-│   │   ├── wrap.clj   wrap/      wrap, wrap-ns, trace! and fill
+│   │   ├── wrap.clj   wrap/      wrap, wrap-ns, trace!, fill; below: recording a call's entries
 │   │   └── util/                 formatting, output modes, JSON
 ├── test/                   mirrors src/
 ├── docs/                   a checked page per function

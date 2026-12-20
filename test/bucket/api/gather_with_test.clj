@@ -1,7 +1,7 @@
 (ns bucket.api.gather-with-test
   "Bucket/gather-with - call a step on each item, then gather the results."
   (:require [bucket :as bucket]
-            [bucket.core.monad :as bucket-monad]
+            [bucket.monad :as bucket-monad]
             [clojure.test :refer [deftest is testing]]
             [monad])
   (:import [java.time Instant]))

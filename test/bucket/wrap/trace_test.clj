@@ -2,7 +2,6 @@
   (:require [bucket :as bucket]
             [bucket.util.format :as format]
             [bucket.record]
-            [bucket.wrap.recorder :as recorder]
             [bucket.wrap.trace :as trace]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
@@ -28,7 +27,7 @@
 (defn refused [x] (bucket/grab nil :errors [(str "refused " x)]))
 (defn noted [b] (log/info b "noted"))
 
-(use-fixtures :each (fn [t] (try (t) (finally (trace/untrace!)))))
+(use-fixtures :each (fn [t] (try (t) (finally (wrap/untrace!)))))
 
 (defn- lines
   "The depth and printed message of each of the bucket's log entries."
@@ -143,21 +142,6 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be traced"
                           (bucket/trace! #'clojure.core/map)))))
 
-(deftest written-text
-  (let [written-text @#'trace/written-text]
-    (is (= "a" (written-text (int \a))) "a char code")
-    (is (= "abc" (written-text "abc")))
-    (is (= "abc" (written-text (char-array "abc"))))
-    (is (= "bc" (written-text "abcd" 1 2)) "a slice of a string")
-    (is (= "bc" (written-text (char-array "abcd") 1 2)) "a slice of a char array")))
-
-(deftest first-sighting!
-  (let [first-sighting! @#'trace/first-sighting!
-        trace {:seen (atom #{})}
-        t (Exception. "x")]
-    (is (true? (first-sighting! trace t)))
-    (is (false? (first-sighting! trace t)) "the same throwable is reported once")))
-
 (deftest traced-functions-keep-their-name
   (bucket/trace! #'total)
   (is (= "bucket.wrap.trace-test/total" (format/fn-name total))
@@ -189,27 +173,9 @@
     (is (bucket/failed? (bucket/fill risky -1)))))
 
 (deftest fill-meta-is-a-map
-  (is (= {:a 1} (:meta (trace/fill {:meta {:a 1}} (fn [] 1)))))
+  (is (= {:a 1} (:meta (wrap/fill {:meta {:a 1}} (fn [] 1)))))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: :meta must be a map"
-                        (trace/fill {:meta :merge} (fn [] 1)))))
-
-(deftest callable?
-  (is (true? (@#'trace/callable? inc)))
-  (is (true? (@#'trace/callable? #'total)))
-  (is (false? (@#'trace/callable? {:a 1})))
-  (is (false? (@#'trace/callable? :k)))
-  (is (false? (@#'trace/callable? nil))))
-
-(deftest options-first?
-  (is (true? (@#'trace/options-first? {:name "x"})))
-  (is (true? (@#'trace/options-first? nil)))
-  (is (false? (@#'trace/options-first? inc))))
-
-(deftest split-fill-args
-  (is (= [{} inc [1 2]] (@#'trace/split-fill-args [inc 1 2])))
-  (is (= [{:name "x"} inc [1]] (@#'trace/split-fill-args [{:name "x"} inc 1])))
-  (is (= [{} inc []] (@#'trace/split-fill-args [nil inc])))
-  (is (= [{} inc []] (@#'trace/split-fill-args [inc]))))
+                        (wrap/fill {:meta :merge} (fn [] 1)))))
 
 (deftest interned-vars-of
   (let [interned-vars-of @#'trace/interned-vars-of
@@ -233,50 +199,8 @@
               {:event :exit :fn "bucket.wrap.trace-test/safe"}]
              (keep :call (:logs b)))))))
 
-(deftest throw-text
-  (is (= "ExceptionInfo: negative" (@#'trace/throw-text (ex-info "negative" {}))))
-  (is (= "IllegalStateException" (@#'trace/throw-text (IllegalStateException.)))))
-
-(deftest record!
-  (let [trace {:logs (atom [])}]
-    (@#'trace/record! trace {:depth 4 :value "x" :kind :output :fn "f"})
-    (is (= [[4 :info "x" :output "f"]]
-           (map (juxt :depth :level :value :kind :fn) @(:logs trace))))))
-
-(deftest record-throw!
-  (let [trace {:logs (atom []) :seen (atom #{})}
-        place {:call-depth 4 :body-depth 5 :caller "g"}
-        boom (ex-info "no" {})]
-    (@#'trace/record-throw! trace place "f" boom)
-    (@#'trace/record-throw! trace (dissoc place :caller) "h" boom)
-    (is (= [[5 :error "threw ExceptionInfo: no" nil nil nil]
-            [4 :info nil "g" true {:event :exit :fn "f" :error "ExceptionInfo: no"}]
-            [4 :info nil nil true {:event :exit :fn "h" :error "ExceptionInfo: no"}]]
-           (map (juxt :depth :level :value :caller :threw? :call) @(:logs trace)))
-        "what was thrown is said once, where it was thrown; every call it leaves says so")))
-
-(deftest record-value!
-  (let [trace {:logs (atom []) :record-fn (bucket.record/standard :limits {:realize :all})}]
-    (@#'trace/record-value! trace (recorder/raw-entry :args 1 "f" [1 {:pw "p"}]))
-    (@#'trace/record-value! trace (recorder/raw-entry :args 1 "f" [(map (fn [_] (throw (ex-info "lazy" {}))) [1])]))
-    (is (= [[:args "f" [1 {:pw '<redacted>}] nil]
-            [:args "f" nil "ExceptionInfo"]]
-           (map (juxt :kind :fn :value :unloggable) @(:logs trace)))
-        "a value that throws while it is recorded is unloggable, and the call goes on")))
-
-(deftest return-entry
-  (let [handed [1]
-        place {:body-depth 1 :returned-inside (atom handed)}
-        trace {:logs (atom [])}
-        entries [(@#'trace/return-entry trace place "f" nil handed)
-                 (@#'trace/return-entry trace place "f" count [1])
-                 (@#'trace/return-entry trace place "f" (fn [_] (throw (ex-info "no" {}))) 1)]]
-    (doseq [e entries] (@#'trace/record! trace e))
-    (is (= ["returning: (passing previous result)" "returning: 1" "returning: <could not be logged: ExceptionInfo>"]
-           (map :value (printed-logs @(:logs trace)))))))
-
 (deftest fill-notes-a-value-handed-up
-  (trace/trace! #'pair #'hand-pair #'pair-size #'safe #'risky #'after-a-throw)
+  (wrap/trace! #'pair #'hand-pair #'pair-size #'safe #'risky #'after-a-throw)
   (testing "a call that only hands up its last call's value says so"
     (is (= [[0 "--> bucket.wrap.trace-test/pair-size"]
             [1 "args: [1]"]
@@ -290,29 +214,29 @@
             [1 "<-- bucket.wrap.trace-test/hand-pair (bucket.wrap.trace-test/pair-size)"]
             [1 "returning: 2"]
             [0 "<-- bucket.wrap.trace-test/pair-size"]]
-           (lines (trace/fill pair-size 1)))))
+           (lines (wrap/fill pair-size 1)))))
   (testing "the log function can show it again"
-    (is (= 2 (->> (trace/fill hand-pair 1)
+    (is (= 2 (->> (wrap/fill hand-pair 1)
                   :logs
                   ((log/standard :note-passed? false))
                   (filter (fn [entry] (= "returning: [1 1]" (:value entry))))
                   count))))
   (testing "after a nested call threw, the value is shown"
-    (is (some #{[1 "returning: [1 1]"]} (lines (trace/fill after-a-throw 1))))))
+    (is (some #{[1 "returning: [1 1]"]} (lines (wrap/fill after-a-throw 1))))))
 
 (deftest fill-shows-a-functions-view
-  (trace/trace! #'pair #'viewed-pair)
+  (wrap/trace! #'pair #'viewed-pair)
   (testing "the var's :bucket/show-return"
-    (is (some #{[1 "returning: 2"]} (lines (trace/fill viewed-pair 1)))))
+    (is (some #{[1 "returning: 2"]} (lines (wrap/fill viewed-pair 1)))))
   (testing "others show their value"
-    (is (some #{[1 "returning: [1 1]"]} (lines (trace/fill pair 1))))))
+    (is (some #{[1 "returning: [1 1]"]} (lines (wrap/fill pair 1))))))
 
 (defn thrown-view-pair {:bucket/show-return (fn [_] (throw (ex-info "no" {})))} [x] [x x])
 
 (deftest fill-with-a-view-that-throws
-  (trace/trace! #'thrown-view-pair)
+  (wrap/trace! #'thrown-view-pair)
   (testing "the line says so, the value stays"
-    (let [filled (trace/fill thrown-view-pair 1)]
+    (let [filled (wrap/fill thrown-view-pair 1)]
       (is (= [1 1] (:value filled)))
       (is (some #{[1 "returning: <could not be logged: ExceptionInfo>"]} (lines filled))))))
 

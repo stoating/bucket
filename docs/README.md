@@ -68,7 +68,7 @@ value. So the output under each example is everything the bucket holds.
 
 Pages use these aliases: `b` (bucket), `spouts`, `extra`, `log`, `error`, `export`, `secret`,
 `str`, `wrap` and `wrap-ns` referred from `bucket.wrap`, and, for the monad sections,
-`monad` (the plain monad), `instrument` (`monad.instrument`) and `bucket-monad` (`bucket.core.monad`, whose
+`monad` (the plain monad), `instrument` (`monad.instrument`) and `bucket-monad` (`bucket.monad`, whose
 `instance` is the bare Bucket monad).
 
 ## Pages

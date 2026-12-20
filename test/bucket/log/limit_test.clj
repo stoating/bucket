@@ -2,6 +2,7 @@
   (:require [bucket :as bucket]
             [bucket.log :as log]
             [bucket.log.limit :as limit]
+            [bucket.log.limit.cut :as cut]
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
@@ -150,7 +151,7 @@
       (let [d (delay (throw (Exception. "forced!")))
             p (promise)]
         (is (string? (pr-str (limit/limit [d p] (assoc lim :realize :all)))))
-        (limit/realize-all [d p])
+        (cut/realize-all [d p])
         (is (not (realized? d)))))
     (testing "false turns size limits off but keeps :realize"
       (is (= :never (:realize (limit/layer lim false))))
@@ -203,27 +204,6 @@
          (pr-str (limit/limit (tagged-literal 'atom (vec (range 10))) {:max-items 2}))))
   (is (= "[#atom #]" (pr-str (limit/limit [(tagged-literal 'atom [1])] {:max-depth 1})))
       "a tagged value at the depth limit is cut like what it tags"))
-
-(deftest keep-meta
-  (is (= {:a 1} (meta (@#'limit/keep-meta (with-meta [1] {:a 1}) [2]))))
-  (is (= 'x (@#'limit/keep-meta (with-meta [1] {:a 1}) 'x)) "a symbol keeps none it didn't have")
-  (is (= 3 (@#'limit/keep-meta [1] 3)) "a value that takes no metadata as it is"))
-
-(deftest kept-seq
-  (let [sub identity
-        xs (map inc (range 100))]
-    (is (= 1 (first xs)) "realizes one chunk of 32")
-    (is (= 33 (count (@#'limit/kept-seq xs sub {:realize :never}))) "the realized part, then <unrealized>")
-    (is (= 3 (count (@#'limit/kept-seq (map inc (range 100)) sub {:realize :shown :max-items 2}))))
-    (is (= 100 (count (@#'limit/kept-seq (doall (map inc (range 100))) sub {:realize :all}))))))
-
-(deftest kept-copy
-  (let [copy (fn [x] (@#'limit/kept-copy x {:realize :never}))]
-    (is (= {:a [1 2] :b #{3}} (copy {:a [1 2] :b #{3}})))
-    (is (= (first {:a 1}) (copy (first {:a 1}))) "a map entry stays one")
-    (is (instance? Pair (copy (->Pair 1 2))))
-    (is (sorted? (copy (sorted-map :b 1 :a 2))) "collections keep their kind")
-    (is (= {:x 1} (meta (copy (with-meta [1] {:x 1})))) "and their metadata")))
 
 (deftest kept
   (testing "no size limits"

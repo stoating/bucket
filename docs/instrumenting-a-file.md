@@ -20,7 +20,7 @@ calling it keeps working.
   [src/monad/instrument.clj](../src/monad/instrument.clj)).
 - `instrument/instrument`, `instrument/traced`: one function made to return
   monadic values, without or with a record of each call.
-- `bucket-monad/instance`: the Bucket monad (from `bucket.core.monad`).
+- `bucket-monad/instance`: the Bucket monad (from `bucket.monad`).
 - `monad/fmap`: apply a plain function to the value inside a monadic value.
 - `b/grab`, `b/pass`, `b/failed?`: make a bucket, run a step on its
   contents (see [`pass`](pass.md)), check whether it failed.

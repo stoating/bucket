@@ -3,6 +3,7 @@
             [bucket.log :as log]
             [bucket.spouts.pour]
             [bucket.spouts :as spouts]
+            [bucket.spouts.pour-in :as pour-in]
             [clojure.string :as string]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
@@ -259,7 +260,7 @@
                             (spouts/pour-in to from :meta :snapshoot))))))
 
 (deftest check-pour-in-opts!
-  (let [check-pour-in-opts! @#'spouts/check-pour-in-opts!]
+  (let [check-pour-in-opts! @#'pour-in/check-pour-in-opts!]
     (is (= {} (check-pour-in-opts! {})))
     (is (= {:type :drop :meta :snapshot} (check-pour-in-opts! {:type :drop :meta :snapshot})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in" (check-pour-in-opts! {:typ :drop})))
@@ -267,7 +268,7 @@
     (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:meta nil})) "an explicit nil is checked")))
 
 (deftest entries-into
-  (let [entries-into @#'spouts/entries-into
+  (let [entries-into @#'pour-in/entries-into
         to (bucket/grab 2 :errors ["to"])
         from (bucket/grab 1 :errors ["from"])]
     (is (= [{:kind :reported :message "from" :bucket (:id from)}] (entries-into to :errors from))
@@ -276,7 +277,7 @@
         "the bucket being filled keeps its entries untagged")))
 
 (deftest poured
-  (let [poured @#'spouts/poured
+  (let [poured @#'pour-in/poured
         to (bucket/grab 2 :name "to" :meta {:b 2})
         from (bucket/grab 1 :meta {:a 1} :errors ["bad"])
         result (poured to from {:meta :merge :logs :concat :errors :collect})]
@@ -285,7 +286,7 @@
     (is (= "renamed" (:name (poured to from {:name "renamed" :meta :merge :logs :concat :errors :collect}))))))
 
 (deftest with-poured-value
-  (let [with-poured-value @#'spouts/with-poured-value
+  (let [with-poured-value @#'pour-in/with-poured-value
         from (bucket/grab 1)
         to (bucket/grab 2)]
     (is (= [1 2] (:value (with-poured-value (bucket/grab nil) :gather from to))))

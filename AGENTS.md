@@ -28,21 +28,21 @@ src/
   monad.clj             the plain monad, apart from bucket: Monad protocol (pure, bind) + derived ops; knows nothing about buckets
   monad/                its optional extras, still knowing nothing about buckets: error.clj (MonadError, attempt, attempting), writer.clj (MonadWriter), instrument.clj (instrument, traced, instrument-ns)
   bucket.clj            public API (grab, pass, stir-in, consolidate, gather, gather-with, bucketize, brigade, recover, check, step, trace, print, trace!, untrace!, fill, with-tracing)
-  bucket/               every top-level file is the front door to the directory of the same name
+  bucket/               every top-level file is the front door to the directory of the same name; read top down: a front door's docstring ends with a reading guide, each file one level down
+    monad.clj  monad/   Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls; below it run (continue-with, call-step, skip, proceed?), combine (combine, grab-args, combine-args, invoke), recover, check, grab (pure's options)
     opts.clj            keyword options, checked (keyword-args, check!, check-choice!): public, so tools built on bucket read options the same way
     util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), a namespace's functions (vars)
     core/
       type.clj          the Bucket type: make, fail, failure, bucket?, failed?, catchable?, attempt, attempt-fn (:throw-if), tag
-      step.clj          running steps: continue-with, call-step, skip, proceed?, combine, grab-args, combine-args, invoke; check-options! (one table of option checks)
-      monad.clj         Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls
+      options.clj       checking options and inputs: check-options! (one table of option checks), check-fail-fast!, check-buckets!, check-steps!
       strategy.clj      :meta / :logs / :errors combining strategies
     error.clj  error/   error entries, printing, handle; shape (error functions: standard and its parts)
-    export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel
-    log.clj    log/     log entries, filters, size limits, printing, secrets; shape (log functions: standard and its parts)
+    export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel/ (logs, traces, over encoding: what both share)
+    log.clj    log/     log entries, filters, size limits, printing, secrets; shape.clj (log functions: standard) over shape/parts (the parts it is built from) over line (one entry's text); limit.clj over limit/cut (cutting each kind of value) and limit/kept (the copy a log entry keeps); secret.clj over secret/ likely, hide, reveal, marked
     meta.clj            meta printing
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
-    spouts.clj spouts/  spill, path, pour-in, drain-*; render (a part's text, for spill), pour, print; extra (summarize, ...) and serialize
-    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, recorder (the data entries of a call, values copied with secrets redacted); trace.clj (trace!, untrace!, fill: tracing vars without changing them)
+    spouts.clj spouts/  spill, path, pour-in, drain-*; destination (spill's options), path (the standard path function), emit (writing the parts), render (a part's text), pour-in (merging buckets), pour, print; extra (summarize, ...) and serialize
+    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, trace!, untrace!, with-tracing, fill; below it arguments (checking them), call (step's and trace's monads), trace (swapping vars), collect (fill's trace; below it collect/record, recording into the trace, and collect/returned, a call that returned a bucket), recorder (traced's options), entries (the data entries of a call), returning (what its returning: entry holds), snapshot (values copied, frozen, secrets redacted), capture (printed lines)
 test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers; bb.edn runs them
@@ -57,12 +57,18 @@ plugin/                 the `bucket` agent skill for library users (Claude Code,
 Rules for the layout:
 - No loose files under `src/bucket/`: a `foo.clj` there is the public front
   door to `foo/`. New internals go into the directory they belong to.
+- Files are grouped by level, read top down: a front door holds the public
+  functions and says, at the end of its docstring, which files to read
+  next; each of those holds the helpers one level down (and may itself be
+  the front door to a deeper directory, like `log/limit.clj` over
+  `log/limit/cut.clj`). Don't put high- and low-level functions side by
+  side in one file: a new helper goes into the file of its level.
 - Public namespaces people `require` are `bucket`, `bucket.log`,
   `bucket.error`, `bucket.meta`, `bucket.spouts`, `bucket.wrap`,
   `bucket.export`, `bucket.record`, `bucket.log.secret`, `bucket.log.limit`,
   `bucket.spouts.extra`, `bucket.opts`, and the monad layer: `monad`,
   `monad.error`, `monad.writer`, `monad.instrument` and
-  `bucket.core.monad` (its `instance`). Don't rename them casually.
+  `bucket.monad` (its `instance`). Don't rename them casually.
 - Tests mirror the source path (`src/bucket/core/type.clj` ->
   `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`).
 
@@ -88,16 +94,17 @@ Rules for the layout:
   `*depth*`/`*caller*`) are traced's `:entry` and `:around` options, made in
   `bucket.wrap.recorder`. Change what wrap logs there, not in `traced`.
 - wrap and fill record a call with the same builders in
-  `bucket.wrap.recorder`: `layout` (where the entries go), `inside` (the
+  `bucket.wrap.entries`: `layout` (where the entries go), `inside` (the
   call's body, bindings for nested calls), `enter-entry`, `exit-entry`,
-  `raw-entry` + `recorded`, `return-raw` + `return-data`, `hand-up!`. fill
+  `raw-entry` + `recorded`, and in `bucket.wrap.returning` `return-raw` +
+  `return-data`, `hand-up!`. fill
   adds only its policy: a value that throws while it is recorded becomes
   `:unloggable` (`or-unloggable`) so traced code is never changed. A new
   entry or field goes in the builders, for both.
-- `bucket.core.monad/instance` is the bare Bucket monad (no skip logs, meta
+- `bucket.monad/instance` is the bare Bucket monad (no skip logs, meta
   `:merge`); it satisfies the monad laws exactly (`test/monad_test.clj`
   checks them, comparing buckets without `:id`).
-- `bucket.core.monad/monad-with` builds an instance configured from options
+- `bucket.monad/monad-with` builds an instance configured from options
   over the bare instance's defaults (`:meta-strategy`, `:on-failure`, `:op`,
   `:warn-on-skip?`, `:catch?`,
   `:log-recovery?`). The instance also implements `monad.error/MonadError`
@@ -112,8 +119,8 @@ Rules for the layout:
   `bucketize`) is the escape hatch: it runs the generic `monad/sequence-m`,
   `map-m` or `lift` on the bare instance, so the result is exactly the plain
   monad's. Keep it that way: options that only make sense when every input
-  is looked at are rejected with it (`step/check-fail-fast!`).
-- `bucket.clj` is a thin, documented facade over `bucket.core.monad`.
+  is looked at are rejected with it (`options/check-fail-fast!`).
+- `bucket.clj` is a thin, documented facade over `bucket.monad`.
 
 ## Behavioural contracts to preserve
 
@@ -159,8 +166,8 @@ Rules for the layout:
   values). `-->`, `<--` and skips are always recorded; the `:args`,
   `:output` and `:return` entries go through a recording function
   (`:record-fn` of wrap and fill, default `bucket.record/standard`), then
-  `bucket.wrap.recorder/recorded`, which keeps the raw entry's `:kind`,
-  `:fn` and `:depth` and puts the value through `recorder/snapshot`: a
+  `bucket.wrap.entries/recorded`, which keeps the raw entry's `:kind`,
+  `:fn` and `:depth` and puts the value through `snapshot/snapshot`: a
   copy within the `:limits` the recording function set (`:realize` from
   them, else `*limits*`), mutable values frozen (`#atom {...}`), secrets
   redacted (marked, flagged, revealed, and likely ones:
@@ -191,7 +198,7 @@ Rules for the layout:
   path function, never in a new spill option; don't add a per-part one.
 - Secrets: marked values (`bucket.log.secret/mark`) and flagged keys must
   never reach logs, printed output, serialization or error entries.
-  Recorded values are redacted when recorded (`recorder/snapshot`), so no
+  Recorded values are redacted when recorded (`snapshot/snapshot`), so no
   log function can show them; anything else printed goes through
   `secret/redact` and `limit/printable` or `limit/render`.
 - The `-->` and `<--` entries of wrap and fill carry a `:call` marker
@@ -199,7 +206,7 @@ Rules for the layout:
   tree from those, never from the text of the messages. Keep them on any
   new kind of traced call.
 - What a `returning:` entry holds is decided in one place,
-  `bucket.wrap.recorder/return-data` (with `view-of` and `noted-passed?`),
+  `bucket.wrap.returning/return-data` (with `view-of` and `noted-passed?`),
   for both wrap and fill: a function's view (`:bucket/show-return`
   metadata) else the value, and `:passed?`; the passing note is the log
   function's (`log/note-passed`). A view that throws only changes the
@@ -207,7 +214,9 @@ Rules for the layout:
   that throws still fails a wrapped call, as `:realize` promises.
 - `bucket.wrap.trace/tracer-namespaces` matches the library's own top-level
   namespaces (everything under `bucket` and `monad`) so they can't be
-  traced. Keep every namespace of the library under one of the two.
+  traced. Keep every namespace of the library under one of the two. It is
+  read when bucket.wrap.trace loads: bucket.clj requires the rest of the
+  library before bucket.wrap, and bucket.wrap requires bucket.wrap.trace last.
 - Bucket loads and runs in babashka, as a plain dependency. `src` uses
   only what babashka has: no library built on compiled Java classes
   (cheshire, not jsonista; JSON goes through `bucket.util.json`), and no Java class
@@ -235,8 +244,8 @@ construct, even if it is a few lines longer.
     (too-deep? depth limits) depth-marker
     ...)
   ```
-  See `bucket.log.limit/limit`, `bucket.log.secret/reveal-walk`,
-  `bucket.wrap.trace/traced-call`.
+  See `bucket.log.limit/limit`, `bucket.log.secret.reveal/reveal-walk`,
+  `bucket.wrap.collect/traced-call`.
 - Long bodies of public functions (option checks, message building, the
   inside of a `reduce`) go into named helpers: `check-wrap-opts!`,
   `unknown-options-message`, `next-row`.
@@ -305,9 +314,9 @@ construct, even if it is a few lines longer.
   - order a helper's arguments so the captured value comes first; then call
     sites can use `(partial helper captured)` instead of a lambda, e.g.
     `(some (partial contains-word? lower-input) words)`.
-- Namespace aliases: `type` for `bucket.core.type`, `step` for
-  `bucket.core.step`, `m` for `monad` inside `bucket.core.monad`, `monad`
-  for `bucket.core.monad` in `bucket.clj` and its tests; `error`, `writer`
+- Namespace aliases: `type` for `bucket.core.type`, `options` for
+  `bucket.core.options`, `m` for `monad` inside `bucket.monad`, `monad`
+  for `bucket.monad` in `bucket.clj` and its tests; `error`, `writer`
   and `instrument` for `monad.error`, `monad.writer` and `monad.instrument`.
 
 ### Docs and tests

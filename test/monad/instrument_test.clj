@@ -1,5 +1,5 @@
 (ns monad.instrument-test
-  (:require [bucket.core.monad :as bm]
+  (:require [bucket.monad :as bm]
             [clojure.test :refer [deftest is testing]]
             [monad :as m]
             [monad.instances :refer [either logged writer-monad]]
