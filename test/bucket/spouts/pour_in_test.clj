@@ -109,8 +109,8 @@
                                          {:depth 1 :time ts3 :level :debug :value "third"}])
           new-bucket (bucket/grab :new
                                   :logs [{:depth 0 :time ts2 :level :info :value "second"}
-                                         {:depth 2 :time ts4 :level :warn :value "fourth"}])
-          result (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
+                                         {:depth 2 :time ts4 :level :warning :value "fourth"}])
+          result (spouts/pour-in new-bucket old-bucket {:type :gather :logs-fn log/chronological})]
       (is (= 4 (count (:logs result))))
       (is (= ["first" "second" "third" "fourth"]
              (mapv :value (:logs result)))
@@ -122,7 +122,7 @@
           ts2 (Instant/parse "2024-01-15T10:29:00Z")
           old-bucket (bucket/grab :old :logs [{:depth 5 :time ts1 :level :error :value "later"}])
           new-bucket (bucket/grab :new :logs [{:depth 2 :time ts2 :level :debug :value "earlier"}])
-          result (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
+          result (spouts/pour-in new-bucket old-bucket {:type :gather :logs-fn log/chronological})]
       (is (= [{:depth 2 :time ts2 :level :debug :value "earlier"}
               {:depth 5 :time ts1 :level :error :value "later" :bucket (:id old-bucket)}]
              (:logs result))
@@ -138,10 +138,10 @@
           "new bucket meta should override old bucket meta, but preserve unique keys"))))
 
 (deftest pour-in-meta-merge-explicit
-  (testing "metadata is merged when :meta is :merge"
+  (testing "metadata is merged when :meta-fn is merge"
     (let [old-bucket (bucket/grab :old :meta {:a 1 :b 2 :c 3})
           new-bucket (bucket/grab :new :meta {:b 99 :d 4})
-          result (spouts/pour-in new-bucket old-bucket :meta :merge :type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :meta-fn merge :type :gather)]
       (is (= {:a 1 :b 99 :c 3 :d 4}
              (:meta result))
           "merge should combine both metas with new values taking precedence"))))
@@ -151,7 +151,7 @@
     (let [old-bucket (bucket/grab :old :meta {:source :api :version 1})
           new-bucket (bucket/grab :new :meta {:destination :db})
           old-id (:id old-bucket)
-          result (spouts/pour-in new-bucket old-bucket :meta :snapshot :type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :snapshot? true :type :gather)]
       (is (= {:destination :db
               :previous-buckets [{old-id {:source :api :version 1}}]}
              (:meta result))
@@ -162,7 +162,7 @@
     (let [old-bucket (bucket/grab :old :meta {})
           new-bucket (bucket/grab :new :meta {:destination :db})
           old-id (:id old-bucket)
-          result (spouts/pour-in new-bucket old-bucket :meta :snapshot :type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :snapshot? true :type :gather)]
       (is (= {:destination :db
               :previous-buckets [{old-id {}}]}
              (:meta result))
@@ -174,7 +174,7 @@
           old-bucket (bucket/grab :old :meta {:source :api :version 1})
           new-bucket (bucket/grab :new :meta {:destination :db :previous-buckets [{first-old-id {:original :data}}]})
           old-id (:id old-bucket)
-          result (spouts/pour-in new-bucket old-bucket :meta :snapshot :type :gather)]
+          result (spouts/pour-in new-bucket old-bucket :snapshot? true :type :gather)]
       (is (= {:destination :db
               :previous-buckets [{first-old-id {:original :data}}
                                  {old-id {:source :api :version 1}}]}
@@ -195,7 +195,7 @@
              (:errors result)))
       (is (nil? (:value result)) "the values are not combined when a bucket failed")
       (is (= [{:kind :reported :message "new msg"}]
-             (rest (:errors (spouts/pour-in new-bucket (bucket/grab :old) :errors :take-first))))))))
+             (rest (:errors (spouts/pour-in new-bucket (bucket/grab :old) :errors-fn (fn [& es] (first (filter seq es)))))))))))
 
 (deftest pour-in-empty-logs
   (testing "handles buckets with no logs"
@@ -243,29 +243,40 @@
       (is (= [[(:id other) "other"] [nil "shared"]]
              (map (juxt :bucket :value) (:logs (spouts/pour-in base other))))))
     (testing "other strategies"
-      (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs :take-first)))))
-      (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs :take-last)))))
-      (is (= [] (:logs (spouts/pour-in base other :logs :drop))))
-      (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (nil? (:bucket x)))])))))
-      (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs [:keep-if (fn [x] (= "other" (:value x)))]))))))))
+      (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs-fn (fn [l & _] l))))))
+      (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs-fn (fn [& ls] (last ls)))))))
+      (is (= [] (:logs (spouts/pour-in base other :logs-fn (constantly [])))))
+      (is (= ["shared"] (map :value (:logs (spouts/pour-in base other :logs-fn (fn [& ls] (filterv (fn [x] (nil? (:bucket x))) (apply log/combine ls))))))))
+      (is (= ["other"] (map :value (:logs (spouts/pour-in base other :logs-fn (fn [& ls] (filterv (fn [x] (= "other" (:value x))) (apply log/combine ls)))))))))))
 
 (deftest pour-in-meta-strategies
   (let [from (bucket/grab 1 :meta {:a 1})
         to (bucket/grab 2 :meta {:b 2})]
-    (testing ":meta takes the same strategies as gather"
-      (is (= {:a 1} (:meta (spouts/pour-in to from :meta :take-first))))
-      (is (= {:b 2} (:meta (spouts/pour-in to from :meta :take-last)))))
-    (testing "an invalid :meta throws"
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in: invalid :meta :snapshoot"
-                            (spouts/pour-in to from :meta :snapshoot))))))
+    (testing ":meta-fn is called with from's meta, then to's"
+      (is (= {:a 1} (:meta (spouts/pour-in to from :meta-fn (fn [from-meta _] from-meta)))))
+      (is (= {:b 2} (:meta (spouts/pour-in to from :meta-fn (fn [_ to-meta] to-meta))))))
+    (testing ":snapshot? can't come with :meta-fn"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :meta-fn"
+                            (spouts/pour-in to from :snapshot? true :meta-fn merge))))
+    (testing "a :meta-fn that is not a function throws"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in: :meta-fn must be a function of the metas, got :snapshot"
+                            (spouts/pour-in to from :meta-fn :snapshot))))))
+
+(deftest with-meta-fn
+  (let [from (bucket/grab 1 :meta {:a 1})]
+    (testing "without :snapshot? the options are as given"
+      (is (= {:meta-fn merge} (pour-in/with-meta-fn {:meta-fn merge} from))))
+    (testing ":snapshot? true becomes the :meta-fn it stands for"
+      (let [{:keys [meta-fn]} (pour-in/with-meta-fn {:meta-fn merge :snapshot? true} from)]
+        (is (= {:b 2 :previous-buckets [{(:id from) {:a 1}}]} (meta-fn {:a 1} {:b 2})))))))
 
 (deftest check-pour-in-opts!
   (let [check-pour-in-opts! @#'pour-in/check-pour-in-opts!]
     (is (= {} (check-pour-in-opts! {})))
-    (is (= {:type :drop :meta :snapshot} (check-pour-in-opts! {:type :drop :meta :snapshot})))
+    (is (= {:type :drop :snapshot? true} (check-pour-in-opts! {:type :drop :snapshot? true})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pour-in" (check-pour-in-opts! {:typ :drop})))
     (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:type :pour-twice})))
-    (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:meta nil})) "an explicit nil is checked")))
+    (is (thrown? clojure.lang.ExceptionInfo (check-pour-in-opts! {:meta-fn nil})) "an explicit nil is checked")))
 
 (deftest entries-into
   (let [entries-into @#'pour-in/entries-into
@@ -280,10 +291,10 @@
   (let [poured @#'pour-in/poured
         to (bucket/grab 2 :name "to" :meta {:b 2})
         from (bucket/grab 1 :meta {:a 1} :errors ["bad"])
-        result (poured to from {:meta :merge :logs :concat :errors :collect})]
+        result (poured to from {:meta-fn merge :logs-fn log/combine :errors-fn concat})]
     (is (= [(:id to) "to" {:a 1 :b 2} nil] ((juxt :id :name :meta :value) result)))
     (is (= [(:id from)] (map :bucket (:errors result))))
-    (is (= "renamed" (:name (poured to from {:name "renamed" :meta :merge :logs :concat :errors :collect}))))))
+    (is (= "renamed" (:name (poured to from {:name "renamed" :meta-fn merge :logs-fn log/combine :errors-fn concat}))))))
 
 (deftest with-poured-value
   (let [with-poured-value @#'pour-in/with-poured-value

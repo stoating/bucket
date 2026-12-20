@@ -29,10 +29,10 @@
   (testing "extracts complex log structures"
     (let [logs [{:depth 0 :time 1000 :level :info :value "Start"}
                 {:depth 1 :time 1500 :level :debug :value "Processing user 123"}
-                {:depth 2 :time 1600 :level :warn :value "Cache miss"}
+                {:depth 2 :time 1600 :level :warning :value "Cache miss"}
                 {:depth 1 :time 1700 :level :info :value "Completed"}]
           bucket (bucket/grab {:status "success"} :logs logs)]
       (is (= 4 (count (spouts/drain-logs bucket))))
-      (is (= :warn (:level (nth (spouts/drain-logs bucket) 2))))
+      (is (= :warning (:level (nth (spouts/drain-logs bucket) 2))))
       (is (= "Cache miss" (:value (nth (spouts/drain-logs bucket) 2)))
           "drain-logs extracts complex log structures with all fields"))))

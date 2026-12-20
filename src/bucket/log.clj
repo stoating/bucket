@@ -16,12 +16,17 @@
    - :bucket       (optional) id of the bucket the entry came from, set when
                    entries move into a different bucket (see bucket.core.type/tag)
 
+   Several buckets' logs combine into one with `combine` (shared history
+   once) or `chronological`: what gather, pour-in, bucketize and wrap take as
+   :logs-fn.
+
    A log function takes the entries and returns those to print, as printed:
    spill and `print` run one, `standard` unless given another. Build your
    own from `pipeline` and the parts `note-passed`, `limited`, `render`,
    `indented`, `without`, `only` and `each` (see bucket.log.shape.parts)."
   (:refer-clojure :exclude [filter print])
   (:require [bucket.export :as export]
+            [bucket.log.combine :as combine]
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
             [bucket.log.print :as print]
@@ -98,6 +103,22 @@
     (filter/check-criteria! "log/filter" criteria)
     (->> (filter/keep-matching (entry/logs-of sink) criteria)
          (entry/with-logs sink))))
+
+(defn combine
+  "Every log vector's entries, in order; history the buckets share (a common
+   prefix of the same entries) once. The :logs-fn gather, pour-in, bucketize
+   and wrap use by default.
+
+   ```clojure
+   (b/gather buckets :logs-fn (fn [& logs] (log/filter (apply log/combine logs) :level [:gte :warning])))
+   ```"
+  [& log-vectors]
+  (apply combine/combine log-vectors))
+
+(defn chronological
+  "`combine`, then sorted by :time: (b/gather buckets :logs-fn log/chronological)."
+  [& log-vectors]
+  (apply combine/chronological log-vectors))
 
 (defn log
   "Add a log entry with `message` to a sink and return the sink.

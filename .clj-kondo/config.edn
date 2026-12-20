@@ -1,0 +1,5 @@
+;; bucket's own types (bb types:sync writes them), so clj-kondo and editors
+;; warn about a call that breaks a function's type; a test that breaks one
+;; on purpose says so with schema-check/misusing
+{:config-paths ["../resources/clj-kondo.exports/io.github.stoating/bucket"]
+ :config-in-call {schema-check/misusing {:linters {:type-mismatch {:level :off}}}}}

@@ -77,7 +77,7 @@
 
 (defn- wrapped-fn
   "(bucketize (trace (step f))), with wrap's options shared out."
-  [f {:keys [meta grab-args fn-name record-fn] :or {meta :merge grab-args :auto} :as opts}]
+  [f {:keys [meta-fn grab-if fn-name record-fn] :or {meta-fn merge grab-if (complement type/bucket?)} :as opts}]
   (arguments/check-wrap-opts! opts)
   (let [fname (or fn-name (format/fn-name f))
         step-options (-> opts
@@ -87,7 +87,7 @@
         traced (apply trace made-step (cond-> [:fn-name fname]
                                         record-fn (into [:record-fn record-fn])
                                         (contains? opts :throw-if) (into [:throw-if (:throw-if opts)])))]
-    (call/named (bucket-monad/lift-as "wrap" traced {:meta meta :grab-args grab-args :throw-if any?})
+    (call/named (bucket-monad/lift-as "wrap" traced {:meta-fn meta-fn :grab-if grab-if :throw-if any?})
                 fname f)))
 
 (defn wrap
@@ -106,7 +106,7 @@
    itself needs an options map in front: (wrap {} {:a 1} :a).
 
    Arguments may be plain values or buckets: by default each one that isn't a
-   bucket is grabbed (see :grab-args).
+   bucket is grabbed (see :grab-if).
 
    Values marked with `bucket.log.secret/mark` are logged as <redacted> and,
    by default, passed to `f` still marked, so nothing can leak: a function
@@ -147,13 +147,15 @@
    spill and bucket.log/print (bucket.log/standard by default).
 
    Options:
-   - :grab-args          (default :auto)  how arguments become buckets:
-                                          :auto   grab each one that isn't a bucket
-                                          :never  require buckets; others throw
-                                          :always grab every argument, so a bucket
-                                                  reaches f as a value
-   - :meta               (default :merge)  combine arguments' and returned meta;
-                                           see bucket.core.strategy
+   - :grab-if            (default (complement bucket?))  a predicate on each
+                                          argument: those it accepts are grabbed,
+                                          the rest must be buckets.
+                                          (constantly false) requires buckets;
+                                          (constantly true) grabs buckets too, so
+                                          a bucket reaches f as a value
+   - :meta-fn            (default merge)   combine arguments' and returned meta,
+                                           called with them in order; see
+                                           bucket.core.strategy
    - :fn-name            (default: from f) the name shown in the --> / <-- lines
                                           and skip warnings, e.g. \"abs\"; by
                                           default f's :name metadata or a name

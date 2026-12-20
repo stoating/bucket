@@ -5,7 +5,6 @@
    the bucket already failed. Also what join and tell make. Used by
    bucket.monad; many buckets at once are in bucket.monad.combine."
   (:require [bucket.util.format :as format]
-            [bucket.core.options :as options]
             [bucket.core.strategy :as strategy]
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
@@ -32,15 +31,15 @@
 
 (defn continue-with
   "`outer` continued with its step's result `inner`: inner's value, both
-   errors and logs, meta per `meta-strategy`; outer's :id and :name."
-  [outer inner meta-strategy]
+   errors and logs, metas combined by `meta-fn`; outer's :id and :name."
+  [outer inner meta-fn]
   (-> outer
       (assoc :value (:value inner)
              :errors (-> outer
                          :errors
                          vec
                          (into (:errors inner)))
-             :meta (strategy/combine-meta meta-strategy [(:meta outer) (:meta inner)]))
+             :meta (strategy/combine-meta meta-fn [(:meta outer) (:meta inner)]))
       (update :logs into (:logs inner))
       type/untag-own))
 
@@ -60,11 +59,10 @@
        (log-entry/append (type/make op {}))))
 
 (defn proceed?
-  "Should a step run on `bucket` per :on-failure (:skip, :continue, [:continue-if pred])?"
-  [bucket on-failure]
+  "Should a step run on `bucket`: it hasn't failed, or `continue-if` accepts every one of its errors?"
+  [bucket continue-if]
   (or (not (type/failed? bucket))
-      (= :continue on-failure)
-      (and (options/continue-if? on-failure) (boolean ((second on-failure) (:errors bucket))))))
+      (every? (fn [error] (boolean (continue-if error))) (:errors bucket))))
 
 (defn count-errors
   "\"1 error\", \"2 errors\"."

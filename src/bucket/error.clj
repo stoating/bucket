@@ -5,7 +5,7 @@
    bucket has failed when it is non-empty. Each entry's :kind says where it
    came from: :reported, :thrown, :invalid or :misuse. `reported?`,
    `thrown?`, `invalid?` and `misuse?` test one entry, for bucket/recover's
-   :when.
+   :recover-if and bucket/pass's :continue-if.
 
    What is printed of the errors is chosen by an error function (`standard`
    and its parts, see bucket.error.shape), handle's and spill's :error-fn."

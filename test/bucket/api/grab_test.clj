@@ -2,6 +2,7 @@
   "Bucket/grab - unit constructor for Bucket values."
   (:require [bucket :as bucket]
             [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]]
             [test-helpers :as th])
   (:import [java.time Instant]))
 
@@ -141,22 +142,22 @@
 (deftest grab-rejects-unknown-options-test
   (testing "a misspelled option throws and suggests the intended key"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :nmae \(:nmae -> did you mean :name\?\)"
-                          (bucket/grab "data" :nmae "my-bucket")))
+                          (misusing (fn [] (bucket/grab "data" :nmae "my-bucket")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :errors\?"
-                          (bucket/grab nil :error ["x"]))))
+                          (misusing (fn [] (bucket/grab nil :error ["x"]))))))
   (testing "options after the value must come in pairs"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"grab: options must come in key/value pairs, got 1 argument: :done\. Is a key or a value missing\? The first argument is always the value"
-                          (bucket/grab :status :done)))
+                          (misusing (fn [] (bucket/grab :status :done)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"write \(grab nil :errors"
-                          (bucket/grab :errors ["x"]))))
+                          (misusing (fn [] (bucket/grab :errors ["x"]))))))
   (testing "the value is positional, not a :value option"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"grab: the value is the first argument, not a :value option"
-                          (bucket/grab 1 :value 2))))
+                          (misusing (fn [] (bucket/grab 1 :value 2))))))
   (testing "malformed option values throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":meta must be a map"
-                          (bucket/grab 1 :meta [:a])))
+                          (misusing (fn [] (bucket/grab 1 :meta [:a])))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":errors must be a vector"
-                          (bucket/grab 1 :errors (Exception. "bare"))))))
+                          (misusing (fn [] (bucket/grab 1 :errors (Exception. "bare"))))))))
 
 (deftest grab-name-only-when-given-test
   (testing "no :name key unless a name is given"
@@ -185,12 +186,12 @@
       (is (= {:a :b} (:meta grabbed)))))
   (testing "a :value keyword in front shifts everything and is reported clearly"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"grab: options must come in key/value pairs, got 3 arguments: :meta :meta <value>"
-                          (bucket/grab :value :meta :meta {:a :b})))))
+                          (misusing (fn [] (bucket/grab :value :meta :meta {:a :b})))))))
 
 (deftest grab-rejects-a-lone-map-after-the-value-test
   (testing "(grab :meta {...}) explains how to write the meta"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
                           #"grab: options after the value come in key/value pairs, got one map after :meta\. .*\(grab nil :meta \{\.\.\.\}\)"
-                          (bucket/grab :meta {:a :b}))))
+                          (misusing (fn [] (bucket/grab :meta {:a :b}))))))
   (testing "a map as the only argument is still the value"
     (is (= {:a :b} (:value (bucket/grab {:a :b}))))))

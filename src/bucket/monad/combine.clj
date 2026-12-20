@@ -20,35 +20,34 @@
 (defn combine
   "A new Bucket holding the values of `buckets`, their entries tagged with
    their bucket's id and combined per the strategies in `options`."
-  [op buckets {:keys [logs meta errors]
-               :or {logs :concat meta :merge errors :collect}
+  [op buckets {:keys [logs-fn meta-fn errors-fn]
+               :or {logs-fn (:logs-fn strategy/defaults)
+                    meta-fn (:meta-fn strategy/defaults)
+                    errors-fn (:errors-fn strategy/defaults)}
                :as options}]
   (options/check-combine-opts! op options)
   (let [bs (vec buckets)]
     (options/check-buckets! op bs)
     {:id (ulid/ulid)
-     :meta (strategy/combine-meta meta (map :meta bs))
+     :meta (strategy/combine-meta meta-fn (map :meta bs))
      :value (mapv :value bs)
      :logs (->> bs
                 (map (partial tagged-entries :logs))
-                (strategy/combine-logs logs))
+                (strategy/combine-logs logs-fn))
      :errors (->> bs
                   (map (partial tagged-entries :errors))
-                  (strategy/combine-errors errors))}))
+                  (strategy/combine-errors errors-fn))}))
 
 (defn grab-args
-  "Call arguments as Buckets per `mode`: :auto (grab non-buckets), :never, :always."
-  [op mode args]
-  (case mode
-    :auto (mapv (fn [arg] (if (type/bucket? arg) arg (type/make op {:value arg}))) args)
-    :never (vec args)
-    :always (mapv (fn [arg] (type/make op {:value arg})) args)))
+  "Call arguments with each one `grab-if` accepts grabbed into a new Bucket; the rest as given."
+  [op grab-if args]
+  (mapv (fn [arg] (if (grab-if arg) (type/make op {:value arg}) arg)) args))
 
 (defn combine-args
   "`combine`, continuing the first bucket (its :id and :name); a nil
    :value when any argument failed, since the call won't happen."
   [op buckets options]
-  (options/check-buckets! op buckets)
+  (options/check-buckets! op buckets "or pass a :grab-if that accepts them")
   (if (empty? buckets)
     (type/make op {:value []})
     (let [b0 (first buckets)
@@ -62,20 +61,20 @@
 
 (defn- apply-to-values
   "Call plain `f` on `call`'s values: a Bucket it returns is continued with, else its value is."
-  [f call meta-strategy]
+  [f call meta-fn]
   (let [ret (apply f (:value call))]
     (if (type/bucket? ret)
-      (run/continue-with call ret meta-strategy)
+      (run/continue-with call ret meta-fn)
       (assoc call :value ret))))
 
 (defn invoke
   "Apply plain `f` to the values of call bucket `call` (from `combine-args`);
    exceptions become errors per :catch? (see bucket.core.type/attempt-fn)."
-  [f call {:keys [meta catch? op] :or {meta :merge catch? true op "bucketize"}}]
+  [f call {:keys [meta-fn catch? op] :or {meta-fn merge catch? true op "bucketize"}}]
   (binding [log-entry/*depth* (log-entry/next-depth (:logs call))]
     (if (type/failed? call)
       (run/skip call op f true)
-      (let [[ret failure] ((type/attempt-fn catch?) (fn [] (apply-to-values f call meta)))]
+      (let [[ret failure] ((type/attempt-fn catch?) (fn [] (apply-to-values f call meta-fn)))]
         (if failure
           (type/fail-caught call failure)
           ret)))))

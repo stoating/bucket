@@ -2,7 +2,8 @@
   (:require [bucket :as bucket]
             [bucket.error :as error]
             [clojure.spec.alpha :as s]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]]))
 
 (defn- adult? [age] (>= age 18))
 
@@ -56,21 +57,21 @@
   (testing "a predicate that can't be called"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
                           #"check: the predicate must be a function of the value, got java.lang.String"
-                          (bucket/check (bucket/grab 1) "adult?"))))
+                          (misusing (fn [] (bucket/check (bucket/grab 1) "adult?"))))))
   (testing "bad options"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"check: :explain must be a function of the value, got java.lang.String"
-                          (bucket/check (bucket/grab 1) adult? :explain "why")))
+                          (misusing (fn [] (bucket/check (bucket/grab 1) adult? :explain "why")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"check: :message must be a string, got clojure.lang.Keyword"
-                          (bucket/check (bucket/grab 1) adult? :message :too-young)))
+                          (misusing (fn [] (bucket/check (bucket/grab 1) adult? :message :too-young)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :log-skip\?"
-                          (bucket/check (bucket/grab 1) adult? :log-skip? false)))
+                          (misusing (fn [] (bucket/check (bucket/grab 1) adult? :log-skip? false)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :message"
-                          (bucket/check (bucket/grab 1) adult? :mesage "x")))
+                          (misusing (fn [] (bucket/check (bucket/grab 1) adult? :mesage "x")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"check"
-                          (bucket/check (bucket/grab 1) adult? :message))))
+                          (misusing (fn [] (bucket/check (bucket/grab 1) adult? :message))))))
   (testing "a first argument that isn't a bucket"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"check: argument 1 is not a bucket"
-                          (bucket/check 15 adult?)))))
+                          (misusing (fn [] (bucket/check 15 adult?)))))))
 
 (s/def ::age int?)
 (s/def ::name string?)
@@ -90,5 +91,5 @@
     (is (= {:name "guest" :age 0}
            (-> (bucket/grab {:name "Cy"})
                (bucket/check (partial s/valid? ::user))
-               (bucket/recover (fn [_errors] (bucket/grab {:name "guest" :age 0})) :when error/invalid?)
+               (bucket/recover (fn [_errors] (bucket/grab {:name "guest" :age 0})) :recover-if error/invalid?)
                :value)))))

@@ -48,12 +48,12 @@
   (testing "correctly counts different log levels"
     (let [logs [{:depth 0 :time 1000 :level :info :value "Info 1"}
                 {:depth 0 :time 1100 :level :info :value "Info 2"}
-                {:depth 0 :time 1200 :level :warn :value "Warning"}
+                {:depth 0 :time 1200 :level :warning :value "Warning"}
                 {:depth 0 :time 1300 :level :error :value "Error"}
                 {:depth 0 :time 1400 :level :debug :value "Debug"}]
           bucket (bucket/grab "result" :logs logs)
           metrics (spouts/log-metrics bucket)]
       (is (= 5 (:total-logs metrics)))
-      (is (= {:info 2 :warn 1 :error 1 :debug 1} (:log-levels metrics)))
+      (is (= {:info 2 :warning 1 :error 1 :debug 1} (:log-levels metrics)))
       (is (= 400 (:time-span metrics))
           "log-metrics aggregates counts by level and calculates time span across multiple log levels"))))

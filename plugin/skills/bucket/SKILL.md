@@ -144,7 +144,7 @@ question.
 | many inputs | `(b/gather-with step xs)` | new bucket of a vector, every error |
 | many buckets | `(b/gather buckets)` | new bucket of a vector, every error |
 | a rule the value must meet | `(b/check bucket valid? :message "...")`, any predicate (malli, spec, ...) | same bucket, or failed `:invalid` |
-| a failure to handle | `(b/recover bucket (fn [errors] bucket'))`, `:when error/reported?` to leave bugs failed | replaced, recorded |
+| a failure to handle | `(b/recover bucket (fn [errors] bucket'))`, `:recover-if error/reported?` to leave bugs failed | replaced, recorded |
 | a plain fn, as a step | `(b/step f)` | printed lines as logs, exceptions as errors, no trace |
 | a step you want traced | `(b/trace step)` | the same step, with `-->`/`<--` lines |
 | a plain fn you want traced | `(wrap f args...)`, `(wrap f)` as a step | trace, captured stdout, errors |
@@ -265,7 +265,7 @@ Read `references/patterns.md` for the recipes. The essentials:
 - Steps log what they decided (`(-> (b/grab x) (log/info "..."))`) and fail
   with data: `(b/grab nil :errors [{:message "no price for kiwi" :sku sku}])`
   or an `ex-info`. `recover` and HTTP mappings can then branch on the error.
-  Give `recover` a `:when` (usually `error/reported?`) so a fallback for an
+  Give `recover` a `:recover-if` (usually `error/reported?`) so a fallback for an
   expected failure doesn't also swallow exceptions and misuse.
 - Keep plain functions plain and use `stir-in`. Not everything needs to be a
   step.

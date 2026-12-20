@@ -2,7 +2,8 @@
   (:require [bucket :as bucket]
             [bucket.error :as error]
             [bucket.log :as log]
-            [clojure.test :refer [deftest is testing]])
+            [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]])
   (:import [java.time Instant]))
 
 (deftest pass-basic
@@ -90,14 +91,12 @@
              (:meta result))
           "by default pass merges the step's meta into the bucket's")
       (is (= {:user "bob" :action "calculate"}
-             (:meta (bucket/pass bucket-one with-meta-fn :meta :take-first)))
-          ":meta :take-first keeps the input bucket's meta")
+             (:meta (bucket/pass bucket-one with-meta-fn :meta-fn (fn [mine _] mine))))
+          ":meta-fn is called with the bucket's meta, then the step's")
       (is (= {:computed true :timestamp 9999}
-             (:meta (bucket/pass bucket-one with-meta-fn :meta :take-last))))
-      (is (= {:user "bob" :action "calculate"}
-             (:meta (bucket/pass bucket-one with-meta-fn :meta [:take-if :user]))))
+             (:meta (bucket/pass bucket-one with-meta-fn :meta-fn (fn [_ theirs] theirs)))))
       (is (= {:keys 4}
-             (:meta (bucket/pass bucket-one with-meta-fn :meta (fn [[a b]] {:keys (count (merge a b))})))))))
+             (:meta (bucket/pass bucket-one with-meta-fn :meta-fn (fn [a b] {:keys (count (merge a b))})))))))
 
   (testing "metadata preserved through multiple passes"
     (let [bucket-one (bucket/grab 10 :meta {:session-id "xyz" :version 1})
@@ -126,36 +125,37 @@
       (is (false? @ran))))
   (testing "unknown options and bad strategies throw"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pass: unknown option :mta"
-                          (bucket/pass (bucket/grab 1) bucket/grab :mta :merge)))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :meta :collect"
-                          (bucket/pass (bucket/grab 1) bucket/grab :meta :collect)))))
+                          (misusing (fn [] (bucket/pass (bucket/grab 1) bucket/grab :mta :merge)))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":meta-fn must be a function of the metas, got :collect"
+                          (misusing (fn [] (bucket/pass (bucket/grab 1) bucket/grab :meta-fn :collect)))))))
 
 (defn- twice [x] (bucket/grab (* 2 (or x 0)) :logs (log/log [] "doubled")))
 
-(deftest pass-on-failure
+(deftest pass-continue-if
   (let [warned (bucket/grab 5 :errors [{:message "stale cache" :recoverable? true}])
         broken (bucket/grab nil :errors [{:message "db down"}])]
-    (testing ":skip (default) doesn't call the step"
-      (is (= 5 (:value (bucket/pass warned twice :on-failure :skip))))
+    (testing "by default a failed bucket skips the step"
+      (is (= 5 (:value (bucket/pass warned twice :continue-if (constantly false)))))
       (is (= ["stale cache"] (map :message (:errors (bucket/pass warned twice))))))
-    (testing ":continue runs the step on the current value, keeping the errors"
-      (let [res (bucket/pass warned twice :on-failure :continue)]
+    (testing "(constantly true) runs the step on the current value, keeping the errors"
+      (let [res (bucket/pass warned twice :continue-if (constantly true))]
         (is (= 10 (:value res)))
         (is (= ["stale cache"] (map :message (:errors res))))
         (is (= ["doubled"] (map :value (:logs res)))))
-      (let [res (bucket/pass broken (fn [_] (bucket/grab nil :errors ["also failed"])) :on-failure :continue)]
+      (let [res (bucket/pass broken (fn [_] (bucket/grab nil :errors ["also failed"])) :continue-if (constantly true))]
         (is (= ["db down" "also failed"] (map :message (:errors res))) "the step's errors are added")))
-    (testing "[:continue-if pred] continues only when (pred errors) is truthy"
-      (let [ok? [:continue-if (fn [x] (every? :recoverable? x))]]
-        (is (= 10 (:value (bucket/pass warned twice :on-failure ok?))))
-        (let [res (bucket/pass broken twice :on-failure ok?)]
-          (is (nil? (:value res)))
-          (is (= ["skipped pass bucket.api.pass-test/twice: the bucket has 1 error"] (map :value (:logs res)))))))
-    (testing "invalid strategies throw"
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :on-failure :accept"
-                            (bucket/pass warned twice :on-failure :accept)))
+    (testing "a predicate continues only when it accepts every error entry"
+      (is (= 10 (:value (bucket/pass warned twice :continue-if (fn [error] (:recoverable? error))))))
+      (let [res (bucket/pass broken twice :continue-if (fn [error] (:recoverable? error)))]
+        (is (nil? (:value res)))
+        (is (= ["skipped pass bucket.api.pass-test/twice: the bucket has 1 error"] (map :value (:logs res)))))
+      (let [mixed (bucket/grab 5 :errors [{:message "a" :recoverable? true} {:message "b"}])]
+        (is (= 5 (:value (bucket/pass mixed twice :continue-if (fn [error] (:recoverable? error))))) "one error it refuses is enough to skip")))
+    (testing "a :continue-if that isn't a function throws"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"pass: :continue-if must be a function of one error entry, such as bucket.error/reported\?, got clojure.lang.PersistentVector"
+                            (misusing (fn [] (bucket/pass warned twice :continue-if [:accept])))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :log-skip\?"
-                            (bucket/pass warned twice :log-skip? false))))))
+                            (misusing (fn [] (bucket/pass warned twice :log-skip? false))))))))
 
 (deftest pass-skip-logging
   (testing "every skipped step leaves a :warning"
@@ -195,25 +195,25 @@
         thrown (bucket/pass (bucket/grab 1) (fn [_] (throw (ex-info "boom" {}))))
         both (bucket/gather [reported thrown])
         fallback (fn [_] (bucket/grab :guest))]
-    (testing "the handler runs when :when accepts every error"
-      (is (= :guest (:value (bucket/recover reported fallback :when error/reported?)))))
-    (testing "an error :when rejects leaves the bucket unchanged, still failed"
-      (is (= thrown (bucket/recover thrown fallback :when error/reported?)))
-      (is (= both (bucket/recover both fallback :when error/reported?))))
+    (testing "the handler runs when :recover-if accepts every error"
+      (is (= :guest (:value (bucket/recover reported fallback :recover-if error/reported?)))))
+    (testing "an error :recover-if rejects leaves the bucket unchanged, still failed"
+      (is (= thrown (bucket/recover thrown fallback :recover-if error/reported?)))
+      (is (= both (bucket/recover both fallback :recover-if error/reported?))))
     (testing "any predicate on one entry works"
       (is (= :guest (:value (bucket/recover thrown fallback
-                                            :when (fn [error] (= "boom" (:message error))))))))
+                                            :recover-if (fn [error] (= "boom" (:message error))))))))
     (testing "a successful bucket is returned unchanged"
       (let [ok (bucket/grab 1)]
-        (is (= ok (bucket/recover ok fallback :when error/reported?))))))
+        (is (= ok (bucket/recover ok fallback :recover-if error/reported?))))))
   (testing "a predicate that throws keeps the errors and adds its own"
     (is (= ["no email" "bad predicate"]
            (->> (bucket/recover (bucket/grab nil :errors ["no email"])
                                 (fn [_] (bucket/grab 0))
-                                :when (fn [_] (throw (ex-info "bad predicate" {}))))
+                                :recover-if (fn [_] (throw (ex-info "bad predicate" {}))))
                 :errors
                 (map :message)))))
-  (testing ":when must be a function"
+  (testing ":recover-if must be a function"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
-                          #"recover: :when must be a function of one error entry, such as bucket.error/reported\?, got clojure.lang.Keyword"
-                          (bucket/recover (bucket/grab 1) bucket/grab :when :reported)))))
+                          #"recover: :recover-if must be a function of one error entry, such as bucket.error/reported\?, got clojure.lang.Keyword"
+                          (bucket/recover (bucket/grab 1) bucket/grab :recover-if :reported)))))

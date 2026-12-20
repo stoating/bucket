@@ -26,9 +26,10 @@ buckets, in pairs:
 | Option | Default | What it does |
 |---|---|---|
 | `:type` | `:auto` | How the two values combine. `:auto` chooses by type: a function is applied to the to-value, maps merge, sequences concatenate, sets union, nil gives the other value, anything else `[from to]`. `:stir-in` is `(from-value to-value)`, `:gather` is `[from-value to-value]`, `:drop` keeps the to-value, and a function is called as `(f from-value to-value)`. |
-| `:logs` | `:concat` | How the logs combine: `:concat` (from's logs, then to's, shared history once), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function. |
-| `:errors` | `:collect` | How the errors combine: `:collect` (both buckets'), `:take-first`, or a function. |
-| `:meta` | `:merge` | How the metas combine: `:merge` (to's meta wins), `:take-first`, `:take-last`, `[:take-if pred]`, a function of `[from-meta to-meta]`, or `:snapshot` (to's meta, with from's added under `:previous-buckets`). |
+| `:logs-fn` | `log/combine` | How the logs combine: a function called with from's log vector, then to's. `log/combine` keeps both, shared history once; `log/chronological` sorts them by `:time`. |
+| `:errors-fn` | `concat` | How the errors combine: a function called with from's error vector, then to's (`concat`: both). |
+| `:meta-fn` | `merge` | How the metas combine: a function called with from's meta, then to's (`merge`: to's keys win). |
+| `:snapshot?` | `false` | `true` keeps to's meta, with from's added under `:previous-buckets` instead of combined. Can't be combined with `:meta-fn`. |
 | `:name` | `to-bucket`'s | The name of the result. |
 
 ## How `pour-in` works

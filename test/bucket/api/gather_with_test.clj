@@ -3,6 +3,7 @@
   (:require [bucket :as bucket]
             [bucket.monad :as bucket-monad]
             [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]]
             [monad])
   (:import [java.time Instant]))
 
@@ -36,12 +37,12 @@
       (is (re-find #"must return a bucket" (:message (second (:errors result))))))))
 
 (deftest gather-with-options
-  (testing "meta is merged by default and accepts strategies"
+  (testing "meta is merged by default; :meta-fn combines it otherwise"
     (let [step (fn [x] (bucket/grab (* x 2) :meta {:last-input x}))]
       (is (= {:last-input 3} (:meta (bucket/gather-with step [1 2 3]))))
-      (is (= {:last-input 1} (:meta (bucket/gather-with step [1 2 3] :meta :take-first))))))
+      (is (= {:last-input 1} (:meta (bucket/gather-with step [1 2 3] :meta-fn (fn [m & _] m)))))))
   (testing "unknown options throw"
-    (is (thrown? clojure.lang.ExceptionInfo (bucket/gather-with bucket/grab [1] :log :none)))))
+    (is (thrown? clojure.lang.ExceptionInfo (misusing (fn [] (bucket/gather-with bucket/grab [1] :log :none)))))))
 
 (defn- even-only
   "A step that records each item it sees in `seen` and fails on odd ones."
@@ -64,6 +65,6 @@
     (let [generic (monad/map-m bucket-monad/instance (partial even-only (atom [])) [2 3 4])
           fail-fast (bucket/gather-with (partial even-only (atom [])) [2 3 4] :fail-fast? true)]
       (is (= (dissoc generic :id) (dissoc fail-fast :id)))))
-  (testing "can't be combined with :logs, :meta or :errors"
+  (testing "can't be combined with :logs-fn, :meta-fn or :errors-fn"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :errors"
-                          (bucket/gather-with bucket/grab [1] :fail-fast? true :errors :take-first)))))
+                          (bucket/gather-with bucket/grab [1] :fail-fast? true :errors-fn concat)))))

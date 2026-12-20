@@ -3,6 +3,7 @@
             [bucket.log :as log]
             [bucket.meta :as meta]
             [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]]
             [test-helpers]
             [bucket.util.output :as output]))
 
@@ -41,7 +42,7 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"meta/print: invalid :out :console"
                           (meta/print (bucket/grab 1) :out :console)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucket/print: invalid :out :console"
-                          (bucket/print (bucket/grab 1) :out :console)))))
+                          (misusing (fn [] (bucket/print (bucket/grab 1) :out :console)))))))
 
 (deftest labeled-name
   (is (= "job-logs" (output/labeled-name "job" "logs")))

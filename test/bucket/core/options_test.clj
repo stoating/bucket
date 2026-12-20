@@ -20,19 +20,19 @@
 
 (deftest fail-fast-conflict-message
   (is (= (str "gather: :fail-fast? true stops at the first failure like the plain monad, "
-              "so it can't be combined with :logs, :meta")
-         (@#'options/fail-fast-conflict-message "gather" [:logs :meta]))))
+              "so it can't be combined with :logs-fn, :meta-fn")
+         (@#'options/fail-fast-conflict-message "gather" [:logs-fn :meta-fn]))))
 
 (deftest check-fail-fast!
   (testing ":fail-fast? alone, or false with other options, passes"
-    (is (nil? (options/check-fail-fast! "gather" {:fail-fast? true} [:logs :meta])))
-    (is (nil? (options/check-fail-fast! "gather" {:fail-fast? false :logs :drop} [:logs :meta]))))
+    (is (nil? (options/check-fail-fast! "gather" {:fail-fast? true} [:logs-fn :meta-fn])))
+    (is (nil? (options/check-fail-fast! "gather" {:fail-fast? false :logs-fn concat} [:logs-fn :meta-fn]))))
   (testing "true with an excluded option throws, naming the options but not their values"
-    (let [e (try (options/check-fail-fast! "gather" {:fail-fast? true :meta :take-first :logs :drop} [:logs :meta])
+    (let [e (try (options/check-fail-fast! "gather" {:fail-fast? true :meta-fn merge :logs-fn concat} [:logs-fn :meta-fn])
                  (catch clojure.lang.ExceptionInfo e e))]
-      (is (= "gather: :fail-fast? true stops at the first failure like the plain monad, so it can't be combined with :logs, :meta"
+      (is (= "gather: :fail-fast? true stops at the first failure like the plain monad, so it can't be combined with :logs-fn, :meta-fn"
              (ex-message e)))
-      (is (= [:logs :meta] (:options (ex-data e)))))))
+      (is (= [:logs-fn :meta-fn] (:options (ex-data e)))))))
 
 (deftest check-throw-if!
   (is (= any? (options/check-throw-if! "op" any?)))

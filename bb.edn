@@ -10,14 +10,34 @@
    :extra-paths ["bb/test"]
    :requires ([clojure.test :as t]
               [agent-config-test]
-              [lib-tests-test])
-   :task (let [{:keys [fail error]} (t/run-tests 'agent-config-test 'lib-tests-test)]
+              [lib-tests-test]
+              [types-sync-test])
+   :task (let [{:keys [fail error]} (t/run-tests 'agent-config-test 'lib-tests-test 'types-sync-test)]
            (when (pos? (+ fail error))
              (System/exit 1)))}
 
+  types:sync
+  {:doc "Write what is made from the types: the end of each typed docstring, and clj-kondo's type config"
+   :extra-deps {io.github.stoating/bucket {:local/root "."}
+                metosin/malli {:mvn/version "0.20.4"}}
+   :extra-paths ["test"]
+   :requires ([types-sync])
+   :task (types-sync/-main)}
+
+  types:check
+  {:doc "Fail when what is made from the types is stale (bb types:sync updates it)"
+   :extra-deps {io.github.stoating/bucket {:local/root "."}
+                metosin/malli {:mvn/version "0.20.4"}}
+   :extra-paths ["test"]
+   :requires ([types-sync])
+   :task (types-sync/-main "--check")}
+
   test:lib
   {:doc "Run the library's tests under babashka (skips the JVM-only *_jvm_test.clj files)"
-   :extra-deps {io.github.stoating/bucket {:local/root "."}}
+   :extra-deps {io.github.stoating/bucket {:local/root "."}
+                metosin/malli {:mvn/version "0.20.4"}}
    :extra-paths ["test"]
-   :requires ([lib-tests])
-   :task (lib-tests/-main)}}}
+   :requires ([lib-tests]
+              [schema-check])
+   :task (do (schema-check/instrument!)
+             (lib-tests/-main))}}}

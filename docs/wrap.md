@@ -36,8 +36,8 @@ options:
 
 | Option | Default | What it does |
 |---|---|---|
-| `:grab-args` | `:auto` | How arguments become buckets. `:auto` grabs each argument that isn't a bucket; `:never` requires buckets (anything else throws); `:always` grabs every argument, so a bucket reaches `f` as a value. |
-| `:meta` | `:merge` | How the arguments' metas and the returned bucket's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:grab-if` | `(complement bucket?)` | Which arguments become buckets: a predicate called with each argument; the ones it accepts are grabbed, the rest must already be buckets. `(constantly false)` requires buckets; `(constantly true)` grabs buckets too, so `f` receives a bucket as its value. |
+| `:meta-fn` | `merge` | How the arguments' metas and the returned bucket's combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
 | `:fn-name` | from `f` | The name in the `-->` / `<--` lines and skip warnings. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
 | `:throw-if` | none | A predicate on the exception: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through. |
 | `:capture-stdout?` | `true` | Record what `f` prints as log lines; `false` lets it through to the terminal. |

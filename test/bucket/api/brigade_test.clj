@@ -1,7 +1,8 @@
 (ns bucket.api.brigade-test
   "bucket/brigade - lining steps up into one step."
   (:require [bucket :as bucket]
-            [clojure.test :refer [deftest is testing]])
+            [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]])
   (:import [java.time Instant]))
 
 (deftest brigade-basic-composition
@@ -130,4 +131,4 @@
 
 (deftest brigade-checks-its-steps
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"brigade: step 2 is not a function"
-                        (bucket/brigade (fn [x] (bucket/grab x)) 42))))
+                        (misusing (fn [] (bucket/brigade (fn [x] (bucket/grab x)) 42))))))

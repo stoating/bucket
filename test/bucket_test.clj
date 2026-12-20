@@ -1,5 +1,6 @@
 (ns bucket-test
   (:require [bucket :as bucket]
+            [bucket.log :as log]
             [bucket.spouts :as spouts]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [bucket.monad :as monad]
@@ -51,7 +52,7 @@
           ts2 (.plusSeconds ts1 1)
           old-bucket (monad/pure :ok :logs [{:depth 0 :time ts2 :level :info :value "child"}])
           new-bucket (monad/pure :new-value :logs [{:depth 2 :time ts1 :level :info :value "base"}])
-          combined (spouts/pour-in new-bucket old-bucket {:type :gather :logs :chronological})]
+          combined (spouts/pour-in new-bucket old-bucket {:type :gather :logs-fn log/chronological})]
       (is (= [:ok :new-value] (:value combined)))
       (is (= 2 (count (:logs combined))))
       (is (= "base" (:value (first (:logs combined)))))
@@ -74,7 +75,7 @@
           old-bucket (monad/pure :ok :logs [{:depth 0 :time ts2 :level :info :value "child"}] :meta {:source :db :version 1})
           new-bucket (monad/pure :new-value :logs [{:depth 2 :time ts1 :level :info :value "base"}] :meta {:destination :api})
           old-id (:id old-bucket)
-          combined (spouts/pour-in new-bucket old-bucket :meta :snapshot)]
+          combined (spouts/pour-in new-bucket old-bucket :snapshot? true)]
       (is (= {:destination :api
               :previous-buckets [{old-id {:source :db :version 1}}]}
              (:meta combined))

@@ -99,8 +99,8 @@
              (:meta consolidated))
           "by default meta is merged, the inner bucket winning on conflicts")
       (is (= {:outer :data :source :api}
-             (:meta (bucket/consolidate bucket-two :meta :take-first)))
-          ":meta :take-first keeps the outer meta"))))
+             (:meta (bucket/consolidate bucket-two :meta-fn (fn [outer _] outer))))
+          ":meta-fn is called with the outer meta, then the inner"))))
 
 (deftest consolidate-non-bucket-value
   (testing "a value that is not a bucket fails the result instead of producing a malformed bucket"

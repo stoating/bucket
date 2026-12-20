@@ -10,9 +10,9 @@
    The operations below take the same arguments as their `monad` counterparts
    minus the instance, and add what Buckets need:
    - pure        options (:logs, :errors, :meta, :name)
-   - bind        :meta and :on-failure options, skip logging
+   - bind        :meta-fn and :continue-if options, skip logging
    - fmap        skip logging named after f; exceptions become errors
-   - join        a non-bucket value is a type error, not a crash; :meta
+   - join        a non-bucket value is a type error, not a crash; :meta-fn
    - >>          one or more steps; the first is protected like a bind step
    bind, fmap, join and >> run on the generic operations with an instance
    configured from their options (see `monad-with`).
@@ -51,34 +51,35 @@
             [monad.error :as error]
             [monad.writer :as writer]))
 
-(defrecord BucketMonad [meta-strategy on-failure op warn-on-skip? catch? log-recovery?]
+(defrecord BucketMonad [meta-fn continue-if op warn-on-skip? catch? log-recovery?]
   m/Monad
   (pure [_ v]
     (type/make op {:value v}))
   (bind [_ bucket f]
-    (if (run/proceed? bucket on-failure)
+    (if (run/proceed? bucket continue-if)
       (let [result (run/call-step op f (:value bucket) catch?)]
-        (run/continue-with bucket result meta-strategy))
+        (run/continue-with bucket result meta-fn))
       (run/skip bucket op f warn-on-skip?)))
 
   error/MonadError
   (throw-error [_ error]
     (recover/thrown error))
   (catch-error [_ bucket handler]
-    (recover/recover-with bucket handler meta-strategy log-recovery?))
+    (recover/recover-with bucket handler meta-fn log-recovery?))
 
   writer/MonadWriter
   (tell [_ entry]
     (run/told op entry)))
 
 (def ^:private defaults
-  {:meta-strategy :merge :on-failure :skip :op "bind" :warn-on-skip? false :catch? true :log-recovery? false})
+  {:meta-fn merge :continue-if (constantly false) :op "bind" :warn-on-skip? false :catch? true :log-recovery? false})
 
 (defn monad-with
   "A Bucket monad configured with:
-   - :meta-strategy  how bind combines meta (default :merge, see bucket.core.strategy)
-   - :on-failure     :skip (default) | :continue | [:continue-if pred], see
-                     bucket.monad.run/proceed?
+   - :meta-fn        how bind combines meta (default merge, see bucket.core.strategy)
+   - :continue-if    run bind's step on a failed bucket when this accepts
+                     every error entry (default (constantly false): skip it),
+                     see bucket.monad.run/proceed?
    - :op             the operation named in skip logs and error messages
    - :warn-on-skip?  log a :warning for each step skipped because the bucket
                      failed (default false)
@@ -115,14 +116,14 @@
         (type/make "grab"))))
 
 (defn bind
-  "bucket/pass: bind (>>=) for Buckets, with skip logs, :meta and :on-failure."
+  "bucket/pass: bind (>>=) for Buckets, with skip logs, :meta-fn and :continue-if."
   ([bucket f]
    (bind bucket f {}))
-  ([bucket f {:keys [meta on-failure]
-              :or {meta :merge on-failure :skip}
+  ([bucket f {:keys [meta-fn continue-if]
+              :or {meta-fn merge continue-if (constantly false)}
               :as options}]
-   (options/check-options! "pass" #{:meta :on-failure} options)
-   (m/bind (monad-with {:meta-strategy meta :on-failure on-failure :op "pass" :warn-on-skip? true})
+   (options/check-options! "pass" #{:meta-fn :continue-if} options)
+   (m/bind (monad-with {:meta-fn meta-fn :continue-if continue-if :op "pass" :warn-on-skip? true})
            bucket f)))
 
 (defn fmap
@@ -137,11 +138,11 @@
   "join for Buckets; a value that isn't a bucket fails it: bucket/consolidate."
   ([bucket]
    (join bucket {}))
-  ([bucket {:keys [meta] :or {meta :merge} :as options}]
-   (options/check-options! "consolidate" #{:meta} options)
+  ([bucket {:keys [meta-fn] :or {meta-fn merge} :as options}]
+   (options/check-options! "consolidate" #{:meta-fn} options)
    (cond
      (type/failed? bucket) bucket
-     (type/bucket? (:value bucket)) (m/join (monad-with {:meta-strategy meta :op "consolidate" :warn-on-skip? true}) bucket)
+     (type/bucket? (:value bucket)) (m/join (monad-with {:meta-fn meta-fn :op "consolidate" :warn-on-skip? true}) bucket)
      :else (run/nothing-to-flatten bucket))))
 
 (defn >>
@@ -152,15 +153,15 @@
           more))
 
 (defn recover
-  "bucket/recover: catchError for Buckets, with :when and a log of the recovery."
+  "bucket/recover: catchError for Buckets, with :recover-if and a log of the recovery."
   ([bucket f]
    (recover bucket f {}))
-  ([bucket f {:keys [meta] :or {meta :merge} :as options}]
-   (options/check-options! "recover" #{:meta :when} options {:when recover/check-when!})
-   (let [[covered? failure] (type/attempt (fn [] (recover/covers-every-error? (:when options) bucket)))]
+  ([bucket f {:keys [meta-fn recover-if] :or {meta-fn merge recover-if (constantly true)} :as options}]
+   (options/check-options! "recover" #{:meta-fn :recover-if} options)
+   (let [[covered? failure] (type/attempt (fn [] (recover/covers-every-error? recover-if bucket)))]
      (cond
        failure (type/fail-caught bucket failure)
-       covered? (error/catch-error (monad-with {:meta-strategy meta :op "recover" :log-recovery? true})
+       covered? (error/catch-error (monad-with {:meta-fn meta-fn :op "recover" :log-recovery? true})
                                    bucket f)
        :else bucket))))
 
@@ -206,22 +207,22 @@
 (defn- lift-fail-fast
   "Call `f` on the values of `buckets` as the generic monad/lift does."
   [op catch? f buckets]
-  (options/check-buckets! op buckets)
+  (options/check-buckets! op buckets "or pass a :grab-if that accepts them")
   (apply (m/lift (fail-fast-monad op catch?) f) buckets))
 
 (defn lift-as
   "`lift`, its skip warnings and errors naming `op` (\"bucketize\", \"wrap\")."
-  [op f {:keys [meta grab-args fail-fast? throw-if]
-         :or {meta :merge grab-args :never}
+  [op f {:keys [meta-fn grab-if fail-fast? throw-if]
+         :or {meta-fn merge grab-if (constantly false)}
          :as options}]
-  (options/check-options! op #{:meta :grab-args :fail-fast? :throw-if} options)
-  (options/check-fail-fast! op options [:meta])
+  (options/check-options! op #{:meta-fn :grab-if :fail-fast? :throw-if} options)
+  (options/check-fail-fast! op options [:meta-fn])
   (fn [& args]
-    (let [buckets (combine/grab-args op grab-args args)]
+    (let [buckets (combine/grab-args op grab-if args)]
       (if fail-fast?
         (lift-fail-fast op (or throw-if true) f buckets)
-        (let [call (combine/combine-args op buckets {:meta meta})]
-          (combine/invoke f call {:meta meta :op op :catch? (or throw-if true)}))))))
+        (let [call (combine/combine-args op buckets {:meta-fn meta-fn})]
+          (combine/invoke f call {:meta-fn meta-fn :op op :catch? (or throw-if true)}))))))
 
 (defn lift
   "bucket/bucketize: liftM for Buckets, continuing the first argument."

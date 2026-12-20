@@ -7,6 +7,7 @@
             [clojure.string :as str]
             [bucket.log :as log]
             [clojure.test :refer [deftest is testing use-fixtures]]
+            [schema-check :refer [misusing]]
             [test-helpers :refer [printed-logs]]))
 
 (defn total [xs] (reduce + xs))
@@ -103,20 +104,20 @@
       (is (not (re-find #"\"x\"" (pr-str (:logs b)))))))
   (testing "unknown options throw; the logging ones are the log function's now"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :capture-stdout\?"
-                          (bucket/fill {:capture-stdot? false} (fn [] 1))))
+                          (misusing (fn [] (bucket/fill {:capture-stdot? false} (fn [] 1))))))
     (doseq [option [:log-limits :args-limits :return-limits :secret-keys :check-secrets?
                     :log-return? :show-return :note-passed?]]
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option"
-                            (bucket/fill {option false} (fn [] 1))))))
+                            (misusing (fn [] (bucket/fill {option false} (fn [] 1))))))))
   (testing "passing a call's result instead of the function throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: expected a function to call, e.g. \(fill f x\)"
-                          (bucket/fill (+ 1 2))))
+                          (misusing (fn [] (bucket/fill (+ 1 2))))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"got clojure.lang.PersistentArrayMap \(a map comes first only as options\)"
-                          (bucket/fill {:name "x"} {:total 6})))
+                          (misusing (fn [] (bucket/fill {:name "x"} {:total 6})))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: expected a function to call.*got java.lang.String"
-                          (bucket/fill (report [1 2 3]))))
+                          (misusing (fn [] (bucket/fill (report [1 2 3]))))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"with-tracing: expected a function"
-                          (bucket/with-tracing [#'total] (+ 1 2))))))
+                          (misusing (fn [] (bucket/with-tracing [#'total] (+ 1 2))))))))
 
 (deftest tracing-vars
   (testing "namespaces, idempotence and undo"

@@ -10,17 +10,28 @@
 
 (def defaults
   "pour-in's options when not given."
-  {:type :auto
-   :meta :merge
-   :logs :concat
-   :errors :collect})
+  (merge strategy/defaults {:type :auto :snapshot? false}))
+
+(defn- check-snapshot-alone!
+  [given]
+  (when (and (true? (:snapshot? given)) (contains? given :meta-fn))
+    (throw (ex-info "pour-in: :snapshot? true keeps to's meta and from's apart, so it can't be combined with :meta-fn"
+                    {:fn "pour-in" :options [:meta-fn :snapshot?]})))
+  given)
 
 (defn check-pour-in-opts!
   "Throw unless pour-in's options are valid."
   [given]
-  (options/check-options! "pour-in" #{:name :meta :type :logs :errors} given
-                          {:type (fn [op t] (opts/check-choice! op :type pour/pour-types t fn? "a function"))
-                           :meta (fn [op meta] (strategy/check-meta! op meta [:snapshot]))}))
+  (-> (options/check-options! "pour-in" #{:name :meta-fn :snapshot? :type :logs-fn :errors-fn} given
+                              {:type (fn [op t] (opts/check-choice! op :type pour/pour-types t fn? "a function"))
+                               :snapshot? (fn [op v] (options/check-booleans! op [:snapshot?] {:snapshot? v}))})
+      check-snapshot-alone!))
+
+(defn with-meta-fn
+  "`given` with :snapshot? true turned into the :meta-fn it stands for (bucket.spouts.pour/snapshot)."
+  [given from-bucket]
+  (cond-> given
+    (:snapshot? given) (assoc :meta-fn (pour/snapshot from-bucket))))
 
 (defn- entries-into
   "`bucket`'s `k` entries as they go into the poured result: tagged when it
@@ -32,16 +43,16 @@
 
 (defn poured
   "The result of pouring, its value nil: to-bucket's identity, both buckets' meta, logs and errors combined."
-  [to-bucket from-bucket {:keys [name meta logs errors]}]
+  [to-bucket from-bucket {:keys [name meta-fn logs-fn errors-fn]}]
   (let [entries (fn [k] (mapv (partial entries-into to-bucket k) [from-bucket to-bucket]))
         result-name (or name (:name to-bucket))]
     (cond-> {:id (:id to-bucket)
-             :meta (pour/combine-meta meta from-bucket to-bucket)
+             :meta (strategy/combine-meta meta-fn [(:meta from-bucket) (:meta to-bucket)])
              :value nil
              :logs (->> (entries :logs)
-                        (strategy/combine-logs logs)
+                        (strategy/combine-logs logs-fn)
                         vec)
-             :errors (strategy/combine-errors errors (entries :errors))}
+             :errors (strategy/combine-errors errors-fn (entries :errors))}
       result-name (assoc :name result-name))))
 
 (defn with-poured-value

@@ -17,7 +17,7 @@ Contents
 - `bucket.export`: logs, errors, traces, lines, print-traces
 - `bucket.log.secret`, `bucket.log.limit`, `bucket.opts`
 - `monad`, `monad.instrument`, `bucket.monad`: the generic layer
-- Strategies: :meta, :logs, :errors, :on-failure, :grab-args
+- Combining and choosing: :meta-fn, :logs-fn, :errors-fn, :continue-if, :grab-if, :throw-if
 
 ## Namespaces and aliases
 
@@ -105,8 +105,8 @@ its logs appended; the result keeps the incoming bucket's `:id`/`:name`.
 A step that throws or returns a non-bucket makes the bucket fail with an
 explanatory error (`pass: legacy.signup/check-email returned ..., not a
 bucket. A step must return a bucket: make a plain function a step with b/step
-or b/wrap`). Options: `:meta` (default `:merge`), `:on-failure` (`:skip`
-default, `:continue`, `[:continue-if pred]`). A skipped step is always
+or b/wrap`). Options: `:meta-fn` (default `merge`), `:continue-if` (a predicate
+on each error entry; default `(constantly false)`: skip). A skipped step is always
 recorded as a `:warning` entry of `:kind :skip`.
 
 ### `(b/stir-in bucket f)`  (fmap)
@@ -120,7 +120,7 @@ Brigades nest and work anywhere a step does.
 
 ### `(b/consolidate bucket & opts)`  (join)
 Flatten a bucket holding a bucket. Non-bucket value: fails with an error.
-Option `:meta`.
+Option `:meta-fn`.
 
 `:throw-if pred`, in `step`, `trace`, `bucketize`, `wrap` and `fill`: an
 exception propagates when `(pred exception)` is truthy, else it becomes the
@@ -153,23 +153,24 @@ grabbed; the result continues `b1`; skipped if any argument failed;
 exceptions become errors; `f` may return a value or a bucket (joined).
 What `f` prints isn't captured and marked arguments reach it marked: lift a
 step, `(b/bucketize (b/step f))`, for those. Options:
-`:meta`, `:grab-args` (`:auto` default, `:never`, `:always`),
+`:meta-fn`, `:grab-if` (a predicate on each argument; default
+`(complement b/bucket?)`, `(constantly false)` requires buckets),
 `:throw-if` (`any?`: like `monad/lift`), `:fn-name`, and `:fail-fast? true`
 (exactly the plain monad's lift: a new bucket with only the first failed
 argument's errors, no skip warning, `f`'s result as the value as it is; not
-combinable with `:meta`). Options come **after** `f` (unlike
+combinable with `:meta-fn`). Options come **after** `f` (unlike
 `wrap`).
 
 ### `(b/recover bucket f & opts)`  (catchError)
 If the bucket failed, `(f errors)` gets the errors vector and returns a
 bucket that replaces the failure: successful clears the errors (an `:info`
 log records what was recovered from), failed replaces them. A successful
-bucket passes through untouched. If `f` (or the `:when` predicate) throws or
+bucket passes through untouched. If `f` (or the `:recover-if` predicate) throws or
 `f` returns a non-bucket, the original errors are kept and the new one
-added. Options: `:meta`, and `:when pred`: `f` is only called when `pred`
+added. Options: `:meta-fn`, and `:recover-if pred`: `f` is only called when `pred`
 accepts **every** error entry, else the bucket is returned unchanged, still
-failed. `(b/recover b fallback :when error/reported?)` handles expected
-failures without hiding exceptions or misuse. `:when` must be a function
+failed. `(b/recover b fallback :recover-if error/reported?)` handles expected
+failures without hiding exceptions or misuse. `:recover-if` must be a function
 (a keyword like `:reported` is refused).
 
 ### `(b/check bucket valid? & opts)`
@@ -182,17 +183,17 @@ valid?>"`), `:explain` fn of the value whose result becomes `:data`. Any predica
 dependency on them: malli `(b/check b (m/validator User) :explain
 (m/explainer User))`, spec `(b/check b (partial s/valid? ::user) :explain
 (partial s/explain-data ::user))`. Not a schema stored on the bucket: check
-where the shape matters, and `recover ... :when error/invalid?` to handle
+where the shape matters, and `recover ... :recover-if error/invalid?` to handle
 bad input.
 
 ### `(b/gather buckets & opts)`  (sequence)
 A **new** bucket whose value is the vector of the inputs' values. Looks at
 every input: collects all errors, all logs (tagged with `:bucket`), merges
-meta. Options: `:logs` (`:concat` default, `:chronological`, `:take-first`,
-`:take-last`, `:drop`, `[:keep-if pred]`, fn), `:meta`, `:errors`
-(`:collect` default, `:take-first`, fn), and `:fail-fast? true`: stop at
-the first failed bucket exactly like the plain monad (its errors, the logs
-before it, nil value); not combinable with `:logs`/`:meta`/`:errors`.
+meta. Options: `:logs-fn` (default `log/combine`, or `log/chronological`,
+or any fn of the log vectors), `:meta-fn`, `:errors-fn` (default `concat`),
+and `:fail-fast? true`: stop at the first failed bucket exactly like the
+plain monad (its errors, the logs before it, nil value); not combinable
+with `:logs-fn`/`:meta-fn`/`:errors-fn`.
 
 ### `(b/gather-with step xs & opts)`  (mapM)
 Call `step` on each item (each call protected like `pass`) and gather.
@@ -262,8 +263,8 @@ Because options come first, a map argument is never mistaken for options:
 
 | Option | Default | Effect |
 |---|---|---|
-| `:meta` | `:merge` | how argument and returned meta combine |
-| `:grab-args` | `:auto` | `:never` requires buckets, `:always` grabs buckets too |
+| `:meta-fn` | `merge` | how argument and returned meta combine |
+| `:grab-if` | `(complement bucket?)` | `(constantly false)` requires buckets, `(constantly true)` grabs buckets too |
 | `:throw-if` | none | exceptions become `:errors`, except those `(pred e)` lets through; `any?` lets all through |
 | `:capture-stdout?` | true | capture printed output into the logs |
 | `:unmark-args` | `:never` | marked secrets reach `f` still marked; `:auto` unwraps them, for plain functions that use one |
@@ -332,6 +333,11 @@ level error; it does **not** fail the bucket (use `b/fail` or `:errors`).
 `Instant` or epoch millis), `:value` (`:eq`/`:neq`, a regex or string).
 `(log/filter b :level [:gte :warning])`. Returns the same kind of sink.
 
+`(log/combine & log-vectors)`: several buckets' logs as one vector, in
+order, shared history once: the default `:logs-fn` of gather, pour-in,
+bucketize and wrap. `(log/chronological & log-vectors)`: the same, sorted
+by `:time`.
+
 `(log/print sink & opts)`: `:out`, `:dir`, `:name`, `:timestamp?`,
 `:format` (`:text` `:json-lines` `:ecs` `:otel`), `:log-fn`.
 
@@ -377,7 +383,7 @@ Pour `from` into `to`; the result continues `to`. Values combine by type
 with `:type :auto`: function from → `(from to)`; map+map merged (to wins);
 sequential → from's items then to's; set union; nil → the other; else
 `[from to]`. Options: `:type` (`:auto` `:stir-in` `:gather` `:drop` fn),
-`:logs`, `:errors`, `:meta` (also `:snapshot`), `:name`. Extend
+`:logs-fn`, `:errors-fn`, `:meta-fn` (or `:snapshot? true`), `:name`. Extend
 `bucket.spouts.pour/Pour` (`pour-value [from to]`) for your own types.
 
 ## `bucket.spouts.extra`
@@ -402,7 +408,7 @@ sequential → from's items then to's; set union; nil → the other; else
   and secret-looking text in messages is redacted, whatever it returns.
 - `(error/? sink)`: any errors?
 - `(error/reported? entry)`, `(error/thrown? entry)`, `(error/invalid? entry)`,
-  `(error/misuse? entry)`: the entry's `:kind`; made for `recover`'s `:when`.
+  `(error/misuse? entry)`: the entry's `:kind`; made for `recover`'s `:recover-if`.
 
 ## `bucket.export`
 
@@ -484,11 +490,11 @@ say):
 
 | Option | Values |
 |---|---|
-| `:meta` | `:merge` (default, later wins), `:take-first`, `:take-last`, `[:take-if pred]`, `(fn [metas] ...)` |
-| `:logs` (gather, pour-in) | `:concat` (default), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, `(fn [log-vectors] ...)` |
-| `:errors` (gather, pour-in) | `:collect` (default), `:take-first`, `(fn [error-vectors] ...)` |
-| `:on-failure` (pass) | `:skip` (default), `:continue`, `[:continue-if pred]` (pred gets the errors) |
-| `:grab-args` (wrap, bucketize) | `:auto` (default), `:never`, `:always` |
+| `:meta-fn` | a function called with the metas in order: `merge` (default, later wins), `(fn [m & _] m)` (keep the first), ... |
+| `:logs-fn` (gather, pour-in) | a function called with the log vectors in order: `log/combine` (default, shared history once), `log/chronological`, `(constantly [])`, ... |
+| `:errors-fn` (gather, pour-in) | a function called with the error vectors in order: `concat` (default), `(fn [& es] (first (filter seq es)))` (first failing only), ... |
+| `:continue-if` (pass) | a predicate on each error entry; the step runs on a failed bucket when it accepts every one. Default `(constantly false)` |
+| `:grab-if` (wrap, bucketize) | a predicate on each argument: `(complement bucket?)` (default), `(constantly false)`, `(constantly true)`, ... |
 
 Skip warnings are always recorded; hide them where they are printed with
 `(log/without :skip)` in the log function.

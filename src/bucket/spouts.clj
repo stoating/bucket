@@ -127,14 +127,16 @@
                    :gather   [from-value to-value]
                    :drop     to-value
                    (fn [from-value to-value] ...)
-   - :logs       :concat (default) from's logs then to's, history the two
-                 share kept once | :chronological | :take-first | :take-last |
-                 :drop | [:keep-if pred] | fn (see bucket.core.strategy)
-   - :errors     :collect (default) both buckets' errors | :take-first | fn
-   - :meta       :merge (default, to's meta wins) | :take-first | :take-last |
-                 [:take-if pred] | fn, as for gather, over [from-meta to-meta] |
-                 :snapshot (to's meta, with from's appended under
-                 :previous-buckets)
+   - :logs-fn    (default bucket.log/combine: from's logs then to's, history
+                 the two share kept once) a function of from's log vector and
+                 to's, e.g. bucket.log/chronological (see bucket.core.strategy)
+   - :errors-fn  (default concat: both buckets' errors) a function of from's
+                 error vector and to's
+   - :meta-fn    (default merge, to's meta wins) a function of from's meta
+                 and to's, returning the result's
+   - :snapshot?  true: keep to's meta, and from's apart under
+                 :previous-buckets {from-id from-meta} (default false; not
+                 with :meta-fn)
    - :name       name for the result (default to-bucket's :name)
 
    Entries poured in from from-bucket record its id under :bucket. If either
@@ -145,7 +147,7 @@
                    pour-in/check-pour-in-opts!
                    (merge pour-in/defaults))]
     (options/check-buckets! "pour-in" [to-bucket from-bucket])
-    (-> (pour-in/poured to-bucket from-bucket given)
+    (-> (pour-in/poured to-bucket from-bucket (pour-in/with-meta-fn given from-bucket))
         (pour-in/with-poured-value (:type given) from-bucket to-bucket)
         type/untag-own)))
 

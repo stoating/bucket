@@ -45,7 +45,7 @@ functions, malli, clojure.spec or any other validation library.
    instead (a `:thrown` error): a broken rule is a bug, not invalid data.
 
 The `:invalid` kind is what sets a rejected value apart from the other
-failures, so `recover`'s `:when error/invalid?` can handle bad input without
+failures, so `recover`'s `:recover-if error/invalid?` can handle bad input without
 hiding exceptions. An exception your code marks as invalid data is recorded
 as `:invalid` too (see below).
 
@@ -162,7 +162,7 @@ is recorded as `:invalid` wherever bucket catches it, in a step, `stir-in`,
 (-> (b/grab "platinum")                   ;; a new bucket holding "platinum"
     (b/stir-in plan-price)                ;; plan-price throws a marked exception: failed with an :invalid error
     (b/recover (fn [_errors] (b/grab 0))  ;; invalid input: pour 0 in instead
-               :when error/invalid?)      ;; any other error would leave it failed
+               :recover-if error/invalid?)      ;; any other error would leave it failed
     (spouts/spill))                       ;; print the bucket; return its value
 ;; => 0
 ;; prints:

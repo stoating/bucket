@@ -31,8 +31,8 @@ pairs:
 
 | Option | Default | What it does |
 |---|---|---|
-| `:meta` | `:merge` | How the bucket's meta and the step's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:on-failure` | `:skip` | What to do when the bucket already failed. `:skip` doesn't call the step; `:continue` calls it on the current value anyway, keeping the errors; `[:continue-if pred]` continues only when `(pred errors)` is truthy. |
+| `:meta-fn` | `merge` | How the bucket's meta and the step's combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
+| `:continue-if` | `(constantly false)` | What to do when the bucket already failed: a predicate called with each error entry. When it accepts every one, the step runs on the current value anyway, keeping the errors; otherwise the step is skipped. `(constantly true)` always runs it; `error/reported?` runs it when every error was reported by your code. |
 
 ## How `pass` works
 
@@ -83,11 +83,12 @@ So the output of a chain is the logs of every step in order, then any
 errors, then the value of the last step.
 
 Options:
-- `:meta`: how the step's meta combines with the bucket's: `:merge`
-  (default, the step's keys win), `:take-first`, `:take-last`,
-  `[:take-if pred]` or a function.
-- `:on-failure`: `:skip` (default), `:continue` (call the step even after a
-  failure, keeping the errors) or `[:continue-if pred]`.
+- `:meta-fn`: how the step's meta combines with the bucket's: a function
+  called with the bucket's meta, then the step's (default `merge`: the
+  step's keys win).
+- `:continue-if`: a predicate on each error entry; when it accepts every
+  one, the step runs even after a failure, keeping the errors (default
+  `(constantly false)`: skip it).
 
 ## The monad underneath
 
@@ -192,8 +193,8 @@ Bucket ideas that are not part of bind itself:
   warning, so the log tells you which steps never ran. Use
   `bucket-monad/instance` for plain bind, or leave the skips out where
   the logs are printed, with `(log/without :skip)`.
-- **Options.** `:on-failure` can run a step on a failed bucket, and `:meta`
-  says how meta combines. Plain bind has neither.
+- **Options.** `:continue-if` can run a step on a failed bucket, and
+  `:meta-fn` says how meta combines. Plain bind has neither.
 - Both versions catch exceptions and reject non-bucket returns. That is in
   the Bucket instance itself: failures never escape a bucket as exceptions.
 
@@ -332,7 +333,7 @@ Only the names differ: `signup/` where the legacy trace says
 for bucket, with `pass` and the other functions, is in
 [Legacy and bucket code, side by side](side-by-side.md).
 
-With `:on-failure :continue`, a step runs even after a failure. Here it
+With `:continue-if (constantly true)`, a step runs even after a failure. Here it
 records an audit line:
 
 ```clojure
@@ -342,7 +343,7 @@ records an audit line:
 (-> (b/grab cy)                           ;; a new bucket holding Cy
     (b/pass signup/check-email)           ;; run check-email on the contents; pour its result and logs in
     (b/pass signup/check-age)             ;; run check-age on the contents: it fails; its error is poured in
-    (b/pass audit :on-failure :continue)  ;; failed, but run audit on the contents anyway; pour its logs in; the error stays
+    (b/pass audit :continue-if (constantly true))  ;; failed, but run audit on the contents anyway; pour its logs in; the error stays
     (spouts/spill))          ;; print the bucket; return its value
 ;; => nil
 ;; prints:

@@ -75,8 +75,8 @@ Use `b/trace` to add one to a step written for bucket.
 
 Once a step fails, the rest are skipped and each skip is logged as
 `skipped pass my.ns/charge-card: the bucket has 1 error`. To let one step run
-anyway (cleanup, audit), give it `:on-failure :continue` or
-`[:continue-if pred]`.
+anyway (cleanup, audit), give it `:continue-if (constantly true)`, or a
+predicate on each error entry such as `error/reported?`.
 
 ## 3. A batch
 
@@ -100,7 +100,8 @@ Keep what worked and set the rest aside:
 ```
 
 `gather` does the same for buckets you already have. Pass
-`:errors :take-first` or `:logs :drop` to keep less.
+`:errors-fn (fn [& es] (first (filter seq es)))` or `:logs-fn (constantly [])`
+to keep less.
 
 **Tagging errors with their input.** A gathered error says only
 `from bucket: 01m9...`, even when the buckets are named. People need to know
@@ -153,7 +154,7 @@ result fails with all the problems, or holds the value:
 ```
 
 Because the errors are `:invalid`, a caller can handle bad input with
-`(b/recover b reject :when error/invalid?)` without hiding bugs.
+`(b/recover b reject :recover-if error/invalid?)` without hiding bugs.
 
 ## 5. Fallbacks and retries with `recover`
 
@@ -165,12 +166,12 @@ Because the errors are `:invalid`, a caller can handle bad input with
 ;; only for failures the code reported: exceptions and misuse stay failures
 (-> (fetch-user id)
     (b/recover (fn [_errors] (b/grab guest-user))
-               :when error/reported?))
+               :recover-if error/reported?))
 
 ;; only for some errors: any other error leaves the bucket failed
 (-> (fetch-user id)
     (b/recover (fn [_errors] (b/grab guest-user))
-               :when (fn [e] (= 404 (:status (ex-data (:exception e)))))))
+               :recover-if (fn [e] (= 404 (:status (ex-data (:exception e)))))))
 
 ;; retry: every attempt is traced in the logs
 (let [fetch (fn [] (wrap flaky-fetch 7))]
@@ -179,14 +180,14 @@ Because the errors are `:invalid`, a caller can handle bad input with
       (b/recover (fn [_] (fetch)))))
 ```
 
-The handler gets the errors vector; `:when` gets one entry at a time and must
+The handler gets the errors vector; `:recover-if` gets one entry at a time and must
 accept every error for the handler to run. An `ex-info` error keeps the
 exception under `:exception`, so its data is at `(ex-data (:exception e))`. A
 map error is the map itself. Every entry has a `:kind`: `:reported` (your
 code put it there, `ex-info` included), `:thrown` (bucket caught it),
 `:invalid` (a `b/check` failed, or an exception marked
 `:bucket.error/invalid true`)
-or `:misuse` (bucket was called wrongly). `:when error/invalid?` handles
+or `:misuse` (bucket was called wrongly). `:recover-if error/invalid?` handles
 bad input without hiding bugs.
 
 ## 6. Scripts and scheduled jobs
@@ -289,8 +290,9 @@ Use `bucketize` to lift a plain multi-argument function so it takes buckets:
 (b/grab order :name (str "order-" (:id order)) :meta {:request-id rid :tenant t})
 ```
 
-Meta merges through `pass`, `gather` and `wrap` (later wins). Choose another
-strategy per call with `:meta :take-first`. `:name` names the files `spill`
+Meta merges through `pass`, `gather` and `wrap` (later wins). Combine it
+another way per call with `:meta-fn`, e.g. `:meta-fn (fn [m & _] m)` to keep
+the first. `:name` names the files `spill`
 writes and appears in exports.
 
 ## 10. Combining with `pour-in`

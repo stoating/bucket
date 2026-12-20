@@ -1,126 +1,48 @@
 (ns bucket.core.strategy
-  "How :meta, :logs and :errors from several buckets are combined.
+  "How the :meta, :logs and :errors of several buckets are combined: by a
+   function the caller gives, called with the buckets' metas (log vectors,
+   error vectors) in order, returning the combined one (nil gives an empty
+   one). Log and error entries arrive tagged with their bucket's :bucket.
+   - :meta-fn    default clojure.core/merge: later metas win on conflicting
+                 keys; (fn [m & _] m) keeps the first
+   - :logs-fn    default bucket.log/combine: every bucket's logs in order,
+                 shared history once; bucket.log/chronological sorts them by
+                 :time; (constantly []) drops them
+   - :errors-fn  default clojure.core/concat: every bucket's errors;
+                 (fn [& es] (first (filter seq es))) keeps the first failing
+                 bucket's"
+  (:require [bucket.log.combine :as log-combine]))
 
-   Every strategy option accepts a keyword or a function that receives the
-   collection of inputs (in order) and returns the combined result.
+(def defaults
+  "The combining functions used when none is given."
+  {:meta-fn merge
+   :logs-fn log-combine/combine
+   :errors-fn concat})
 
-   Meta (inputs: the buckets' :meta maps)
-   - :merge       (default) merge all, later buckets win on conflicting keys
-   - :take-first  meta of the first bucket
-   - :take-last   meta of the last bucket
-   - [:take-if p] meta of the first bucket whose meta satisfies predicate p
-   - (fn [metas] ...)
+(def ^:private what-each-gets
+  {:meta-fn "the metas"
+   :logs-fn "the log vectors"
+   :errors-fn "the error vectors"})
 
-   Logs (inputs: each bucket's log vector, entries tagged with :bucket)
-   - :concat        (default) every bucket's full logs, in bucket order. History
-                    shared by buckets derived from one another (the same
-                    entries, as a common prefix) is included once
-   - :chronological :concat, then sorted by :time (stable)
-   - :take-first    logs of the first bucket only
-   - :take-last     logs of the last bucket only
-   - :drop          no logs
-   - [:keep-if p]   :concat, keeping only entries that satisfy predicate p,
-                    e.g. [:keep-if (fn [entry] (= :error (:level entry)))]
-   - (fn [log-vectors] ...)
-
-   Errors (inputs: each bucket's error vector, entries tagged with :bucket)
-   - :collect     (default) every error from every bucket
-   - :take-first  errors of the first failing bucket only
-   - (fn [error-vectors] ...)"
-  (:require [bucket.opts :as opts]))
-
-(def meta-choices
-  "Named :meta strategies (:take-if is written [:take-if pred])."
-  [:merge :take-first :take-last :take-if])
-
-(def log-choices
-  "Named :logs strategies (:keep-if is written [:keep-if pred])."
-  [:concat :chronological :take-first :take-last :drop :keep-if])
-
-(def error-choices
-  "Named :errors strategies."
-  [:collect :take-first])
-
-(defn- tagged-pred? [tag s]
-  (and (vector? s) (= tag (first s)) (ifn? (second s)) (= 2 (count s))))
-
-(defn- take-if? [s] (tagged-pred? :take-if s))
-
-(defn- keep-if? [s] (tagged-pred? :keep-if s))
-
-(defn check-meta!
-  "Throw unless `s` is a :meta strategy or one of the caller's `extra-choices`."
-  ([fn-name s]
-   (check-meta! fn-name s []))
-  ([fn-name s extra-choices]
-   (opts/check-choice! fn-name :meta (concat (remove #{:take-if} meta-choices) extra-choices) s
-                       (fn [s] (or (fn? s) (take-if? s))) "[:take-if pred], or a function")))
-
-(defn check-logs!
-  "Throw unless `s` is a valid :logs strategy (see namespace doc)."
-  [fn-name s]
-  (opts/check-choice! fn-name :logs (remove #{:keep-if} log-choices) s
-                      (fn [s] (or (fn? s) (keep-if? s))) "[:keep-if pred], or a function"))
-
-(defn check-errors!
-  "Throw unless `s` is a valid :errors strategy (see namespace doc)."
-  [fn-name s]
-  (opts/check-choice! fn-name :errors error-choices s fn? "a function"))
+(defn check-fn!
+  "Throw unless `f`, given as `option` (:meta-fn, :logs-fn, :errors-fn), is a function."
+  [option fn-name f]
+  (when-not (or (fn? f) (var? f))
+    (throw (ex-info (str fn-name ": " option " must be a function of " (what-each-gets option) ", got " (pr-str f))
+                    {:option option :value f})))
+  f)
 
 (defn combine-meta
-  "`metas` combined per :meta `strategy`; always a map."
-  [strategy metas]
-  (let [metas (vec metas)]
-    (cond
-      (fn? strategy) (strategy metas)
-      (take-if? strategy) (or (->> metas
-                                   (filter (second strategy))
-                                   first)
-                              {})
-      :else (case strategy
-              :merge (apply merge {} metas)
-              :take-first (or (first metas) {})
-              :take-last (or (peek metas) {})))))
-
-(defn append-logs
-  "`logs` appended to `acc`, skipping a prefix `acc` already holds (shared history)."
-  [acc logs]
-  (let [logs (vec logs)
-        n (count acc)
-        m (count logs)]
-    (cond
-      (and (>= m n) (= acc (subvec logs 0 n))) logs
-      (and (< m n) (= logs (subvec acc 0 m))) acc
-      :else (into acc logs))))
+  "`metas` combined by `meta-fn`, called with them in order; always a map."
+  [meta-fn metas]
+  (or (apply meta-fn metas) {}))
 
 (defn combine-logs
-  "`log-vecs` combined per :logs `strategy`, as a vector."
-  [strategy log-vecs]
-  (let [log-vecs (vec log-vecs)]
-    (vec
-     (cond
-       (fn? strategy) (strategy log-vecs)
-       (keep-if? strategy) (->> log-vecs
-                                (reduce append-logs [])
-                                (filter (second strategy)))
-       :else (case strategy
-               :concat (reduce append-logs [] log-vecs)
-               :chronological (->> log-vecs
-                                   (reduce append-logs [])
-                                   (sort-by :time))
-               :take-first (first log-vecs)
-               :take-last (peek log-vecs)
-               :drop [])))))
+  "`log-vecs` combined by `logs-fn`, called with them in order; always a vector."
+  [logs-fn log-vecs]
+  (vec (apply logs-fn log-vecs)))
 
 (defn combine-errors
-  "`error-vecs` combined per :errors `strategy`, as a vector."
-  [strategy error-vecs]
-  (let [error-vecs (vec error-vecs)]
-    (vec
-     (if (fn? strategy)
-       (strategy error-vecs)
-       (case strategy
-         :collect (apply concat error-vecs)
-         :take-first (->> error-vecs
-                          (filter seq)
-                          first))))))
+  "`error-vecs` combined by `errors-fn`, called with them in order; always a vector."
+  [errors-fn error-vecs]
+  (vec (apply errors-fn error-vecs)))

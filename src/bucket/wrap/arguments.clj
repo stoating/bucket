@@ -15,7 +15,7 @@
   #{:record-fn :fn-name :throw-if})
 
 (def ^:private wrap-keys
-  #{:throw-if :capture-stdout? :meta :grab-args :unmark-args :fn-name :record-fn})
+  #{:throw-if :capture-stdout? :meta-fn :grab-if :unmark-args :fn-name :record-fn})
 
 (defn check-wrap-opts!
   "Throw unless wrap's (and wrap-ns's) options are valid."

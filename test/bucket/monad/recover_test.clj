@@ -13,7 +13,7 @@
 (deftest covers-every-error?
   (let [covers-every-error? @#'recover/covers-every-error?
         failed (monad/pure nil :errors ["a" (error-entry/misuse "b")])]
-    (is (true? (covers-every-error? nil failed)) "no predicate covers every error")
+    (is (true? (covers-every-error? (constantly true) failed)) "the default covers every error")
     (is (true? (covers-every-error? :kind failed)))
     (is (false? (covers-every-error? (fn [error] (= :reported (:kind error))) failed)))))
 

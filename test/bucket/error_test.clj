@@ -157,10 +157,10 @@
                             (map :kind))))
       (finally
         (stest/unstrument `spec-checked-age))))
-  (testing "recover's :when can pick out invalid data"
+  (testing "recover's :recover-if can pick out invalid data"
     (let [too-young (bucket/check (bucket/grab 15) (fn [age] (>= age 18)))]
-      (is (= :guest (:value (bucket/recover too-young (fn [_errors] (bucket/grab :guest)) :when error/invalid?))))
-      (is (bucket/failed? (bucket/recover too-young (fn [_errors] (bucket/grab :guest)) :when error/thrown?))))))
+      (is (= :guest (:value (bucket/recover too-young (fn [_errors] (bucket/grab :guest)) :recover-if error/invalid?))))
+      (is (bucket/failed? (bucket/recover too-young (fn [_errors] (bucket/grab :guest)) :recover-if error/thrown?))))))
 
 (deftest normalize-test
   (testing "normalizes a vector of errors"

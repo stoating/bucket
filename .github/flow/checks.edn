@@ -6,6 +6,7 @@
  :checks [{:id :jvm        :name "Tests on the JVM"              :run ["clojure" "-M:test"]}
           {:id :bb         :name "Tests under babashka"          :run ["bb" "test:lib"]}
           {:id :bb-scripts :name "Tests of the babashka scripts" :run ["bb" "test:bb"]}
+          {:id :types      :name "Types made from the schemas"   :run ["bb" "types:check"]}
           {:id :docs       :name "Docs pages"                    :run ["clojure" "-M" "docs/check.clj"]}
           {:id :lint       :name "Lint"                          :run ["clj-kondo" "--lint" "src" "test" "bb" "build.clj"]}]
  ;; What the stages print, over flow-bucket's default (config/flow_bucket/all-flows.edn:

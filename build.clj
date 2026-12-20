@@ -42,7 +42,7 @@
                         :connection "scm:git:https://github.com/stoating/bucket.git"
                         :tag (str "v" version)}
                   :pom-data pom-data})
-    (b/copy-dir {:src-dirs ["src"]
+    (b/copy-dir {:src-dirs ["src" "resources"]
                  :target-dir class-dir})
     (b/copy-file {:src "LICENSE"
                   :target (str class-dir "/META-INF/LICENSE")})

@@ -81,7 +81,7 @@
       (is (= (:id b1) (:id res)) "the result continues the first bucket")
       (is (= "first" (:name res)))
       (is (= {:a 1 :b 2} (:meta res)))
-      (is (= {:a 1} (:meta ((bucket/bucketize + :meta :take-first) b1 b2)))))))
+      (is (= {:a 1} (:meta ((bucket/bucketize + :meta-fn (fn [m & _] m)) b1 b2)))))))
 
 (deftest bucketize-failures
   (testing "exceptions become errors"
@@ -97,16 +97,16 @@
       (is (nil? (:value res)))))
   (testing "no tracing logs are added (that is what wrap is for)"
     (is (= [] (:logs ((bucket/bucketize inc) (bucket/grab 1))))))
-  (testing "non-bucket arguments throw with :grab-args :never"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 1 is not a bucket"
-                          ((bucket/bucketize inc :grab-args :never) 1)))))
+  (testing "non-bucket arguments throw when :grab-if refuses them"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucketize: argument 1 is not a bucket .*or pass a :grab-if that accepts them"
+                          ((bucket/bucketize inc :grab-if (constantly false)) 1)))))
 
-(deftest bucketize-grab-args
+(deftest bucketize-grab-if
   (is (= 3 (:value ((bucket/bucketize +) 1 (bucket/grab 2)))) "plain values are grabbed by default")
   (is (= [] (:logs ((bucket/bucketize +) 1 2))) "still no tracing")
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"argument 1 is not a bucket"
-                        ((bucket/bucketize + :grab-args :never) 1)))
-  (is (= [true] (:value ((bucket/bucketize (comp vector bucket/bucket?) :grab-args :always) (bucket/grab 1))))))
+                        ((bucket/bucketize + :grab-if (constantly false)) 1)))
+  (is (= [true] (:value ((bucket/bucketize (comp vector bucket/bucket?) :grab-if (constantly true)) (bucket/grab 1))))))
 
 (deftest bucketize-fail-fast
   (testing "only the first failed argument's errors, and no skip warning"
@@ -116,9 +116,9 @@
       (is (empty? (:logs result)))))
   (testing "plain values are still grabbed"
     (is (= 3 (:value ((bucket/bucketize + :fail-fast? true) 1 2)))))
-  (testing "can't be combined with :meta"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :meta"
-                          (bucket/bucketize + :fail-fast? true :meta :take-first)))))
+  (testing "can't be combined with :meta-fn"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"can't be combined with :meta-fn"
+                          (bucket/bucketize + :fail-fast? true :meta-fn merge)))))
 
 (deftest bucketize-throw-if
   (let [boom (fn [kind] (throw (ex-info "boom" {:kind kind})))]

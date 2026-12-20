@@ -1,7 +1,7 @@
 (ns bucket.monad.recover
   "Failing and recovering, the Bucket monad's MonadError: what throw-error
    records, and catch-error (bucket/recover) replacing a failure with the
-   bucket a handler returns, with its :when option. Used by bucket.monad."
+   bucket a handler returns, with its :recover-if option. Used by bucket.monad."
   (:require [clojure.string]
             [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
@@ -22,20 +22,10 @@
     (apply type/failure (map caught-entry error))
     (type/failure (caught-entry error))))
 
-(defn check-when!
-  "Throw unless recover's :when is a function. A keyword is refused: :when
-   :reported would look up :reported in each entry and never match."
-  [op pred]
-  (when-not (fn? pred)
-    (throw (ex-info (str op ": :when must be a function of one error entry, such as "
-                         "bucket.error/reported?, got " (type/type-name pred))
-                    {:option :when}))))
-
 (defn covers-every-error?
-  "True when `pred` (nil: any error) accepts every error of `bucket`."
-  [pred bucket]
-  (or (nil? pred)
-      (every? pred (:errors bucket))))
+  "True when `recover-if` accepts every error of `bucket`."
+  [recover-if bucket]
+  (every? (fn [error] (boolean (recover-if error))) (:errors bucket)))
 
 (defn log-recovered
   "Append an :info log entry to `bucket` recording recovery from `errors`."
@@ -53,16 +43,16 @@
 
 (defn- replace-failure
   "`bucket` continued with the handler's bucket `ret` in place of `errors`, logging the recovery when `log-recovery?`."
-  [bucket ret errors meta-strategy log-recovery?]
+  [bucket ret errors meta-fn log-recovery?]
   (-> bucket
       (assoc :errors [])
       (cond-> (and log-recovery? (not (type/failed? ret))) (log-recovered errors))
-      (run/continue-with ret meta-strategy)))
+      (run/continue-with ret meta-fn)))
 
 (defn recover-with
   "catch-error for Buckets. A handler that throws or returns a non-bucket
    adds that error to the original ones."
-  [bucket handler meta-strategy log-recovery?]
+  [bucket handler meta-fn log-recovery?]
   (if-not (type/failed? bucket)
     bucket
     (let [errors (:errors bucket)
@@ -70,4 +60,4 @@
       (cond
         failure (type/fail-caught bucket failure)
         (not (type/bucket? ret)) (type/fail bucket (handler-not-a-bucket ret))
-        :else (replace-failure bucket ret errors meta-strategy log-recovery?)))))
+        :else (replace-failure bucket ret errors meta-fn log-recovery?)))))

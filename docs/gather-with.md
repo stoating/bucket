@@ -25,9 +25,9 @@ items, in pairs; they are those of [`gather`](gather.md):
 
 | Option | Default | What it does |
 |---|---|---|
-| `:logs` | `:concat` | How the logs combine: `:concat` (in item order), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function. |
-| `:meta` | `:merge` | How the metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:errors` | `:collect` | How the errors combine: `:collect` (all of them), `:take-first`, or a function. |
+| `:logs-fn` | `log/combine` | How the logs combine: a function called with each result's log vector, in item order. `log/combine` keeps them all, shared history once; `log/chronological` sorts them by `:time`. |
+| `:meta-fn` | `merge` | How the metas combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
+| `:errors-fn` | `concat` | How the errors combine: a function called with each result's error vector, in item order. `concat` keeps all of them; `(fn [& es] (first (filter seq es)))` only the first failing one's. |
 | `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's map-m: the step isn't called on the items after the first failure. Can't be combined with `:logs`, `:meta` or `:errors`. |
 
 ## How `gather-with` works
@@ -184,11 +184,12 @@ item's log lines in order, and the vector of results:
 ;;    {:name "Dee", :email "dee@example.com", :age 52, :active? true}]
 ```
 
-`:errors :take-first` reports only the first failure, when the rest would
-be noise:
+An `:errors-fn` that keeps only the first failing bucket's errors reports
+one failure, when the rest would be noise:
 
 ```clojure
-(-> (b/gather-with signup/register [bob cy] :errors :take-first)  ;; both fail; keep only the first error
+(-> (b/gather-with signup/register [bob cy]
+                   :errors-fn (fn [& es] (first (filter seq es))))  ;; both fail; keep only the first error
     (spouts/spill))                                  ;; print the bucket; return its value
 ;; => [nil nil]
 ;; prints:

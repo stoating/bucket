@@ -30,6 +30,7 @@ src/
   bucket.clj            public API (grab, pass, stir-in, consolidate, gather, gather-with, bucketize, brigade, recover, check, step, trace, print, trace!, untrace!, fill, with-tracing)
   bucket/               every top-level file is the front door to the directory of the same name; read top down: a front door's docstring ends with a reading guide, each file one level down
     monad.clj  monad/   Bucket's Monad instance (`instance`, `monad-with`) + the extended ops bucket.clj calls; below it run (continue-with, call-step, skip, proceed?), combine (combine, grab-args, combine-args, invoke), recover, check, grab (pure's options)
+    types.clj           the types, as malli schemas in plain data: Bucket, LogEntry, ErrorEntry, Step, the option maps, ...; keyword-options, bucket-of. Public, so tools built on bucket use them in their own schemas
     opts.clj            keyword options, checked (keyword-args, check!, check-choice!): public, so tools built on bucket read options the same way
     util/               formatting (format), stdout/file output modes, print-part! and writing files, capturing printed lines (output), functions of entry vectors: pipeline, each, without (entries), JSON text (json), a namespace's functions (vars)
     core/
@@ -38,16 +39,17 @@ src/
       strategy.clj      :meta / :logs / :errors combining strategies
     error.clj  error/   error entries, printing, handle; shape (error functions: standard and its parts)
     export.clj export/  logs/errors/traces in standard formats: record (neutral records), span (call tree from :call markers), json-lines, ecs, otel/ (logs, traces, over encoding: what both share)
-    log.clj    log/     log entries, filters, size limits, printing, secrets; shape.clj (log functions: standard) over shape/parts (the parts it is built from) over line (one entry's text); limit.clj over limit/cut (cutting each kind of value) and limit/kept (the copy a log entry keeps); secret.clj over secret/ likely, hide, reveal, marked
+    log.clj    log/     log entries, filters, combining several buckets' logs (combine: log/combine, log/chronological), size limits, printing, secrets; shape.clj (log functions: standard) over shape/parts (the parts it is built from) over line (one entry's text); limit.clj over limit/cut (cutting each kind of value) and limit/kept (the copy a log entry keeps); secret.clj over secret/ likely, hide, reveal, marked
     meta.clj            meta printing
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
     spouts.clj spouts/  spill, path, pour-in, drain-*; destination (spill's options), path (the standard path function), emit (writing the parts), render (a part's text), pour-in (merging buckets), pour, print; extra (summarize, ...) and serialize
     wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, trace!, untrace!, with-tracing, fill; below it arguments (checking them), call (step's and trace's monads), trace (swapping vars), collect (fill's trace; below it collect/record, recording into the trace, and collect/returned, a call that returned a bucket), recorder (traced's options), entries (the data entries of a call), returning (what its returning: entry holds), snapshot (values copied, frozen, secrets redacted), capture (printed lines)
-test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions
+test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions; schema_check.clj checks every call against its type while the tests run
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers; bb.edn runs them
-  src/                  agent_config (connect agents to clojure-mcp), lib_tests (the test suite under babashka)
+  src/                  agent_config (connect agents to clojure-mcp), lib_tests (the test suite under babashka), types_sync (what is made from the types: their docstrings, clj-kondo config)
   test/                 their tests (bb test:bb)
+resources/              clj-kondo.exports/: the type config bb types:sync writes (shipped in the jar)
 build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`)
 .github/workflows/      test.yml (CI: flow-bucket's checks flow) and sync-skill.yml (mirrors plugin/)
 .github/flow/           the flows' starting contexts: checks.edn (the checks CI runs), sync-skill.edn (what the skill mirror copies)
@@ -140,7 +142,9 @@ Rules for the layout:
   `error-entry/caught`, which picks `:thrown` or `:invalid`), and a new
   misuse error is made with `error-entry/misuse`, so `recover`'s `:when`
   (and `error/reported?` etc.) can tell them apart.
-- Bucket depends on and recognises no validation library. `check` takes
+- Bucket depends on and recognises no validation library at runtime: its
+  types are malli schemas written as plain data (bucket.types), and malli
+  is only a test dependency. `check` takes
   any predicate (a library's validator included), and the only exceptions
   recorded as `:invalid` are those marked `:bucket.error/invalid true`.
   Don't add recognition of malli, spec or other libraries' exceptions:
@@ -263,6 +267,42 @@ construct, even if it is a few lines longer.
   functions are built from them), `compares?` (the log filters),
   `with-marker`. Config files (deps.edn) are the exception: repeating
   entries there is fine, so don't build aliases-of-aliases to dedupe them.
+
+### Types
+
+- Every function, private ones included, carries its type as
+  `{:malli/schema [:=> [:cat args...] ret]}` after its docstring, built
+  from bucket.types (referred by name: `[:=> [:cat Bucket Step
+  (keyword-options PassOptions)] Bucket]`). A type used by more than one
+  function, or one a user would name, goes in bucket.types; keyword options
+  are written as an options map type and given through `keyword-options`.
+- Types are plain data: bucket.types requires nothing, and no source file
+  requires malli.
+- The schemas are the one source; what is made from them is written by
+  `bb types:sync` (bb/src/types_sync.clj) and checked by `bb types:check`
+  (CI fails when it is stale). After changing a schema or adding a typed
+  function, run `bb types:sync`. It writes:
+  - the end of every type's docstring in bucket.types, from a `Type:`
+    line on: its schema as written, then every type it uses, all the way
+    down, with theirs, so hovering over a type's name (in a function's
+    schema, say) shows the whole type. Write only the text above `Type:`:
+    what the type is, key by key or choice by choice. Functions get no such
+    part: their `{:malli/schema}` already says it.
+  - `resources/clj-kondo.exports/io.github.stoating/bucket/config.edn`:
+    the function types as clj-kondo type config, so clj-kondo (lint, and
+    editors through clojure-lsp) flags a call that breaks one. bucket's
+    `.clj-kondo/config.edn` reads it; it ships in the jar, so projects
+    using bucket get the same warnings.
+- The tests check them: `test/schema_check.clj` instruments every typed
+  function before the suites run (`clojure -M:test`, `bb test:lib`), and a
+  call that breaks a type fails the test that made it. A test that misuses
+  bucket on purpose, to see bucket's own error, wraps that call in
+  `(misusing (fn [] ...))`, which turns clj-kondo's type checks off
+  there too (`.clj-kondo/config.edn`). Widen a type only when bucket really accepts
+  the value (as `:time` takes an Instant); otherwise fix the test's data, or
+  mark the misuse.
+- A schema must never realize a lazy value: type a sequence that may be
+  infinite as `seqable?`, not `[:sequential ...]`.
 
 ### Clojure idioms
 
@@ -436,8 +476,8 @@ bash, so they don't depend on the platform's shell.
      section and the skill (`SKILL.md` step 1,
      `references/instrumenting.md`). Bump the skill's version too (see Docs
      and tests).
-  2. Run every check (both test suites, `bb test:bb`, the docs check,
-     lint), then commit and tag the commit `v<version>`, locally. The
+  2. Run every check (both test suites, `bb test:bb`, `bb types:check`,
+     the docs check, lint), then commit and tag the commit `v<version>`, locally. The
      working tree must be clean: deploy builds whatever is in it.
   3. The maintainer deploys, in their own terminal (the token never goes
      through an agent): `clojure -T:build deploy` with `CLOJARS_USERNAME`
@@ -463,7 +503,7 @@ bash, so they don't depend on the platform's shell.
   version.
 - CI: `.github/workflows/test.yml` calls flow-bucket's reusable checks
   workflow on every push and pull request; the checks it runs (both test
-  suites, `bb test:bb`, the docs check, lint) are listed in
+  suites, `bb test:bb`, `bb types:check`, the docs check, lint) are listed in
   `.github/flow/checks.edn`. A new check is a line there. The flow pins the
   Clojure CLI and babashka to the versions in `devenv.lock`: when devenv
   updates them, set the new versions in `.github/flow/checks.edn`

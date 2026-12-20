@@ -25,8 +25,8 @@ Options come after `f`, in pairs:
 
 | Option | Default | What it does |
 |---|---|---|
-| `:meta` | `:merge` | How the arguments' metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:grab-args` | `:auto` | How arguments become buckets. `:auto` grabs each argument that isn't a bucket; `:never` requires buckets (anything else throws); `:always` grabs every argument, so a bucket reaches `f` as a value. |
+| `:meta-fn` | `merge` | How the arguments' metas combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
+| `:grab-if` | `(complement bucket?)` | Which arguments become buckets: a predicate called with each argument; the ones it accepts are grabbed, the rest must already be buckets. `(constantly false)` requires buckets; `(constantly true)` grabs buckets too, so `f` receives a bucket as its value. |
 | `:throw-if` | none | A predicate on the exception `f` throws: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through, as the plain monad's lift does. |
 | `:fn-name` | from `f` | The name shown in skip warnings, a non-blank string. By default `f`'s `:name` metadata, or a name rebuilt from its class. |
 | `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's lift: a new bucket with only the first failed argument's errors, no skip warning, and `f`'s result as the value as it is. Can't be combined with `:meta`. |
@@ -37,8 +37,10 @@ Options come after `f`, in pairs:
 this:
 
 1. **Make every argument a bucket.** Plain values are grabbed
-   (`:grab-args :auto`); `:never` insists on buckets, `:always` grabs
-   buckets too, so `f` receives them as values.
+   (the default `:grab-if`, `(complement b/bucket?)`). `:grab-if` is a
+   predicate on each argument: the ones it accepts are grabbed, the rest must
+   already be buckets. `(constantly false)` insists on buckets; `(constantly
+   true)` grabs buckets too, so `f` receives them as values.
 2. **Combine the argument buckets** into one: the result continues the
    *first* argument (same id and name), every argument's logs and errors
    are collected, and their metas merge.

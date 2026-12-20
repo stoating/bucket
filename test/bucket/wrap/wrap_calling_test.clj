@@ -51,12 +51,13 @@
       (is (= "args: []" (second (printed resp)))))))
 
 (deftest wrap-rejects-plain-values
-  (testing "with :grab-args :never, non-bucket arguments raise a helpful error"
-    (let [e (try (wrap/wrap {:grab-args :never} add (bucket/grab 1) 2) nil
+  (testing "with a :grab-if that accepts nothing, non-bucket arguments raise a helpful error"
+    (let [e (try (wrap/wrap {:grab-if (constantly false)} add (bucket/grab 1) 2) nil
                  (catch clojure.lang.ExceptionInfo e e))]
       (is (some? e))
       (is (= 1 (:index (ex-data e))))
-      (is (str/includes? (ex-message e) "bucket/grab")))))
+      (is (str/includes? (ex-message e) "bucket/grab"))
+      (is (str/includes? (ex-message e) "or pass a :grab-if that accepts them")))))
 
 (deftest wrap-uses-fn-name-metadata
   (testing ":name metadata overrides the class-derived name"
@@ -85,8 +86,8 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":fn-name must be a non-blank string"
                           (wrap/wrap {:fn-name :abs} Math/abs -1)))))
 
-(deftest wrap-grab-args
-  (testing ":auto (default) grabs plain values; buckets pass through"
+(deftest wrap-grab-if
+  (testing "the default grabs plain values; buckets pass through"
     (let [b4 (bucket/grab 4 :meta {:from :b4} :logs (log/log [] "four"))
           resp (wrap/wrap / 10 b4)]
       (is (= 5/2 (:value resp)))
@@ -105,17 +106,21 @@
       (is (= [(:id b) "n" 2] ((juxt :id :name :value) (wrap/wrap inc b))))))
   (testing "a failed bucket argument still short-circuits"
     (is (bucket/failed? (wrap/wrap inc (bucket/grab nil :errors ["x"])))))
-  (testing ":never requires buckets"
+  (testing "(constantly false) requires buckets"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: argument 1 is not a bucket"
-                          (wrap/wrap {:grab-args :never} inc 1)))
-    (is (= 2 (:value (wrap/wrap {:grab-args :never} inc (bucket/grab 1))))))
-  (testing ":always grabs buckets too, so f sees the bucket itself"
+                          (wrap/wrap {:grab-if (constantly false)} inc 1)))
+    (is (= 2 (:value (wrap/wrap {:grab-if (constantly false)} inc (bucket/grab 1))))))
+  (testing "only the arguments it accepts are grabbed; any other plain value is refused"
+    (is (= [nil] (:value (wrap/wrap {:grab-if nil?} vector nil))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: argument 2 is not a bucket"
+                          (wrap/wrap {:grab-if nil?} vector nil 1))))
+  (testing "(constantly true) grabs buckets too, so f sees the bucket itself"
     (let [b (bucket/grab 1 :name "n")
-          resp (wrap/wrap {:grab-args :always} (juxt :name :value) b)]
+          resp (wrap/wrap {:grab-if (constantly true)} (juxt :name :value) b)]
       (is (= ["n" 1] (:value resp)))
       (is (not= (:id b) (:id resp)))))
-  (testing "invalid modes and missing functions throw"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :grab-args :sometimes"
-                          (wrap/wrap {:grab-args :sometimes} inc 1)))
+  (testing "a :grab-if that isn't a function, and missing functions, throw"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: :grab-if must be a function of an argument, such as nil\?, got clojure.lang.Keyword"
+                          (wrap/wrap {:grab-if :sometimes} inc 1)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap: expected a function after the options map"
                           (wrap/wrap {:fn-name "f"} 1 2)))))

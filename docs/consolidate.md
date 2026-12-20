@@ -25,7 +25,7 @@ Options come after the bucket, in pairs:
 
 | Option | Default | What it does |
 |---|---|---|
-| `:meta` | `:merge` | How the outer and inner metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
+| `:meta-fn` | `merge` | How the outer and inner metas combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
 
 ## How `consolidate` works
 

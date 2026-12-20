@@ -11,6 +11,9 @@ decide what is printed of the logs.
 - `log/info`, `log/warning`, `log/error`, `log/log`: add a log entry to a
   bucket or to a vector of entries.
 - `log/filter`: keeps the entries that match.
+- `log/combine`, `log/chronological`: combine several buckets' logs (the
+  `:logs-fn` of `gather`, `pour-in`, `bucketize` and `wrap`).
+- `b/gather`: combines buckets into one.
 - `log/standard`, `log/pipeline`, `log/without`, `log/only`, `log/each`,
   `log/limited`, `log/note-passed`, `log/render`, `log/indented`: log functions and the
   parts they are made of.
@@ -25,6 +28,8 @@ decide what is printed of the logs.
 (log/log sink message & options)       ; => sink, with an entry appended
 (log/info sink message & options)      ; also log/debug, log/warning, log/error, log/critical
 (log/filter sink & criteria)           ; => sink, keeping the entries that match
+(log/combine & log-vectors)            ; => one log vector, in order, shared history once
+(log/chronological & log-vectors)      ; => log/combine, sorted by :time
 
 (log/standard & options)               ; => the standard log function
 (log/pipeline & parts)                 ; => one log function, the parts left to right
@@ -110,6 +115,27 @@ is a `[comparison target]` pair:
     :logs
     (->> (map :value)))
 ;; => ("slow response" "done")
+```
+
+## Combining buckets' logs
+
+When `gather`, `gather-with`, `pour-in`, `bucketize` or `wrap` combine
+several buckets, their `:logs-fn` is called with each bucket's log vector,
+in order. The default, `log/combine`, keeps them all, writing history the
+buckets share (entries from a bucket they both came from) once;
+`log/chronological` also sorts them by `:time`. Any function of the log
+vectors works, `log/filter` included:
+
+```clojure
+(let [early (b/grab 1 :logs [{:depth 0 :time 2 :level :info :value "second"}])
+      late (b/grab 2 :logs [{:depth 0 :time 1 :level :warning :value "first"}])]
+  [(->> (b/gather [early late]) :logs (map :value))                                    ;; log/combine: bucket order
+   (->> (b/gather [early late] :logs-fn log/chronological) :logs (map :value))         ;; sorted by :time
+   (->> (b/gather [early late]
+                  :logs-fn (fn [& logs] (log/filter (apply log/combine logs) :level [:gte :warning])))
+        :logs
+        (map :value))])
+;; => [("second" "first") ("first" "second") ("first")]
 ```
 
 ## What is recorded: recording functions

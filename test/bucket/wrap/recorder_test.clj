@@ -71,6 +71,6 @@
 
 (deftest result
   (let [grab (fn [value] (bucket/grab value))
-        returned (bucket/grab 1 :logs [{:depth 0 :value "own"}])]
+        returned (bucket/grab 1 :logs [{:depth 0 :time 0 :level :info :value "own"}])]
     (is (= returned (recorder/result grab returned)) "a bucket is kept, with its logs")
     (is (= 2 (:value (recorder/result grab 2))))))

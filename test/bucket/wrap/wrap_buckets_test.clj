@@ -62,4 +62,4 @@
           b2 (bucket/grab 2 :meta {:b 2})
           f (fn [x y] (bucket/grab (+ x y) :meta {:c 3}))]
       (is (= {:a 1 :b 2 :c 3} (:meta (wrap/wrap f b1 b2))))
-      (is (= {:a 1} (:meta (wrap/wrap {:meta :take-first} f b1 b2)))))))
+      (is (= {:a 1} (:meta (wrap/wrap {:meta-fn (fn [m & _] m)} f b1 b2)))))))

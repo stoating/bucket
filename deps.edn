@@ -2,7 +2,7 @@
         cheshire/cheshire           {:mvn/version "6.2.1"}
         org.clojure/clojure         {:mvn/version "1.12.8"}}
 
- :paths ["src"]
+ :paths ["src" "resources"]
 
  :aliases
  {:dev
@@ -34,6 +34,8 @@
 
   :test
   {:extra-paths ["test"]
-   :extra-deps {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
-   :main-opts ["-m" "cognitect.test-runner"
+   :extra-deps {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" :git/sha "dfb30dd"}
+                metosin/malli                        {:mvn/version "0.20.4"}}
+   ;; schema-check instruments every typed function, then runs the tests
+   :main-opts ["-m" "schema-check"
                "-d" "test"]}}}

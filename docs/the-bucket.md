@@ -60,7 +60,7 @@ The four kinds:
   code.
 
 They are all failures: any of them stops the steps after it. The kind
-matters when you handle them: `recover`'s `:when` option, with
+matters when you handle them: `recover`'s `:recover-if` option, with
 `error/reported?`, `error/thrown?`, `error/invalid?` or `error/misuse?`, recovers from the
 expected failures without hiding the bugs (see [`recover`](recover.md)).
 
@@ -116,24 +116,25 @@ option, an invalid strategy, a non-bucket where a bucket is required.
 
 ## Combining meta
 
-`pass`, `consolidate`, `gather`, `gather-with`, `bucketize` and `wrap` take
-a `:meta` option that says how the meta of the buckets involved combines.
+`pass`, `consolidate`, `recover`, `gather`, `gather-with`, `bucketize`,
+`wrap` and `pour-in` take a `:meta-fn` option: a function called with the
+metas of the buckets involved, in order (for `pass`: the incoming bucket's,
+then the step's), returning the combined meta. The default is
+`clojure.core/merge`, so later buckets win on conflicting keys.
 
-| `:meta` | Result |
+| `:meta-fn` | Result |
 |---|---|
-| `:merge` (default) | all merged, later buckets win on conflicting keys |
-| `:take-first` | the first bucket's meta (for `pass`: the incoming bucket) |
-| `:take-last` | the last bucket's meta (for `pass`: the step's) |
-| `[:take-if pred]` | the first meta satisfying `pred` |
-| `(fn [metas] ...)` | whatever the function returns |
+| `merge` (default) | all merged, later buckets win on conflicting keys |
+| `(fn [m & _] m)` | the first bucket's meta |
+| `(fn [& ms] (last ms))` | the last bucket's meta |
 
-`pour-in` also takes `:snapshot`, which keeps the poured-in bucket's meta
-under `:previous-buckets`.
+`pour-in` also takes `:snapshot? true`, which keeps the poured-in bucket's
+meta apart, under `:previous-buckets`.
 
 ```clojure
 (-> [(b/grab 1 :meta {:source "import"})
      (b/grab 2 :meta {:trace-id "t-1" :source "api"})]
-    (b/gather :meta [:take-if :trace-id])        ;; a new bucket; the first meta with a :trace-id
+    (b/gather :meta-fn (fn [& metas] (first (filter :trace-id metas))))  ;; the first meta with a :trace-id
     :meta)
 ;; => {:trace-id "t-1", :source "api"}
 ```

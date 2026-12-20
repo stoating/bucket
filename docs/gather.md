@@ -27,9 +27,9 @@ Options come after the buckets, in pairs:
 
 | Option | Default | What it does |
 |---|---|---|
-| `:logs` | `:concat` | How the logs combine: `:concat` (in bucket order), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, or a function. |
-| `:meta` | `:merge` | How the metas combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:errors` | `:collect` | How the errors combine: `:collect` (all of them), `:take-first`, or a function. |
+| `:logs-fn` | `log/combine` | How the logs combine: a function called with each bucket's log vector, in order. `log/combine` keeps them all in bucket order, shared history once; `log/chronological` sorts them by `:time`; `(constantly [])` drops them. |
+| `:meta-fn` | `merge` | How the metas combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
+| `:errors-fn` | `concat` | How the errors combine: a function called with each bucket's error vector, in order. `concat` keeps all of them; `(fn [& es] (first (filter seq es)))` only the first failing bucket's. |
 | `:fail-fast?` | `false` | `true` behaves exactly like the plain monad's sequence: stop at the first failed bucket, whose errors the result carries, with the logs before it and a nil value. Can't be combined with `:logs`, `:meta` or `:errors`. |
 
 ## How `gather` works
@@ -47,9 +47,9 @@ combine:
 
 | Option | Choices |
 |---|---|
-| `:logs` | `:concat` (default), `:chronological`, `:take-first`, `:take-last`, `:drop`, `[:keep-if pred]`, a function |
-| `:meta` | `:merge` (default), `:take-first`, `:take-last`, `[:take-if pred]`, a function |
-| `:errors` | `:collect` (default), `:take-first`, a function |
+| `:logs-fn` | `log/combine` (default), `log/chronological`, or any function of the log vectors, in order |
+| `:meta-fn` | `merge` (default), or any function of the metas, in order |
+| `:errors-fn` | `concat` (default), or any function of the error vectors, in order |
 | `:fail-fast?` | `false` (default), or `true`: stop at the first failed bucket, exactly like the plain monad's sequence (below); the result carries its errors, the logs before it and a nil value. Can't be combined with the three above |
 
 ## The monad underneath

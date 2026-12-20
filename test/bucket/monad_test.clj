@@ -230,9 +230,9 @@
 
 (deftest recover-options
   (let [failed (monad/pure nil :errors ["a"])]
-    (is (type/bucket? (monad/recover failed (fn [_] (monad/pure 1)) {:meta :merge :when map?})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: :when must be a function"
-                          (monad/recover failed (fn [_] (monad/pure 1)) {:when 3})))
+    (is (type/bucket? (monad/recover failed (fn [_] (monad/pure 1)) {:meta-fn merge :recover-if map?})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: :recover-if must be a function"
+                          (monad/recover failed (fn [_] (monad/pure 1)) {:recover-if 3})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: unknown option :only"
                           (monad/recover failed (fn [_] (monad/pure 1)) {:only map?})))))
 

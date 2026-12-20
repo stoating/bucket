@@ -24,8 +24,7 @@
    (extend-protocol bucket.spouts.pour/Pour
      my.app.Money
      (pour-value [from to] (money+ from to)))
-   ```"
-  (:require [bucket.core.strategy :as strategy]))
+   ```")
 
 (defprotocol Pour
   "How :type :auto combines a from-value with a to-value, by the from-value's type. Extend it for yours."
@@ -76,16 +75,10 @@
             :gather [from to]
             :drop to)))
 
-(defn snapshot-meta
-  "The to-bucket's meta, with the from-bucket's under :previous-buckets {from-id from-meta}."
-  [from-bucket to-bucket]
-  (-> (or (:meta to-bucket) {})
-      (update :previous-buckets (fnil conj [])
-              {(:id from-bucket) (or (:meta from-bucket) {})})))
-
-(defn combine-meta
-  "The poured bucket's meta: :snapshot, or a :meta strategy over [from-meta to-meta]."
-  [strategy from-bucket to-bucket]
-  (if (= :snapshot strategy)
-    (snapshot-meta from-bucket to-bucket)
-    (strategy/combine-meta strategy [(:meta from-bucket) (:meta to-bucket)])))
+(defn snapshot
+  "The :meta-fn :snapshot? true stands for: to's meta, with `from-bucket`'s
+   added under :previous-buckets {from-id from-meta}."
+  [from-bucket]
+  (fn [_from-meta to-meta]
+    (update to-meta :previous-buckets (fnil conj [])
+            {(:id from-bucket) (or (:meta from-bucket) {})})))

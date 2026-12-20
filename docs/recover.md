@@ -31,15 +31,15 @@ pairs:
 
 | Option | Default | What it does |
 |---|---|---|
-| `:meta` | `:merge` | How the bucket's meta and the handler's bucket's combine: `:merge` (later meta wins), `:take-first`, `:take-last`, `[:take-if pred]` (the first meta `pred` accepts), or a function of the vector of metas. |
-| `:when` | any error | A predicate on one error entry, such as `error/reported?`, `error/thrown?`, `error/invalid?` or `error/misuse?`. The handler is only called when it accepts every error; otherwise the bucket stays failed. |
+| `:meta-fn` | `merge` | How the bucket's meta and the handler's bucket's combine: a function called with the metas in order, returning the combined meta. `merge` lets later metas win; `(fn [m & _] m)` keeps the first. |
+| `:recover-if` | `(constantly true)`: any error | A predicate on one error entry, such as `error/reported?`, `error/thrown?`, `error/invalid?` or `error/misuse?`. The handler is only called when it accepts every error; otherwise the bucket stays failed. |
 
 ## How `recover` works
 
 1. **No errors?** The bucket is returned untouched; `handler` isn't called.
-2. **Check `:when`.** With `:when pred`, the handler is only called when
+2. **Check `:recover-if`.** With `:recover-if pred`, the handler is only called when
    `pred` accepts every error entry. If any error doesn't match, the bucket
-   is returned as it is, still failed. Without `:when`, every error is
+   is returned as it is, still failed. Without `:recover-if`, every error is
    recovered from.
 3. **Call `(handler errors)`** with the bucket's errors vector, with a
    safety net.
@@ -48,7 +48,7 @@ pairs:
    one replaces them), and its logs are added. When the result is a
    success, an `:info` line records what was recovered from:
    `recovered from 1 error: ...`. The id, name and earlier logs are kept.
-5. If the handler or the `:when` predicate throws, or the handler returns
+5. If the handler or the `:recover-if` predicate throws, or the handler returns
    something that isn't a bucket, the original errors are kept and that
    problem is added to them.
 
@@ -101,7 +101,7 @@ that Ann's account was created before the batch failed.
 The value is the same `[]`, but the bucket still tells the story: the
 trace up to the exception, then the line saying what was recovered from.
 
-Recovering from everything hides failures you didn't expect. `:when`
+Recovering from everything hides failures you didn't expect. `:recover-if`
 picks the errors to recover from; any other error leaves the bucket failed:
 
 ```clojure
@@ -111,7 +111,7 @@ picks the errors to recover from; any other error leaves the bucket failed:
 (defn register-adults-or-none [users]
   (-> (wrap legacy/register-all users)       ;; call register-all: a new bucket with the result and trace
       (b/recover (fn [_errors] (b/grab []))  ;; failed on a user under 18: pour [] in instead
-                 :when under-age?)))         ;; any other error: the bucket stays failed
+                 :recover-if under-age?)))         ;; any other error: the bucket stays failed
 
 (-> (register-adults-or-none [bob])  ;; a missing email, not a user under 18
     (spouts/spill))     ;; print the bucket; return its value
@@ -145,7 +145,7 @@ Fall back to a second source and keep going:
 (defn check-email-with-fallback [user]
   (b/recover (signup/check-email user)                   ;; check it the usual way
              (fn [_errors] (email-from-directory user))  ;; if that failed, look in the old directory
-             :when error/reported?))                     ;; but only when check-email reported the failure
+             :recover-if error/reported?))                     ;; but only when check-email reported the failure
 
 (-> (b/grab bob)                        ;; a new bucket holding Bob
     (b/pass check-email-with-fallback)  ;; run check-email-with-fallback on the contents (no email, so the directory); pour its result and logs in
@@ -163,7 +163,7 @@ Fall back to a second source and keep going:
 `signup/check-email` reports a missing email as an error, so its entry's
 `:kind` is `:reported` and the directory is tried. Had the check thrown
 instead (a bug, a server down), the error would be `:thrown`, and
-`:when error/reported?` would leave it a failure instead of quietly
+`:recover-if error/reported?` would leave it a failure instead of quietly
 carrying on with an old address:
 
 ```clojure
@@ -173,7 +173,7 @@ carrying on with an old address:
 (-> (b/grab bob)                                          ;; a new bucket holding Bob
     (b/pass broken-check)                                 ;; the step throws: this bucket fails with a :thrown error
     (b/recover (fn [_errors] (email-from-directory bob))  ;; not a reported failure, so the handler isn't called
-               :when error/reported?)                     ;; the same bucket, still failed
+               :recover-if error/reported?)                     ;; the same bucket, still failed
     (spouts/spill))                          ;; print the bucket; return its value
 ;; => nil
 ;; prints:

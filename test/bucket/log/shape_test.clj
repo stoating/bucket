@@ -6,12 +6,12 @@
 
 (def ^:private call
   "The entries of a call of f returning to g, as wrap records them."
-  [{:kind :enter :fn "f" :depth 1 :level :info :value nil}
-   {:kind :args :fn "f" :depth 2 :level :info :value [1 (vec (range 10))]}
-   {:kind :output :fn "f" :depth 2 :level :info :value "a line"}
-   {:kind :return :fn "f" :depth 2 :level :info :value {:a 1} :passed? true}
-   {:kind :exit :fn "f" :caller "g" :depth 1 :level :info :value nil}
-   {:depth 1 :level :warning :value "your own"}])
+  [{:kind :enter :fn "f" :depth 1 :time 0 :level :info :value nil}
+   {:kind :args :fn "f" :depth 2 :time 0 :level :info :value [1 (vec (range 10))]}
+   {:kind :output :fn "f" :depth 2 :time 0 :level :info :value "a line"}
+   {:kind :return :fn "f" :depth 2 :time 0 :level :info :value {:a 1} :passed? true}
+   {:kind :exit :fn "f" :caller "g" :depth 1 :time 0 :level :info :value nil}
+   {:depth 1 :time 0 :level :warning :value "your own"}])
 
 (defn- messages [log-fn]
   (mapv :value (log-fn call)))
