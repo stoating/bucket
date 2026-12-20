@@ -1,16 +1,17 @@
 (ns bucket.log.shape.parts-test
   (:require [bucket.log.shape.parts :as parts]
             [bucket.util.entries :as entries]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private call
   "The entries of a call of f returning to g, as wrap records them."
-  [{:kind :enter :fn "f" :depth 1 :level :info :value nil}
-   {:kind :args :fn "f" :depth 2 :level :info :value [1 (vec (range 10))]}
-   {:kind :output :fn "f" :depth 2 :level :info :value "a line"}
-   {:kind :return :fn "f" :depth 2 :level :info :value {:a 1} :passed? true}
-   {:kind :exit :fn "f" :caller "g" :depth 1 :level :info :value nil}
-   {:depth 1 :level :warning :value "your own"}])
+  [{:kind :enter :fn "f" :depth 1 :time 0 :level :info :value nil}
+   {:kind :args :fn "f" :depth 2 :time 0 :level :info :value [1 (vec (range 10))]}
+   {:kind :output :fn "f" :depth 2 :time 0 :level :info :value "a line"}
+   {:kind :return :fn "f" :depth 2 :time 0 :level :info :value {:a 1} :passed? true}
+   {:kind :exit :fn "f" :caller "g" :depth 1 :time 0 :level :info :value nil}
+   {:depth 1 :time 0 :level :warning :value "your own"}])
 
 (defn- messages [log-fn]
   (mapv :value (log-fn call)))
@@ -18,12 +19,12 @@
 (deftest without
   (is (= [:enter :output :exit nil] (mapv :kind ((parts/without :args :return) call))))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/without: invalid :kind :arg"
-                        (parts/without :arg))))
+                        (misusing (fn [] (parts/without :arg))))))
 
 (deftest only
   (is (= ["your own"] (messages (parts/only :level [:gte :warning]))))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/only: unknown option :lvl"
-                        (parts/only :lvl [:gte :warning]))))
+                        (misusing (fn [] (parts/only :lvl [:gte :warning]))))))
 
 (deftest note-passed
   (is (= parts/passing-note (:note (nth (parts/note-passed call) 3))))
@@ -44,7 +45,7 @@
                :limits))))
   (testing "checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/limited: invalid :kind :exit"
-                          (parts/limited :exit {})))
+                          (misusing (fn [] (parts/limited :exit {})))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/limited :limits: unknown option :max-itemz"
                           (parts/limited {:max-itemz 2})))))
 
@@ -55,6 +56,6 @@
       (is (= :enter (:kind (first rendered)))))))
 
 (deftest indented
-  (is (= [8 0] (map :indent ((parts/indented 4) [{:depth 2} {}]))))
+  (is (= [8 0] (map :indent ((parts/indented 4) [{:depth 2 :time 0 :level :info :value nil} {:depth 0 :time 0 :level :info :value nil}]))))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/indented: the spacing must be a non-negative integer"
-                        (parts/indented -1))))
+                        (misusing (fn [] (parts/indented -1))))))

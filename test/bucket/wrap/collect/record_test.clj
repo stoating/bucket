@@ -4,11 +4,11 @@
             [bucket.wrap.collect.record :as record]
             [bucket.wrap.entries :as entries]
             [clojure.test :refer [deftest is]]
-            [test-helpers :refer [printed-logs]]))
+            [test-helpers :refer [fill-trace place printed-logs]]))
 
 (deftest first-sighting!
   (let [first-sighting! @#'record/first-sighting!
-        trace {:seen (atom #{})}
+        trace (fill-trace {})
         t (Exception. "x")]
     (is (true? (first-sighting! trace t)))
     (is (false? (first-sighting! trace t)) "the same throwable is reported once")))
@@ -18,17 +18,17 @@
   (is (= "IllegalStateException" (@#'record/throw-text (IllegalStateException.)))))
 
 (deftest record!
-  (let [trace {:logs (atom [])}]
+  (let [trace (fill-trace {})]
     (record/record! trace {:depth 4 :value "x" :kind :output :fn "f"})
     (is (= [[4 :info "x" :output "f"]]
            (map (juxt :depth :level :value :kind :fn) @(:logs trace))))))
 
 (deftest record-throw!
-  (let [trace {:logs (atom []) :seen (atom #{})}
-        place {:call-depth 4 :body-depth 5 :caller "g"}
+  (let [trace (fill-trace {})
+        place (place {:call-depth 4 :body-depth 5 :caller "g"})
         boom (ex-info "no" {})]
     (record/record-throw! trace place "f" boom)
-    (record/record-throw! trace (dissoc place :caller) "h" boom)
+    (record/record-throw! trace (assoc place :caller nil) "h" boom)
     (is (= [[5 :error "threw ExceptionInfo: no" nil nil nil]
             [4 :info nil "g" true {:event :exit :fn "f" :error "ExceptionInfo: no"}]
             [4 :info nil nil true {:event :exit :fn "h" :error "ExceptionInfo: no"}]]
@@ -36,7 +36,7 @@
         "what was thrown is said once, where it was thrown; every call it leaves says so")))
 
 (deftest record-value!
-  (let [trace {:logs (atom []) :record-fn (bucket.record/standard :limits {:realize :all})}]
+  (let [trace (fill-trace {:record-fn (bucket.record/standard :limits {:realize :all})})]
     (record/record-value! trace (entries/raw-entry :args 1 "f" [1 {:pw "p"}]))
     (record/record-value! trace (entries/raw-entry :args 1 "f" [(map (fn [_] (throw (ex-info "lazy" {}))) [1])]))
     (is (= [[:args "f" [1 {:pw '<redacted>}] nil]
@@ -46,8 +46,8 @@
 
 (deftest return-entry
   (let [handed [1]
-        place {:body-depth 1 :returned-inside (atom handed)}
-        trace {:logs (atom [])}
+        place (place {:returned-inside (atom handed)})
+        trace (fill-trace {})
         entries [(record/return-entry trace place "f" nil handed)
                  (record/return-entry trace place "f" count [1])
                  (record/return-entry trace place "f" (fn [_] (throw (ex-info "no" {}))) 1)]]

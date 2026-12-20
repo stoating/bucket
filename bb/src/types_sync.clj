@@ -10,7 +10,6 @@
    bb types:sync writes both; bb types:check fails when either is stale."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [clojure.walk :as walk]
             [rewrite-clj.node :as n]
             [rewrite-clj.parser :as p]
             [rewrite-clj.zip :as z]))
@@ -139,19 +138,43 @@
     args
     (conj (vec (take-while (complement rest-arg?) args)) {:op :rest :spec :any})))
 
+(defn kondo-arity
+  "An arity as clj-kondo reads it. A varargs arity keeps its first
+   :min-arity arguments, then takes any: malli gives keyword options it
+   can't express (an options map, or pairs) as one argument."
+  [k arity]
+  (if (= :varargs k)
+    (update arity :args (fn [args]
+                          (conj (vec (take (:min-arity arity) (remove rest-arg? args)))
+                                {:op :rest :spec :any})))
+    (update arity :args kondo-args)))
+
+(defn ifn-types
+  "`x` with each function type :fn as :ifn (bucket calls vars and keywords
+   too); a map's keys are left alone, so an entry's :fn key stays."
+  [x]
+  (cond
+    (= :fn x) :ifn
+    (map? x) (reduce-kv (fn [m k v] (assoc m k (ifn-types v))) x x)
+    (vector? x) (mapv ifn-types x)
+    (seq? x) (map ifn-types x)
+    :else x))
+
 (defn kondo-types
-  "malli's clj-kondo `config`, with a function type :ifn (bucket calls vars
-   and keywords too) and each argument list one clj-kondo can read."
+  "malli's clj-kondo `config`, with a function type :ifn and each argument
+   list one clj-kondo can read."
   [config]
-  (let [fixed (walk/postwalk (fn [x] (if (= :fn x) :ifn x)) config)]
+  (let [fixed (ifn-types config)]
     (update-in fixed [:linters :type-mismatch :namespaces]
                (fn [namespaces]
                  (update-vals namespaces
                               (fn [functions]
                                 (update-vals functions
                                              (fn [function]
-                                               (update function :arities update-vals
-                                                       (fn [arity] (update arity :args kondo-args)))))))))))
+                                               (update function :arities
+                                                       (fn [arities]
+                                                         (reduce-kv (fn [m k arity] (assoc m k (kondo-arity k arity)))
+                                                                    arities arities)))))))))))
 
 (defn kondo-config
   "clj-kondo's type config, made by malli from every function's {:malli/schema}."

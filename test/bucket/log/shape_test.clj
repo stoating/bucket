@@ -2,6 +2,7 @@
   (:require [bucket :as bucket]
             [bucket.log.shape :as shape]
             [bucket.log.shape.parts :as parts]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private call
@@ -46,10 +47,10 @@
     (is (= "args: [1 #]" (nth (messages (shape/standard :limits {:args {:max-depth 1}})) 1)))))
 
 (deftest standard-spacing
-  (is (= [0 2] (map :indent ((shape/standard :spacing 2) [{:depth 0 :value "a"} {:depth 1 :value "b"}]))))
-  (is (= [0 4] (map :indent ((shape/standard) [{:depth 0 :value "a"} {:depth 1 :value "b"}]))) "4 by default")
+  (is (= [0 2] (map :indent ((shape/standard :spacing 2) [{:depth 0 :time 0 :level :info :value "a"} {:depth 1 :time 0 :level :info :value "b"}]))))
+  (is (= [0 4] (map :indent ((shape/standard) [{:depth 0 :time 0 :level :info :value "a"} {:depth 1 :time 0 :level :info :value "b"}]))) "4 by default")
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/standard: :spacing must be a non-negative integer"
-                        (shape/standard :spacing "2"))))
+                        (misusing (fn [] (shape/standard :spacing "2"))))))
 
 (deftest check-log-fn!
   (is (nil? (shape/check-log-fn! "spill" nil)))

@@ -16,10 +16,13 @@
   (is (= {:a 1} (strategy/combine-meta (fn [m & _] m) [{:a 1} {:b 2}])))
   (is (= {} (strategy/combine-meta merge [])) "always a map"))
 
+(defn- entry [value]
+  {:depth 0 :time 0 :level :info :value value})
+
 (deftest combine-logs-test
-  (is (= [{:value 1} {:value 2}] (strategy/combine-logs (:logs-fn strategy/defaults) [[{:value 1}] [{:value 1} {:value 2}]]))
+  (is (= [(entry 1) (entry 2)] (strategy/combine-logs (:logs-fn strategy/defaults) [[(entry 1)] [(entry 1) (entry 2)]]))
       "the default keeps shared history once")
-  (is (= [] (strategy/combine-logs (constantly nil) [[{:value 1}]])) "always a vector"))
+  (is (= [] (strategy/combine-logs (constantly nil) [[(entry 1)]])) "always a vector"))
 
 (deftest combine-errors-test
   (is (= [{:kind :reported} {:kind :thrown}] (strategy/combine-errors concat [[{:kind :reported}] [] [{:kind :thrown}]])))

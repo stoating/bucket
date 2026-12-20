@@ -1,7 +1,8 @@
 (ns bucket.log.entry
   "Creating log entries and appending them to a log sink (a log vector or a
    bucket, see `logs-of`). bucket.log is the public front door."
-  (:require [bucket.log.secret :as secret]
+  (:require [bucket.types :refer [CallMarker Level LogEntry LogSink Logs keyword-options]]
+            [bucket.log.secret :as secret]
             [clojure.string :as str]
             [bucket.opts :as opts])
   (:import [java.time Instant]))
@@ -16,6 +17,7 @@
 
 (defn exit-message
   "The <-- line for leaving `fname`: <-- f, <-- f (caller), <-- f (caller, threw)."
+  {:malli/schema [:=> [:cat :string [:maybe :string] :any] :string]}
   [fname caller threw?]
   (let [notes (cond-> []
                 caller (conj caller)
@@ -25,11 +27,13 @@
 
 (defn- opens-call?
   "Is `entry` the --> line of a traced call (its :call marker is :enter)?"
+  {:malli/schema [:=> [:cat LogEntry] :boolean]}
   [entry]
   (= :enter (get-in entry [:call :event])))
 
 (defn next-depth
   "Nesting level for the next entry of `logs`: the last entry's, one deeper after a --> line."
+  {:malli/schema [:=> [:cat Logs] nat-int?]}
   [logs]
   (let [last-entry (peek logs)]
     (cond
@@ -39,6 +43,9 @@
 
 (defn call-marker
   "The :call of a traced call's first or last entry, {:event :fn :error}, read by bucket.export.span."
+  {:malli/schema [:function
+                 [:=> [:cat [:enum :enter :exit] :string] CallMarker]
+                 [:=> [:cat [:enum :enter :exit] :string [:maybe :string]] CallMarker]]}
   ([event fname]
    {:event event :fn fname})
   ([event fname error]
@@ -55,6 +62,7 @@
 
 (defn- set-keys
   "The entries of map `m` for `ks` whose values are set: not nil or false."
+  {:malli/schema [:=> [:cat :map [:sequential :keyword]] :map]}
   [m ks]
   (->> (select-keys m ks)
        (filter val)
@@ -62,6 +70,7 @@
 
 (defn- hide-revealed
   "`value` with the revealed secrets hidden, when it is a string."
+  {:malli/schema [:=> [:cat :any] :any]}
   [value]
   (if (and (string? value) (seq secret/*revealed*))
     (secret/scrub value)
@@ -70,6 +79,10 @@
 (defn make
   "A log entry for message `value` (:level, :depth), revealed secrets
    hidden: {:depth :time :level :value}. Unknown options throw."
+  {:malli/schema [:=> [:cat :any (keyword-options [:map
+                                                [:level {:optional true} [:maybe Level]]
+                                                [:depth {:optional true} [:maybe nat-int?]]])]
+                  LogEntry]}
   [value & args]
   (let [{:keys [level depth] :as options} (opts/keyword-args "log-entry/make" args)]
     (opts/check! "log-entry/make" #{:level :depth} (or options {}))
@@ -80,12 +93,14 @@
 
 (defn logs-of
   "The log entries of `sink` as a vector: a log vector, a bucket, or nil."
+  {:malli/schema [:=> [:cat LogSink] Logs]}
   [sink]
   (let [logs (if (map? sink) (:logs sink) sink)]
     (if (sequential? logs) (vec logs) [])))
 
 (defn with-logs
   "`sink` holding `logs`: a bucket with its :logs replaced, else the logs."
+  {:malli/schema [:=> [:cat LogSink [:sequential LogEntry]] LogSink]}
   [sink logs]
   (if (map? sink)
     (assoc sink :logs logs)
@@ -94,6 +109,13 @@
 (defn append
   "`sink` with an entry built from `opts` (:value, :level, :depth, :call,
    :check-secrets? and the `recorded-keys` that are set) appended."
+  {:malli/schema [:=> [:cat LogSink [:map
+                                  [:value :any]
+                                  [:level {:optional true} [:maybe Level]]
+                                  [:depth {:optional true} [:maybe nat-int?]]
+                                  [:check-secrets? {:optional true} [:maybe :boolean]]
+                                  [:call {:optional true} [:maybe CallMarker]]]]
+                  LogSink]}
   [sink {:keys [value level depth check-secrets? call] :as options}]
   (let [logs (logs-of sink)
         actual-depth (or depth (next-depth logs))

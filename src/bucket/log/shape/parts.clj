@@ -4,7 +4,8 @@
    (`note-passed`), size limits (`limited`), and rendering (`render`,
    `indented`). bucket.log.shape's `standard` puts them together; the text
    of each line is made in bucket.log.line."
-  (:require [bucket.log.filter :as filter]
+  (:require [bucket.types :refer [FilterCriteria LimitsOverride LogFn RecordedKind keyword-options]]
+            [bucket.log.filter :as filter]
             [bucket.log.limit :as limit]
             [bucket.log.line :as line]
             [bucket.util.entries :as entries :refer [each]]
@@ -16,11 +17,13 @@
 
 (defn without
   "A log function leaving out the entries of `kinds`: (without :args :return)."
+  {:malli/schema [:=> [:cat [:* RecordedKind]] LogFn]}
   [& left-out]
   (entries/without "log/without" kinds left-out))
 
 (defn only
   "bucket.log/only: keep the entries meeting every criterion."
+  {:malli/schema [:=> [:cat (keyword-options FilterCriteria)] LogFn]}
   [& args]
   (let [criteria (opts/keyword-args "log/only" args)]
     (filter/check-criteria! "log/only" criteria)
@@ -44,6 +47,9 @@
 
 (defn limited
   "bucket.log/limited: cut args: and returning: values (or only `kind`'s) to `limits`."
+  {:malli/schema [:function
+                 [:=> [:cat LimitsOverride] LogFn]
+                 [:=> [:cat [:maybe [:enum :args :return]] LimitsOverride] LogFn]]}
   ([limits] (limited nil limits))
   ([kind limits]
    (when kind (opts/check-choice! "log/limited" :kind limited-kinds kind))
@@ -61,6 +67,7 @@
 
 (defn indented
   "bucket.log/indented: each entry's :indent, `spacing` spaces per :depth."
+  {:malli/schema [:=> [:cat nat-int?] LogFn]}
   [spacing]
   (when-not (nat-int? spacing)
     (throw (ex-info (str "log/indented: the spacing must be a non-negative integer (spaces per nesting level), got "

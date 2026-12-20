@@ -9,7 +9,8 @@
 
    What is printed of the errors is chosen by an error function (`standard`
    and its parts, see bucket.error.shape), handle's and spill's :error-fn."
-  (:require [bucket.opts :as opts]
+  (:require [bucket.types :refer [ErrorEntry ErrorFn ErrorKind ErrorSink ErrorStandardOptions ErrorValue HandleOptions MaxFrames keyword-options]]
+            [bucket.opts :as opts]
             [bucket.error.entry :as entry]
             [bucket.error.print :as print]
             [bucket.error.shape :as shape]
@@ -35,6 +36,7 @@
      frames of each stack trace). Secrets the errors hide stay hidden
      whatever it returns. Leaving every error out prints nothing;
      :error-exit still applies"
+  {:malli/schema [:=> [:cat ErrorSink (keyword-options HandleOptions)] :nil]}
   [sink & args]
   (let [{:keys [error-exit format error-fn] :or {format :text} :as options} (opts/keyword-args "error/handle" args)]
     (output/check-options! "error/handle" #{:error-exit :format :error-fn} options)
@@ -50,35 +52,41 @@
   "The standard error function: each error with at most :max-frames frames
    of its stack trace printed (default 5; :all for every frame). Example:
    (spill b :error-fn (error/standard :max-frames :all))."
+  {:malli/schema [:=> [:cat (keyword-options ErrorStandardOptions)] ErrorFn]}
   [& options]
   (apply shape/standard options))
 
 (defn pipeline
   "One error function from `parts`, run left to right:
    (error/pipeline (error/without :misuse) (error/standard))."
+  {:malli/schema [:=> [:cat [:* ErrorFn]] ErrorFn]}
   [& parts]
   (apply entries/pipeline parts))
 
 (defn each
   "An error function from `f`, a function of one error entry returning the
    entry to print, or nil to leave it out."
+  {:malli/schema [:=> [:cat [:=> [:cat ErrorEntry] [:maybe ErrorValue]]] ErrorFn]}
   [f]
   (entries/each f))
 
 (defn without
   "An error function leaving out the errors of `kinds` (:reported, :thrown,
    :invalid, :misuse)."
+  {:malli/schema [:=> [:cat [:* ErrorKind]] ErrorFn]}
   [& kinds]
   (apply shape/without kinds))
 
 (defn frames
   "An error function printing at most `max-frames` frames of each stack
    trace, or every frame for :all."
+  {:malli/schema [:=> [:cat MaxFrames] ErrorFn]}
   [max-frames]
   (shape/frames max-frames))
 
 (defn ?
   "True when the sink (error vector or bucket) has any errors."
+  {:malli/schema [:=> [:cat ErrorSink] :boolean]}
   [sink]
   (->> sink
        entry/errors-of
@@ -88,12 +96,14 @@
 (defn reported?
   "True when the error `entry` is a failure your code reported: a message,
    a map or data given to grab's :errors or to fail. Its :kind is :reported."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (entry/reported? entry))
 
 (defn thrown?
   "True when the error `entry` is an exception thrown inside a step and
    caught by bucket. Its :kind is :thrown."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (entry/thrown? entry))
 
@@ -101,6 +111,7 @@
   "True when the error `entry` is a value that failed validation: a
    bucket/check that said no, or a caught exception whose ex-data has
    :bucket.error/invalid true. Its :kind is :invalid."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (entry/invalid? entry))
 
@@ -108,5 +119,6 @@
   "True when the error `entry` is bucket reporting a mistake in how it was
    called, such as a step returning a plain value instead of a bucket. Its
    :kind is :misuse."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (entry/misuse? entry))

@@ -9,6 +9,7 @@
 
 (defn- value-option-message
   "The error message for a :value option: the value is pure's first argument."
+  {:malli/schema [:=> [:cat :any] :string]}
   [value]
   (str "grab: the value is the first argument, not a :value option. "
        "Write (grab x :meta ...), not (grab " (pr-str value) " :value x ...)"))
@@ -19,6 +20,7 @@
 
 (defn- lone-map-message
   "The error for a lone map after grab's value: options, or (grab nil :meta {...})?"
+  {:malli/schema [:=> [:cat :any] :string]}
   [value]
   (str "grab: options after the value come in key/value pairs, got one map after "
        (if (keyword? value) (pr-str value) "the value")
@@ -26,6 +28,7 @@
 
 (defn options-map
   "The keyword options after pure's `value` as a map; throws when unpaired or given :value."
+  {:malli/schema [:=> [:cat :any [:maybe [:sequential :any]]] :map]}
   [value options]
   (when (opts/lone-map? options)
     (throw (ex-info (lone-map-message value) {:fn "grab"})))

@@ -1,9 +1,11 @@
 (ns bucket.error.shape-test
-  (:require [bucket.error :as error]
+  (:require [bucket :as bucket]
+            [bucket.error :as error]
             [bucket.error.entry :as entry]
             [bucket.error.shape :as shape]
             [bucket.log.secret :as secret]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
             [bucket.util.entries :as entries]))
 
@@ -19,7 +21,7 @@
 (deftest without
   (is (= [:thrown] (map :kind ((error/without :misuse) errors))))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/without: invalid :kind :oops"
-                        (error/without :oops))))
+                        (misusing (fn [] (error/without :oops))))))
 
 (deftest frames
   (is (= [3 3] (map ::entry/max-frames ((error/frames 3) errors))))
@@ -33,9 +35,9 @@
     (is (= [nil nil] (map ::entry/max-frames ((error/standard :max-frames :all) errors)))))
   (testing "checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/standard: :max-frames must be a whole number"
-                          (error/standard :max-frames "5")))
+                          (misusing (fn [] (error/standard :max-frames "5")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/standard: unknown option :frames"
-                          (error/standard :frames 5)))))
+                          (misusing (fn [] (error/standard :frames 5)))))))
 
 (deftest check-error-fn!
   (is (nil? (shape/check-error-fn! "spill" nil)))
@@ -49,7 +51,7 @@
 
 (deftest shown
   (testing "a bucket or a vector, as the error function shows it"
-    (is (= [:misuse] (map :kind (:errors (shape/shown (error/without :thrown) {:errors errors})))))
+    (is (= [:misuse] (map :kind (:errors (shape/shown (error/without :thrown) (bucket/grab nil :errors errors))))))
     (is (= [:misuse] (map :kind (shape/shown (error/without :thrown) errors)))))
   (testing "the standard error function by default"
     (is (= [5 5] (map ::entry/max-frames (shape/shown nil errors)))))

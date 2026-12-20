@@ -18,7 +18,8 @@
 (def ^:private walked
   {:trace-id "t"
    :root {:span-id "r" :name "job" :start 1 :end 9 :events [{:time 1 :level :info :message "before"}]}
-   :calls [{:span-id "c" :parent-id "r" :name "f" :start 2 :end 8 :events [] :error "ExceptionInfo: boom"}]})
+   :calls [{:span-id "c" :parent-id "r" :name "f" :start 2 :end 8 :events [] :error "ExceptionInfo: boom"}]
+   :owners ["r" "c"]})
 
 (deftest call-span
   (is (= {:traceId "t" :spanId "c" :parentSpanId "r" :name "f" :kind 1

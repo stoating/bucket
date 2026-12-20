@@ -8,6 +8,7 @@
             [bucket.wrap :as wrap]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [cheshire.core :as json]
             [test-helpers :as th]))
@@ -101,13 +102,13 @@
                                 (get (json/parse-string error-line) "message")]))))
     (testing "unknown formats and destinations throw"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: invalid :format :xml"
-                            (spouts/spill job :stdout {:format :xml})))
+                            (misusing (fn [] (spouts/spill job :stdout {:format :xml})))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: invalid :format :xml"
-                            (spouts/spill job :file {:format :xml})))
+                            (misusing (fn [] (spouts/spill job :file {:format :xml})))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill :stdout: unknown option :path"
                             (spouts/spill job :stdout {:path (spouts/path)})))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: unknown option :format"
-                            (spouts/spill job :format :text))))))
+                            (misusing (fn [] (spouts/spill job :format :text))))))))
 
 (deftest path
   (let [job (bucket/grab 1 :name "job")
@@ -123,9 +124,9 @@
       (is (= "logs/nightly-logs.jsonl" ((spouts/path :dir "logs" :name "nightly" :timestamp? false) info))))
     (testing "checked"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spouts/path: unknown option :directory"
-                            (spouts/path :directory "x")))
+                            (misusing (fn [] (spouts/path :directory "x")))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spouts/path: :timestamp\? must be true or false"
-                            (spouts/path :timestamp? "no"))))))
+                            (misusing (fn [] (spouts/path :timestamp? "no"))))))))
 
 (deftest spill-path-test
   (testing "a path function of its own"
@@ -135,7 +136,7 @@
     (is (= #{"mine.value.edn"} (file-names))))
   (testing "a path that isn't a function throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :file :path must be a path function"
-                          (spouts/spill (bucket/grab 1) :file {:path "logs"})))))
+                          (misusing (fn [] (spouts/spill (bucket/grab 1) :file {:path "logs"})))))))
 
 (deftest spill-with-error-test
   (testing "errors print with logs, only when there are any"
@@ -159,7 +160,7 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: invalid :stdout :valeu"
                           (spouts/spill (bucket/grab 1) :stdout [:valeu])))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :file must be a vector of parts"
-                          (spouts/spill (bucket/grab 1) :file :logs)))))
+                          (misusing (fn [] (spouts/spill (bucket/grab 1) :file :logs)))))))
 
 (deftest spill-order-test
   (testing "parts print in a fixed order, whatever the list's"

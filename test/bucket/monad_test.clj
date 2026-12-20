@@ -1,6 +1,7 @@
 (ns bucket.monad-test
   (:require [test-helpers :refer [without-skips]]
             [bucket :as bucket]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
             [bucket.monad :as monad]
             [bucket.core.type :as type]
@@ -232,7 +233,7 @@
   (let [failed (monad/pure nil :errors ["a"])]
     (is (type/bucket? (monad/recover failed (fn [_] (monad/pure 1)) {:meta-fn merge :recover-if map?})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: :recover-if must be a function"
-                          (monad/recover failed (fn [_] (monad/pure 1)) {:recover-if 3})))
+                          (misusing (fn [] (monad/recover failed (fn [_] (monad/pure 1)) {:recover-if 3})))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"recover: unknown option :only"
                           (monad/recover failed (fn [_] (monad/pure 1)) {:only map?})))))
 
@@ -263,7 +264,7 @@
   (let [b (monad/pure 1)]
     (is (= b (monad/check b pos? {:explain str :message "m"})))
     (is (type/bucket? (monad/check (monad/pure {}) :email {})) "keywords and sets are predicates too")
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"the predicate must be a function" (monad/check b 1 {})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":explain must be a function" (monad/check b pos? {:explain 1})))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":message must be a string" (monad/check b pos? {:message 1})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"the predicate must be a function" (misusing (fn [] (monad/check b 1 {})))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":explain must be a function" (misusing (fn [] (monad/check b pos? {:explain 1})))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #":message must be a string" (misusing (fn [] (monad/check b pos? {:message 1})))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown" (monad/check b pos? {:when pos?})))))

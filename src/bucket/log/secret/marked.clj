@@ -36,5 +36,6 @@
 
 (defn secret?
   "True when `x` is a Secret."
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [x]
   (instance? Secret x))

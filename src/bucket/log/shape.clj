@@ -10,7 +10,8 @@
    {:kind :skip   :fn \"g\" :value \"skipped pass g...\"} skipped pass g...
 
    Read next: bucket.log.shape.parts, the parts it is built from."
-  (:require [bucket.core.type :as type]
+  (:require [bucket.types :refer [LogFn LogSink LogStandardOptions keyword-options]]
+            [bucket.core.type :as type]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
             [bucket.log.shape.parts :as parts]
@@ -20,6 +21,7 @@
 
 (defn- per-kind-limits?
   "Are standard's :limits given per kind, as {:args {...} :return {...}}?"
+  {:malli/schema [:=> [:cat :any] [:maybe :boolean]]}
   [limits]
   (and (map? limits)
        (seq limits)
@@ -27,6 +29,7 @@
 
 (defn- check-standard-opts!
   "Throw unless standard's options are valid."
+  {:malli/schema [:=> [:cat :map] :map]}
   [{:keys [limits note-passed? spacing] :as options}]
   (opts/check! "log/standard" #{:limits :note-passed? :spacing} options)
   (when (and (contains? options :spacing) (not (nat-int? spacing)))
@@ -45,6 +48,7 @@
 
 (defn- limit-parts
   "The `limited` parts for standard's :limits."
+  {:malli/schema [:=> [:cat :any] [:vector LogFn]]}
   [limits]
   (if (per-kind-limits? limits)
     (mapv (fn [[kind kind-limits]] (parts/limited kind kind-limits)) limits)
@@ -52,6 +56,7 @@
 
 (defn standard
   "bucket.log/standard: note-passed, limited, render, indented."
+  {:malli/schema [:=> [:cat (keyword-options LogStandardOptions)] LogFn]}
   [& args]
   (let [{:keys [limits note-passed? spacing] :or {note-passed? true spacing format/spacing} :as options}
         (opts/keyword-args "log/standard" args)]
@@ -67,6 +72,7 @@
 
 (defn check-log-fn!
   "Throw unless `log-fn`, a :log-fn option of `op`, is nil or a function."
+  {:malli/schema [:=> [:cat :string :any] :any]}
   [op log-fn]
   (when-not (or (nil? log-fn) (ifn? log-fn))
     (throw (ex-info (str op ": :log-fn must be a function of the log entries, got "
@@ -76,6 +82,7 @@
 
 (defn shown
   "`sink` with its logs as `log-fn` (default `default-log-fn`) shows them."
+  {:malli/schema [:=> [:cat [:maybe LogFn] LogSink] LogSink]}
   [log-fn sink]
   (let [show (or log-fn default-log-fn)]
     (->> sink

@@ -3,6 +3,7 @@
             [bucket.record :as record]
             [bucket.record.standard :as standard]
             [bucket.wrap :as wrap]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [printed]]))
 
@@ -23,11 +24,11 @@
     (is (= [nil nil nil] (map :limits (map (record/standard :limits false) entries))) "false: whole"))
   (testing "the options are checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"record/standard: :return\? must be true or false"
-                          (record/standard :return? "no")))
+                          (misusing (fn [] (record/standard :return? "no")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :args\?"
-                          (record/standard :arg? false)))
+                          (misusing (fn [] (record/standard :arg? false)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a map of limits or false"
-                          (record/standard :limits 3)))))
+                          (misusing (fn [] (record/standard :limits 3)))))))
 
 (deftest kind-limits
   (is (= {:max-items 1} (@#'standard/kind-limits {:max-items 1} :args)))

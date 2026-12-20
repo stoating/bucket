@@ -8,6 +8,7 @@
             [clojure.spec.alpha :as s]
             [clojure.spec.test.alpha :as stest]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [cheshire.core :as json]
             [test-helpers :as th]))
@@ -36,10 +37,11 @@
                           (error-entry/make {:kind :oops})))))
 
 (deftest with-kind
-  (let [with-kind @#'error-entry/with-kind]
+  (let [with-kind @#'error-entry/with-kind
+        e (ex-info "e" {})]
     (is (= {:kind :reported :message "m"} (with-kind {:message "m"})))
-    (is (= {:kind :reported :exception :e} (with-kind {:exception :e})))
-    (is (= {:kind :thrown :exception :e} (with-kind {:kind :thrown :exception :e})))
+    (is (= {:kind :reported :exception e} (with-kind {:exception e})))
+    (is (= {:kind :thrown :exception e} (with-kind {:kind :thrown :exception e})))
     (is (= {:kind :misuse} (with-kind {:kind :misuse})))
     (is (= {:kind :invalid :message "m"} (with-kind {:kind :invalid :message "m"})))
     (is (thrown? clojure.lang.ExceptionInfo (with-kind {:kind :other})))))
@@ -175,15 +177,15 @@
 
 (deftest stacktrace-and-describe-test
   (testing "stacktrace is rendered from the exception"
-    (let [st (error-entry/stacktrace {:exception (RuntimeException. "Boom")})]
+    (let [st (error-entry/stacktrace {:kind :reported :exception (RuntimeException. "Boom")})]
       (is (str/includes? st "RuntimeException"))
       (is (str/includes? st "Boom")))
-    (is (nil? (error-entry/stacktrace {:message "no exception"}))))
+    (is (nil? (error-entry/stacktrace {:kind :reported :message "no exception"}))))
   (testing "describe gives a one-line summary"
     (is (= "RuntimeException: Boom" (error-entry/describe (error-entry/make (RuntimeException. "Boom")))))
-    (is (= "bad input" (error-entry/describe {:message "bad input"})))
-    (is (= ":not-found" (error-entry/describe {:data :not-found})))
-    (is (= "(no details)" (error-entry/describe {})))))
+    (is (= "bad input" (error-entry/describe {:kind :reported :message "bad input"})))
+    (is (= ":not-found" (error-entry/describe {:kind :reported :data :not-found})))
+    (is (= "(no details)" (error-entry/describe {:kind :reported})))))
 
 (deftest error?-test
   (testing "any entry means an error, even one without details"
@@ -231,9 +233,9 @@
 
   (testing "unknown options are rejected"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :error-exit"
-                          (error/handle [] :error-exitt 1)))
+                          (misusing (fn [] (error/handle [] :error-exitt 1)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: :error-exit must be an exit status from 0 to 255"
-                          (error/handle [] :error-exit 256)))))
+                          (misusing (fn [] (error/handle [] :error-exit 256)))))))
 
 (deftest handle-file-output-test
   (testing ":out :file writes the error text"
@@ -266,8 +268,8 @@
 
 (deftest errors-text-layout
   (testing "each error gets a numbered heading, then its indented details"
-    (let [text (error-print/errors-text [{:message "first" :bucket "b1"} {:message "second"}])]
-      (is (str/starts-with? text "error 1/2: first\n  from bucket: b1\nerror 2/2: second")))))
+    (let [text (error-print/errors-text [{:kind :reported :message "first" :bucket "b1"} {:kind :reported :message "second"}])]
+      (is (str/starts-with? text "error 1/2 (reported): first\n  from bucket: b1\nerror 2/2 (reported): second")))))
 
 (deftest not-a-vector-error
   (let [error (@#'bucket.error.entry/not-a-vector-error (Exception. "bare"))]
@@ -300,7 +302,7 @@
           "the same line (errors get the time of the export)")))
   (testing "an unknown format throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: invalid :format :xml"
-                          (error/handle [{:message "bad"}] :format :xml)))))
+                          (misusing (fn [] (error/handle [{:message "bad"}] :format :xml)))))))
 
 (deftest file-naming
   (let [file-naming @#'error-print/file-naming]
@@ -314,8 +316,8 @@
            (heading 2 0 (error-entry/caught (ex-info "boom" {})))))
     (is (= "error 2/2 (misuse): not a bucket"
            (heading 2 1 (error-entry/misuse "not a bucket"))))
-    (is (= "error 1/1: no kind" (heading 1 0 {:message "no kind"}))
-        "an entry without a :kind, as given to error/handle, shows none")))
+    (is (= "error 1/1: no kind" (misusing (fn [] (heading 1 0 {:message "no kind"}))))
+        "an entry without a :kind (bucket never makes one) shows none")))
 
 (defn- thrown-here []
   (try
@@ -375,4 +377,4 @@
           "none printed"))
     (testing "checked"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"error/handle: :error-fn must be a function"
-                            (error/handle failed :out :stdout :error-fn "5"))))))
+                            (misusing (fn [] (error/handle failed :out :stdout :error-fn "5"))))))))

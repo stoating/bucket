@@ -7,7 +7,8 @@
 
    Read next: bucket.wrap.collect.record (recording into the trace) and
    bucket.wrap.collect.returned (a call that returned a bucket)."
-  (:require [bucket.core.type :as type]
+  (:require [bucket.types :refer [AnyFn Bucket FillOptions FillTrace Thrown Thunk]]
+            [bucket.core.type :as type]
             [bucket.error.entry :as error-entry]
             [bucket.log.entry :as entry]
             [bucket.wrap.capture :as capture]
@@ -23,6 +24,7 @@
 (defn traced-call
   "Run (apply f args), recording the call in `trace` as wrap does (see
    bucket.wrap.entries). Exceptions are rethrown unchanged."
+  {:malli/schema [:=> [:cat FillTrace :string [:maybe AnyFn] AnyFn [:maybe [:sequential :any]]] :any]}
   [trace fname view f args]
   (let [{:keys [body-depth caller-returns] :as place} (assoc (entries/layout [])
                                                              :entered-at (count @(:logs trace)))]
@@ -43,11 +45,13 @@
 
 (defn- printed-line!
   "Record `line`, just printed, as an :output entry of the traced call printing it."
+  {:malli/schema [:=> [:cat FillTrace :string] :any]}
   [trace line]
   (record/record-value! trace (entries/raw-entry :output entry/*depth* entry/*caller* line)))
 
 (defn- bucket-of
   "fill's bucket: `value` (a returned bucket poured in) or the `failure`, after the trace's entries."
+  {:malli/schema [:=> [:cat FillOptions FillTrace :any [:maybe Thrown]] Bucket]}
   [opts trace value failure]
   (let [poured (when (and (nil? failure) (type/bucket? value)) value)
         bucket-name (or (:name opts) (:name poured))]
@@ -63,6 +67,7 @@
 
 (defn filled
   "Call `call` (no arguments) while collecting a trace per fill's `opts`; the bucket made of it."
+  {:malli/schema [:=> [:cat FillOptions Thunk] Bucket]}
   [opts call]
   (let [trace {:logs (atom []) :opts opts :record-fn (:record-fn opts) :seen (atom #{})}
         out (when (:capture-stdout? opts true)

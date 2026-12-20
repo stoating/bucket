@@ -10,11 +10,13 @@
 
 (defn nanos
   "Epoch `millis` as OTLP JSON nanoseconds: a string."
+  {:malli/schema [:=> [:cat :int] :string]}
   [millis]
   (str (* millis 1000000)))
 
 (defn attribute
   "An OTLP key/value attribute, nil for a nil value; integers as strings (int64)."
+  {:malli/schema [:=> [:cat :string :any] [:maybe :map]]}
   [k v]
   (when (some? v)
     {:key k
@@ -24,6 +26,7 @@
 
 (defn attributes
   "The attributes of `pairs` ([key value] …) whose values aren't nil."
+  {:malli/schema [:=> [:cat [:sequential [:tuple :string :any]]] [:vector :map]]}
   [pairs]
   (->> pairs
        (keep (fn [[k v]] (attribute k v)))

@@ -2,12 +2,13 @@
   "Tests for bucket.spouts/drain-meta."
   (:require [bucket :as bucket]
             [bucket.spouts :as spouts]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest drain-meta-extracts-meta-test
   (testing "extracts metadata from bucket"
     (let [meta-data {:user "alice" :timestamp 1234567890}
-          bucket {:value "data" :errors [] :id "test-id" :name "test-bucket" :meta meta-data}]
+          bucket (bucket/grab "data" :name "test-bucket" :meta meta-data)]
       (is (= meta-data (spouts/drain-meta bucket))
           "drain-meta extracts metadata from bucket"))))
 
@@ -20,7 +21,7 @@
 (deftest drain-meta-nil-meta-test
   (testing "handles bucket with nil metadata"
     (let [bucket {:value "data" :errors [] :id "test-id" :name "test-bucket" :meta nil}]
-      (is (nil? (spouts/drain-meta bucket))
+      (is (nil? (misusing (fn [] (spouts/drain-meta bucket))))
           "drain-meta returns nil when bucket metadata is nil"))))
 
 (deftest drain-meta-complex-meta-test
@@ -29,7 +30,7 @@
                      :context {:environment "production" :region "us-east"}
                      :tags ["important" "critical"]
                      :version "1.2.3"}
-          bucket {:value "data" :errors [] :id "test-id" :name "test-bucket" :meta meta-data}]
+          bucket (bucket/grab "data" :name "test-bucket" :meta meta-data)]
       (is (= meta-data (spouts/drain-meta bucket)))
       (is (= "bob" (get-in (spouts/drain-meta bucket) [:user :name])))
       (is (= "production" (get-in (spouts/drain-meta bucket) [:context :environment])))

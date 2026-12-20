@@ -60,6 +60,17 @@
     (is (str/includes? synced "\"A bucket of `value`.\"\n") "functions are left alone")
     (is (= synced (sync/sync-text synced)) "running it again changes nothing")))
 
+(deftest ifn-types
+  (is (= {:args [:ifn {:op :keys :req {:fn :string}}] :ret :ifn}
+         (sync/ifn-types {:args [:fn {:op :keys :req {:fn :string}}] :ret :fn}))
+      "function types become :ifn; an entry's :fn key stays"))
+
+(deftest kondo-arity
+  (is (= {:args [:ifn {:op :rest :spec :any}] :min-arity 1}
+         (sync/kondo-arity :varargs {:args [:ifn :any] :min-arity 1}))
+      "a varargs arity takes any arguments after its fixed ones")
+  (is (= {:args [:map :ifn]} (sync/kondo-arity 2 {:args [:map :ifn]}))))
+
 (deftest kondo-args
   (is (= [:ifn {:op :rest :spec :any}] (sync/kondo-args [:ifn {:op :rest :spec [:any]} :map])))
   (is (= [:map :ifn] (sync/kondo-args [:map :ifn]))))

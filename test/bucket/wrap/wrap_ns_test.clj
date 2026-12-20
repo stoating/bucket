@@ -2,6 +2,7 @@
   (:require [bucket :as bucket]
             [bucket.wrap :as wrap]
             [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]]
             [test-helpers :refer [printed]]))
 
 (defn add [x y] (+ x y))
@@ -29,7 +30,7 @@
         (is (= 101 (:value ((:add-one steps) 1)))))))
   (testing "misuse throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"wrap-ns: expected a namespace name"
-                          (wrap/wrap-ns "clojure.string")))
+                          (misusing (fn [] (wrap/wrap-ns "clojure.string")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option"
                           (wrap/wrap-ns {:log-arg? false} 'clojure.string)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no namespace not.loaded is loaded"

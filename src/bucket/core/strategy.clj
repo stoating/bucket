@@ -11,7 +11,8 @@
    - :errors-fn  default clojure.core/concat: every bucket's errors;
                  (fn [& es] (first (filter seq es))) keeps the first failing
                  bucket's"
-  (:require [bucket.log.combine :as log-combine]))
+  (:require [bucket.types :refer [ErrorEntry Errors ErrorsFn LogEntry Logs LogsFn Meta MetaFn]]
+            [bucket.log.combine :as log-combine]))
 
 (def defaults
   "The combining functions used when none is given."
@@ -26,6 +27,7 @@
 
 (defn check-fn!
   "Throw unless `f`, given as `option` (:meta-fn, :logs-fn, :errors-fn), is a function."
+  {:malli/schema [:=> [:cat :keyword :string :any] :any]}
   [option fn-name f]
   (when-not (or (fn? f) (var? f))
     (throw (ex-info (str fn-name ": " option " must be a function of " (what-each-gets option) ", got " (pr-str f))
@@ -34,15 +36,18 @@
 
 (defn combine-meta
   "`metas` combined by `meta-fn`, called with them in order; always a map."
+  {:malli/schema [:=> [:cat MetaFn [:sequential [:maybe Meta]]] Meta]}
   [meta-fn metas]
   (or (apply meta-fn metas) {}))
 
 (defn combine-logs
   "`log-vecs` combined by `logs-fn`, called with them in order; always a vector."
+  {:malli/schema [:=> [:cat LogsFn [:sequential [:sequential LogEntry]]] Logs]}
   [logs-fn log-vecs]
   (vec (apply logs-fn log-vecs)))
 
 (defn combine-errors
   "`error-vecs` combined by `errors-fn`, called with them in order; always a vector."
+  {:malli/schema [:=> [:cat ErrorsFn [:sequential [:sequential ErrorEntry]]] Errors]}
   [errors-fn error-vecs]
   (vec (apply errors-fn error-vecs)))

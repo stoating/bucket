@@ -3,7 +3,8 @@
    :parts and :format, :file also its :path function, by default
    bucket.spouts.path's), and the order the parts are printed in. Mistakes
    found here throw. Used by bucket.spouts."
-  (:require [bucket.opts :as opts]
+  (:require [bucket.types :refer [Bucket Thrown]]
+            [bucket.opts :as opts]
             [bucket.error.print :as error-print]
             [bucket.error.shape :as error-shape]
             [bucket.export :as export]
@@ -25,6 +26,7 @@
 
 (defn destination
   "spill's :stdout or :file option as a map, over its defaults."
+  {:malli/schema [:=> [:cat [:enum :stdout :file] :any] :map]}
   [which given]
   (merge (destination-defaults which)
          (cond
@@ -33,6 +35,7 @@
 
 (defn listed?
   "Does destination `chosen` take `part`?"
+  {:malli/schema [:=> [:cat :map :keyword] [:maybe :boolean]]}
   [chosen part]
   (some (partial = part) (:parts chosen)))
 
@@ -46,6 +49,7 @@
 
 (defn part-order
   "Every part spill can print for `bucket`, in its order."
+  {:malli/schema [:=> [:cat Bucket] [:sequential :keyword]]}
   [bucket]
   (let [own (set first-parts)
         others (->> (keys bucket)
@@ -59,6 +63,7 @@
 
 (defn- check-destination!
   "Throw unless spill's `which` option is a vector of parts or a map of valid keys."
+  {:malli/schema [:=> [:cat Bucket [:enum :stdout :file] :any] :nil]}
   [bucket which given]
   (when (map? given)
     (opts/check! (str "spill " which) (destination-keys which) given))
@@ -78,6 +83,7 @@
 
 (defn check-spill-opts!
   "Throw unless spill's options are valid for `bucket`."
+  {:malli/schema [:=> [:cat Bucket :map] :map]}
   [bucket given]
   (opts/check! "spill" spill-options given)
   (doseq [which [:stdout :file]]
@@ -89,6 +95,7 @@
 
 (defn nil-value-error
   "What spill throws for a nil value when :throw-on-nil? is true."
+  {:malli/schema [:=> [:cat Bucket] Thrown]}
   [bucket]
   (ex-info (str "spill: the bucket's value is nil, but :throw-on-nil? is true. "
                 "Pass :throw-on-nil? false to allow a nil value.")

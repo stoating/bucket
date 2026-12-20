@@ -275,7 +275,8 @@ construct, even if it is a few lines longer.
   from bucket.types (referred by name: `[:=> [:cat Bucket Step
   (keyword-options PassOptions)] Bucket]`). A type used by more than one
   function, or one a user would name, goes in bucket.types; keyword options
-  are written as an options map type and given through `keyword-options`.
+  are written as an options map type and given through `keyword-options`
+  (which, like `bucket.opts/keyword-args`, also takes the map alone).
 - Types are plain data: bucket.types requires nothing, and no source file
   requires malli.
 - The schemas are the one source; what is made from them is written by
@@ -290,7 +291,9 @@ construct, even if it is a few lines longer.
     part: their `{:malli/schema}` already says it.
   - `resources/clj-kondo.exports/io.github.stoating/bucket/config.edn`:
     the function types as clj-kondo type config, so clj-kondo (lint, and
-    editors through clojure-lsp) flags a call that breaks one. bucket's
+    editors through clojure-lsp) flags a call that breaks one. A varargs
+    function's keyword options are beyond what clj-kondo can express:
+    it checks the fixed arguments, and the instrumented tests the rest. bucket's
     `.clj-kondo/config.edn` reads it; it ships in the jar, so projects
     using bucket get the same warnings.
 - The tests check them: `test/schema_check.clj` instruments every typed

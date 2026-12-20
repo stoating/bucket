@@ -14,5 +14,5 @@
 
 (deftest tagged-entries
   (let [tagged-entries @#'combine/tagged-entries]
-    (is (= [{:message "m" :bucket "id1"}]
-           (tagged-entries :errors {:id "id1" :errors [{:message "m"}]})))))
+    (is (= [{:kind :reported :message "m" :bucket "id1"}]
+           (tagged-entries :errors {:id "id1" :meta {} :value nil :logs [] :errors [{:kind :reported :message "m"}]})))))

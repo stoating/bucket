@@ -3,7 +3,8 @@
    redacted (see bucket.log.secret/redact) and lazy values are not realized
    (see bucket.log.limit/printable) before printing."
   (:refer-clojure :exclude [print])
-  (:require [bucket.log.limit :as limit]
+  (:require [bucket.types :refer [Bucket PrintOptions keyword-options]]
+            [bucket.log.limit :as limit]
             [bucket.log.secret :as secret]
             [bucket.util.format :as format]
             [bucket.opts :as opts]
@@ -11,6 +12,7 @@
 
 (defn- text
   "`bucket`'s meta as printed: lazy values cut down, secrets redacted."
+  {:malli/schema [:=> [:cat Bucket] :string]}
   [bucket]
   (-> bucket
       :meta
@@ -41,6 +43,7 @@
    - If neither: meta.edn
 
    Unknown options and an invalid :out throw."
+  {:malli/schema [:=> [:cat Bucket (keyword-options PrintOptions)] :nil]}
   [bucket & args]
   (let [options (opts/keyword-args "meta/print" args)]
     (output/check-options! "meta/print" #{} options)

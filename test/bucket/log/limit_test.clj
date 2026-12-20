@@ -6,6 +6,7 @@
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (defrecord Pair [a b])
@@ -125,7 +126,7 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a positive integer or nil"
                           (log/standard :limits {:args {:max-items 0}})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a map of limits or false"
-                          (log/limited :return true)))))
+                          (misusing (fn [] (log/limited :return true)))))))
 
 (deftest laziness
   (let [lim limit/default-limits]

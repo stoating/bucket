@@ -59,7 +59,7 @@
   (is (= "args: [1 \"a\"]" (instrument/describe-event [:args '(1 "a")])))
   (is (= "a line" (instrument/describe-event [:output "a line"])))
   (is (= "returning: {:a 1}" (instrument/describe-event [:return {:a 1}])))
-  (is (= "<-- f" (instrument/describe-event [:exit "f"]))))
+  (is (= "<-- f" (instrument/describe-event [:exit "f" nil]))))
 
 (def ^:private logged-options
   "traced's options for `logged`, as traced-options fills them in."
@@ -78,7 +78,7 @@
 
 (deftest record-all
   (is (= {:value nil :logs ["--> f" "<-- f"]}
-         (@#'instrument/record-all logged logged-options [[:enter "f"] [:exit "f"]]))))
+         (@#'instrument/record-all logged logged-options [[:enter "f"] [:exit "f" nil]]))))
 
 (deftest returning
   (is (= {:value 3 :logs [:f "returning: 3"]}

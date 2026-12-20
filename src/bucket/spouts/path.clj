@@ -1,7 +1,8 @@
 (ns bucket.spouts.path
   "The standard path function, where spill writes each part of a bucket:
    <dir>/<timestamp>-<name>-<part>.<ext>. Used by bucket.spouts."
-  (:require [bucket.util.format :as format]
+  (:require [bucket.types :refer [PathFn PathOptions keyword-options]]
+            [bucket.util.format :as format]
             [bucket.opts :as opts]
             [bucket.core.options :as options]))
 
@@ -10,6 +11,7 @@
 
 (defn path
   "bucket.spouts/path: the standard path function, <dir>/<timestamp>-<name>-<part>.<ext>."
+  {:malli/schema [:=> [:cat (keyword-options PathOptions)] PathFn]}
   [& given-options]
   (let [{:keys [dir name timestamp?] :or {timestamp? true} :as given} (opts/keyword-args "spouts/path" given-options)]
     (opts/check! "spouts/path" path-keys given)

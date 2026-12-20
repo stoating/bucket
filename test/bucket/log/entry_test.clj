@@ -2,6 +2,7 @@
   "Helpers in bucket.log.entry."
   (:require [bucket.log.entry :as entry]
             [bucket.log.secret :as secret]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest exit-message
@@ -18,10 +19,10 @@
     (is (= [:info 0] ((juxt :level :depth) (entry/make "m")))))
   (testing "unknown options throw, so a value/level mix-up is caught"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log-entry/make: unknown option :info"
-                          (entry/make "m" :info 0)))
+                          (misusing (fn [] (entry/make "m" :info 0)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo
                           #"log-entry/make: options must come in key/value pairs, got 3 arguments: <value> :level :info"
-                          (entry/make :value "m" :level :info))
+                          (misusing (fn [] (entry/make :value "m" :level :info))))
         "the old options-only form no longer pairs up")))
 
 (deftest call-marker
@@ -42,26 +43,31 @@
         (is (= :exit (get-in logged [:call :event])))
         (is (not (re-find #"hunter2" (get-in logged [:call :error]))))))))
 
+(defn- at-depth
+  "An :info entry at `depth`, with more keys from `m`."
+  ([depth] (at-depth depth {}))
+  ([depth m] (merge {:depth depth :time 0 :level :info :value nil} m)))
+
 (deftest opens-call?
-  (is (true? (@#'entry/opens-call? {:depth 0 :call {:event :enter :fn "f"}})))
-  (is (false? (@#'entry/opens-call? {:depth 0 :call {:event :exit :fn "f"}})))
-  (is (false? (@#'entry/opens-call? {:depth 0}))))
+  (is (true? (@#'entry/opens-call? (at-depth 0 {:call {:event :enter :fn "f"}}))))
+  (is (false? (@#'entry/opens-call? (at-depth 0 {:call {:event :exit :fn "f"}}))))
+  (is (false? (@#'entry/opens-call? (at-depth 0)))))
 
 (deftest next-depth
   (testing "the last entry's depth"
-    (is (= 2 (entry/next-depth [{:depth 0} {:depth 2}]))))
+    (is (= 2 (entry/next-depth [(at-depth 0) (at-depth 2)]))))
   (testing "one deeper after a --> line: the call's body"
-    (is (= 3 (entry/next-depth [{:depth 2 :call {:event :enter :fn "f"}}]))))
+    (is (= 3 (entry/next-depth [(at-depth 2 {:call {:event :enter :fn "f"}})]))))
   (testing "back at the call's depth after its <-- line"
-    (is (= 2 (entry/next-depth [{:depth 2 :call {:event :enter :fn "f"}}
-                                {:depth 3}
-                                {:depth 2 :call {:event :exit :fn "f"}}]))))
+    (is (= 2 (entry/next-depth [(at-depth 2 {:call {:event :enter :fn "f"}})
+                                (at-depth 3)
+                                (at-depth 2 {:call {:event :exit :fn "f"}})]))))
   (testing "no entries: *depth*"
     (is (= 0 (entry/next-depth [])))
     (binding [entry/*depth* 4]
       (is (= 4 (entry/next-depth [])))))
-  (testing "an entry without :depth counts as 0"
-    (is (= 0 (entry/next-depth [{:value "x"}])))))
+  (testing "an entry without :depth (not one bucket makes) counts as 0"
+    (is (= 0 (misusing (fn [] (entry/next-depth [{:value "x"}])))))))
 
 (deftest append-depth
   (testing "an entry logged after a --> line goes one level in"

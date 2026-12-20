@@ -38,9 +38,9 @@
 (deftest print-functions-check-their-options
   (testing "every print function rejects unknown options and modes"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: unknown option :outt"
-                          (log/print [] :outt :stdout)))
+                          (misusing (fn [] (log/print [] :outt :stdout)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"meta/print: invalid :out :console"
-                          (meta/print (bucket/grab 1) :out :console)))
+                          (misusing (fn [] (meta/print (bucket/grab 1) :out :console)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"bucket/print: invalid :out :console"
                           (misusing (fn [] (bucket/print (bucket/grab 1) :out :console)))))))
 

@@ -7,6 +7,7 @@
             [bucket.spouts.serialize :as serialize]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [printed]]))
 
@@ -34,7 +35,7 @@
                                   "ann" (secret/mark "hunter2"))))))
   (testing ":unwrap-secrets? is checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":unwrap-secrets\? must be true or false, got :yes"
-                          (wrap/wrap {:unwrap-secrets? :yes} identity 1)))))
+                          (misusing (fn [] (wrap/wrap {:unwrap-secrets? :yes} identity 1)))))))
 
 (deftest wrap-unmarks-arguments-when-asked
   (testing "an ordinary function gets the real value; the args: line stays redacted"

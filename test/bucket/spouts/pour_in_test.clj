@@ -5,6 +5,7 @@
             [bucket.spouts :as spouts]
             [bucket.spouts.pour-in :as pour-in]
             [clojure.string :as string]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
@@ -231,7 +232,7 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"invalid :type :drop-old"
                           (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :type :drop-old)))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :type"
-                          (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :tpye :drop)))))
+                          (misusing (fn [] (spouts/pour-in (bucket/grab 1) (bucket/grab 2) :tpye :drop)))))))
 
 (deftest pour-in-log-strategies
   (let [base (bucket/grab 1 :logs (log/log [] "shared"))

@@ -24,7 +24,8 @@
    (extend-protocol bucket.spouts.pour/Pour
      my.app.Money
      (pour-value [from to] (money+ from to)))
-   ```")
+   ```"
+  (:require [bucket.types :refer [Bucket MetaFn PourType]]))
 
 (defprotocol Pour
   "How :type :auto combines a from-value with a to-value, by the from-value's type. Extend it for yours."
@@ -66,6 +67,7 @@
 
 (defn combine
   "Two values combined per `pour-type`: :auto, :stir-in, :gather, :drop or a function."
+  {:malli/schema [:=> [:cat PourType :any :any] :any]}
   [pour-type from to]
   (cond
     (fn? pour-type) (pour-type from to)
@@ -78,6 +80,7 @@
 (defn snapshot
   "The :meta-fn :snapshot? true stands for: to's meta, with `from-bucket`'s
    added under :previous-buckets {from-id from-meta}."
+  {:malli/schema [:=> [:cat Bucket] MetaFn]}
   [from-bucket]
   (fn [_from-meta to-meta]
     (update to-meta :previous-buckets (fnil conj [])

@@ -2,7 +2,8 @@
   "Error functions: what of a bucket's errors is printed. bucket.error is the
    public front door. Whatever an error function returns, the strings its
    errors hid stay hidden (see `shown`)."
-  (:require [bucket.core.type :as type]
+  (:require [bucket.types :refer [ErrorEntry ErrorFn ErrorKind ErrorSink ErrorStandardOptions ErrorValue MaxFrames keyword-options]]
+            [bucket.core.type :as type]
             [bucket.error.entry :as entry]
             [bucket.log.secret :as secret]
             [bucket.util.entries :as entries :refer [each]]
@@ -11,10 +12,13 @@
 
 (defn without
   "An error function leaving out the errors of `kinds`: (without :misuse)."
+  {:malli/schema [:=> [:cat [:* ErrorKind]] ErrorFn]}
   [& left-out]
   (entries/without "error/without" (sort entry/kinds) left-out))
 
 (defn- frames-of
+  {:malli/schema [:=> [:cat :string :any] ErrorFn]}
+ 
   [op max-frames]
   (entry/check-max-frames! op max-frames)
   (let [limit (when-not (= :all max-frames) max-frames)]
@@ -22,6 +26,7 @@
 
 (defn frames
   "bucket.error/frames: at most `max-frames` frames of each stack trace (:all for every frame)."
+  {:malli/schema [:=> [:cat MaxFrames] ErrorFn]}
   [max-frames]
   (frames-of "error/frames" max-frames))
 
@@ -34,6 +39,7 @@
 
 (defn standard
   "bucket.error/standard: each error with at most :max-frames frames (default 5)."
+  {:malli/schema [:=> [:cat (keyword-options ErrorStandardOptions)] ErrorFn]}
   [& options]
   (let [{:keys [max-frames] :or {max-frames default-max-frames} :as given}
         (opts/keyword-args "error/standard" options)]
@@ -46,6 +52,7 @@
 
 (defn check-error-fn!
   "Throw unless :error-fn is nil or a function."
+  {:malli/schema [:=> [:cat :string :any] :any]}
   [op error-fn]
   (when-not (or (nil? error-fn) (ifn? error-fn))
     (throw (ex-info (str op ": :error-fn must be a function of the error entries, got "
@@ -56,6 +63,7 @@
 (defn- kept-hidden
   "`error`, returned by an error function, with `hidden` hidden again and
    likely secrets redacted: whatever the function changed, it can't show them."
+  {:malli/schema [:=> [:cat [:set :string] ErrorValue] ErrorEntry]}
   [hidden error]
   (let [made (entry/hiding (entry/make error) hidden)]
     (cond-> made
@@ -63,6 +71,7 @@
 
 (defn shown
   "`sink` with its errors as `error-fn` (default `default-error-fn`) shows them, secrets still hidden."
+  {:malli/schema [:=> [:cat [:maybe ErrorFn] ErrorSink] ErrorSink]}
   [error-fn sink]
   (let [show (or error-fn default-error-fn)
         errors (entry/errors-of sink)

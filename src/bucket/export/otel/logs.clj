@@ -1,7 +1,8 @@
 (ns bucket.export.otel.logs
   "Records as an OTLP logs document (what the collector's otlpjsonfile
    receiver reads), one JSON object on one line. Used by bucket.export."
-  (:require [bucket.export.json-lines :as json-lines]
+  (:require [bucket.types :refer [ExportRecord]]
+            [bucket.export.json-lines :as json-lines]
             [bucket.export.otel.encoding :as encoding]))
 
 (def ^:private severity-numbers
@@ -9,6 +10,7 @@
 
 (defn- record-attributes
   "bucket's fields, and an error's exception.* fields, as attributes."
+  {:malli/schema [:=> [:cat ExportRecord] [:vector :map]]}
   [{:keys [depth bucket source call error]}]
   (encoding/attributes [["bucket.id" (:id bucket)]
                ["bucket.name" (:name bucket)]
@@ -30,6 +32,7 @@
 
 (defn log-record
   "One record as an OTLP log record."
+  {:malli/schema [:=> [:cat ExportRecord] :map]}
   [{:keys [time level message trace-id span-id] :as record}]
   (json-lines/object :timeUnixNano (encoding/nanos time)
                      :observedTimeUnixNano (encoding/nanos time)
@@ -44,6 +47,7 @@
 
 (defn logs-document
   "Records as an OTLP logs document."
+  {:malli/schema [:=> [:cat [:sequential ExportRecord]] :map]}
   [records]
   {:resourceLogs [{:resource encoding/resource
                    :scopeLogs [{:scope encoding/scope

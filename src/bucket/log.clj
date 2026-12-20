@@ -25,7 +25,8 @@
    own from `pipeline` and the parts `note-passed`, `limited`, `render`,
    `indented`, `without`, `only` and `each` (see bucket.log.shape.parts)."
   (:refer-clojure :exclude [filter print])
-  (:require [bucket.export :as export]
+  (:require [bucket.types :refer [FilterCriteria Level LevelLogOptions LimitsOverride LogEntry LogFn LogOptions LogPrintOptions LogSink LogStandardOptions Logs RecordedKind keyword-options]]
+            [bucket.export :as export]
             [bucket.log.combine :as combine]
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
@@ -67,6 +68,7 @@
    Each log entry is printed with appropriate formatting.
 
    Unknown options and an invalid :out throw."
+  {:malli/schema [:=> [:cat LogSink (keyword-options LogPrintOptions)] LogSink]}
   [sink & args]
   (let [{:keys [format log-fn] :or {format :text} :as options}
         (opts/keyword-args "log/print" args)]
@@ -98,6 +100,7 @@
    Accepts a log vector or a Bucket  and
    returns the same kind. With no criteria every entry is kept. Unknown
    criteria, comparisons and levels throw."
+  {:malli/schema [:=> [:cat LogSink (keyword-options FilterCriteria)] LogSink]}
   [sink & args]
   (let [criteria (opts/keyword-args "log/filter" args)]
     (filter/check-criteria! "log/filter" criteria)
@@ -112,11 +115,13 @@
    ```clojure
    (b/gather buckets :logs-fn (fn [& logs] (log/filter (apply log/combine logs) :level [:gte :warning])))
    ```"
+  {:malli/schema [:=> [:cat [:* [:sequential LogEntry]]] Logs]}
   [& log-vectors]
   (apply combine/combine log-vectors))
 
 (defn chronological
   "`combine`, then sorted by :time: (b/gather buckets :logs-fn log/chronological)."
+  {:malli/schema [:=> [:cat [:* [:sequential LogEntry]]] Logs]}
   [& log-vectors]
   (apply combine/chronological log-vectors))
 
@@ -145,6 +150,7 @@
 
    Unknown options throw.
    Returns: the sink (vector or Bucket) with the new entry appended"
+  {:malli/schema [:=> [:cat LogSink :any (keyword-options LogOptions)] LogSink]}
   [sink message & args]
   (let [options (opts/keyword-args "log/log" args)]
     (opts/check! "log/log" entry/option-keys options)
@@ -152,6 +158,7 @@
 
 (defn- log-at
   "Append `message` to `sink` at `level`, for debug, info, ..."
+  {:malli/schema [:=> [:cat Level :string LogSink :any [:maybe [:sequential :any]]] LogSink]}
   [level fn-name sink message args]
   (let [options (opts/keyword-args fn-name args)]
     (opts/check! fn-name (disj entry/option-keys :level) options)
@@ -160,30 +167,35 @@
 (defn debug
   "Add a :debug entry to a vector or bucket sink. Takes the options of `log`
    except :level."
+  {:malli/schema [:=> [:cat LogSink :any (keyword-options LevelLogOptions)] LogSink]}
   [sink message & args]
   (log-at :debug "log/debug" sink message args))
 
 (defn info
   "Add an :info entry to a vector or bucket sink. Takes the options of `log`
    except :level."
+  {:malli/schema [:=> [:cat LogSink :any (keyword-options LevelLogOptions)] LogSink]}
   [sink message & args]
   (log-at :info "log/info" sink message args))
 
 (defn warning
   "Add a :warning entry to a vector or bucket sink. Takes the options of `log`
    except :level."
+  {:malli/schema [:=> [:cat LogSink :any (keyword-options LevelLogOptions)] LogSink]}
   [sink message & args]
   (log-at :warning "log/warning" sink message args))
 
 (defn error
   "Add an :error entry to a vector or bucket sink. Takes the options of `log`
    except :level."
+  {:malli/schema [:=> [:cat LogSink :any (keyword-options LevelLogOptions)] LogSink]}
   [sink message & args]
   (log-at :error "log/error" sink message args))
 
 (defn critical
   "Add a :critical entry to a vector or bucket sink. Takes the options of `log`
    except :level."
+  {:malli/schema [:=> [:cat LogSink :any (keyword-options LevelLogOptions)] LogSink]}
   [sink message & args]
   (log-at :critical "log/critical" sink message args))
 
@@ -206,24 +218,28 @@
    ```clojure
    (spouts/spill b :log-fn (log/standard :limits {:max-lines 8}))
    ```"
+  {:malli/schema [:=> [:cat (keyword-options LogStandardOptions)] LogFn]}
   [& args]
   (apply shape/standard args))
 
 (defn pipeline
   "One log function from `parts` (log functions), run left to right:
    (pipeline (without :args) note-passed render)."
+  {:malli/schema [:=> [:cat [:* LogFn]] LogFn]}
   [& parts]
   (apply entries/pipeline parts))
 
 (defn each
   "A log function from `f`, a function of one entry returning the entry to
    print (changed or not), or nil to leave it out."
+  {:malli/schema [:=> [:cat [:=> [:cat LogEntry] [:maybe LogEntry]]] LogFn]}
   [f]
   (entries/each f))
 
 (defn without
   "A log function leaving out the recorded entries of `kinds`: :enter :args
    :output :return :exit :skip. (without :args :return) shows only the calls."
+  {:malli/schema [:=> [:cat [:* RecordedKind]] LogFn]}
   [& kinds]
   (apply shape-parts/without kinds))
 
@@ -231,6 +247,7 @@
   "A log function keeping the entries that meet every criterion, as `filter`
    takes them: (only :level [:gte :warning]). Put it after `render` to match
    :value against the printed text."
+  {:malli/schema [:=> [:cat (keyword-options FilterCriteria)] LogFn]}
   [& criteria]
   (apply shape-parts/only criteria))
 
@@ -243,6 +260,9 @@
   "A log function cutting the values of the args: and returning: lines (or
    only those of `kind`, :args or :return) down to `limits`, as for
    `standard`'s :limits. Put it before `render`."
+  {:malli/schema [:function
+                 [:=> [:cat LimitsOverride] LogFn]
+                 [:=> [:cat [:maybe [:enum :args :return]] LimitsOverride] LogFn]]}
   ([limits] (shape-parts/limited limits))
   ([kind limits] (shape-parts/limited kind limits)))
 
@@ -255,5 +275,6 @@
 (defn indented
   "A log function giving each entry's text line `spacing` spaces per nesting
    level, as `standard`'s :spacing."
+  {:malli/schema [:=> [:cat nat-int?] LogFn]}
   [spacing]
   (shape-parts/indented spacing))

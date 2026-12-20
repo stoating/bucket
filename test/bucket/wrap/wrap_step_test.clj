@@ -5,6 +5,7 @@
             [bucket.wrap :as wrap]
             [bucket.record :as record]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- boom-thunk [] (throw (ex-info "boom" {})))
@@ -52,4 +53,4 @@
       (is (= "bad <redacted>" (:message (first (:errors made)))))))
   (testing "options are checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"step: unknown option :capture"
-                          (wrap/step inc :capture true)))))
+                          (misusing (fn [] (wrap/step inc :capture true)))))))

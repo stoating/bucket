@@ -23,6 +23,7 @@
 (defn contains-word?
   "True when regex `word` matches in `text` as a whole word: not directly
    preceded or followed by a letter or digit. Case-sensitive."
+  {:malli/schema [:=> [:cat :string :string] :boolean]}
   [text word]
   (-> (str "(?<![a-zA-Z0-9])" word "(?![a-zA-Z0-9])")
       re-pattern
@@ -31,6 +32,7 @@
 
 (defn matches-ignoring-case?
   "True when regex `pattern` matches somewhere in `text`, ignoring case."
+  {:malli/schema [:=> [:cat :string :string] :boolean]}
   [text pattern]
   (-> (str "(?i)" pattern)
       re-pattern
@@ -39,6 +41,7 @@
 
 (defn likely-secret?
   "Check if a string likely contains sensitive information."
+  {:malli/schema [:=> [:cat :string] :boolean]}
   [input]
   (let [lower-input (str/lower-case input)
         {:keys [exact-matches contains word-boundaries compound-patterns url-with-credentials]}
@@ -67,6 +70,7 @@
 
 (defn- name-text
   "The name of a keyword, symbol or string key; nil for any other key."
+  {:malli/schema [:=> [:cat :any] [:maybe :string]]}
   [k]
   (cond
     (string? k) k
@@ -76,6 +80,7 @@
 (defn name-words
   "The lower-case words of a key's name: :api-key, :apiKey and \"API_KEY\" all
    give (\"api\" \"key\")."
+  {:malli/schema [:=> [:cat :any] [:sequential :string]]}
   [k]
   (let [text (or (name-text k) "")]
     (->> (str/replace text #"([a-z0-9])([A-Z])" "$1 $2")
@@ -87,6 +92,7 @@
    one of `secret-words` (:password, :auth-token, \"Authorization\") or two
    words in a row are one of `secret-word-pairs` (:api-key, :privateKey),
    unless its last word is one of `describing-words` (:token-count)."
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [k]
   (let [words (name-words k)]
     (boolean
@@ -96,6 +102,7 @@
 
 (defn- hide-secret-entries
   "Map `m` with the value of every secret-looking key redacted."
+  {:malli/schema [:=> [:cat :map] :map]}
   [m]
   (reduce (fn [hidden k]
             (if (secret-name? k) (assoc hidden k marked/redacted) hidden))
@@ -104,6 +111,7 @@
 
 (defn- secret-argument?
   "Is `item` the value of a keyword argument (`previous`) named like a secret?"
+  {:malli/schema [:=> [:cat :any :any] :boolean]}
   [previous item]
   (and (keyword? previous)
        (secret-name? previous)
@@ -111,6 +119,7 @@
 
 (defn- hide-secret-arguments
   "The items with each value after a secret-looking keyword redacted."
+  {:malli/schema [:=> [:cat [:sequential :any]] [:vector :any]]}
   [items]
   (mapv (fn [previous item] (if (secret-argument? previous item) marked/redacted item))
         (cons nil items)
@@ -132,6 +141,7 @@
 (defn hide-url-password
   "Text `s` with the password of every URL in it redacted:
    https://ann:<redacted>@example.com."
+  {:malli/schema [:=> [:cat :string] :string]}
   [s]
   (str/replace s url-password (str "$1:" marked/redacted "@")))
 
@@ -139,6 +149,7 @@
   "Text `s` with what looks like a secret in it redacted: the passwords in
    URLs (`hide-url-password`), values given to secret names
    (password=<redacted>) and HTTP credentials (Bearer <redacted>)."
+  {:malli/schema [:=> [:cat :string] :string]}
   [s]
   (-> s
       hide-url-password
@@ -147,6 +158,7 @@
 
 (defn hide-likely
   "One form of `redact-likely`'s walk, with its parts already walked."
+  {:malli/schema [:=> [:cat :any] :any]}
   [form]
   (cond
     (map? form) (hide-secret-entries form)

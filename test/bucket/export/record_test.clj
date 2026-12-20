@@ -32,12 +32,12 @@
 
 (deftest error-fields
   (testing "a message"
-    (is (= {:message "bad"} (record/error-fields {:message "bad"}))))
+    (is (= {:message "bad" :kind :reported} (record/error-fields {:kind :reported :message "bad"}))))
   (testing "data is redacted EDN text"
-    (is (= {:message "bad" :data "{:card <redacted>}"}
-           (record/error-fields {:message "bad" :data {:card (secret/mark "4242")}}))))
+    (is (= {:message "bad" :data "{:card <redacted>}" :kind :reported}
+           (record/error-fields {:kind :reported :message "bad" :data {:card (secret/mark "4242")}}))))
   (testing "an exception: its class, message, stack trace and ex-data"
-    (let [fields (record/error-fields {:exception (ex-info "boom" {:sku "kiwi"}) :message "boom"})]
+    (let [fields (record/error-fields {:kind :thrown :exception (ex-info "boom" {:sku "kiwi"}) :message "boom"})]
       (is (= ["clojure.lang.ExceptionInfo" "boom" "{:sku \"kiwi\"}"]
              ((juxt :type :message :ex-data) fields)))
       (is (re-find #"ExceptionInfo: boom" (:stack-trace fields)))))

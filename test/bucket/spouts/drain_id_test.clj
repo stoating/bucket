@@ -2,6 +2,7 @@
   "Tests for bucket.spouts/drain-id."
   (:require [bucket :as bucket]
             [bucket.spouts :as spouts]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest drain-id-extracts-id-test
@@ -23,12 +24,12 @@
 (deftest drain-id-nil-id-test
   (testing "handles bucket with nil id"
     (let [bucket {:value "data" :errors [] :id nil :name "test" :meta {}}]
-      (is (nil? (spouts/drain-id bucket))
+      (is (nil? (misusing (fn [] (spouts/drain-id bucket))))
           "drain-id returns nil when bucket id is nil"))))
 
 (deftest drain-id-custom-id-test
   (testing "extracts custom id from bucket"
     (let [custom-id "custom-bucket-id-123"
-          bucket {:value "data" :errors [] :id custom-id :name "test" :meta {}}]
+          bucket (assoc (bucket/grab "data" :name "test") :id custom-id)]
       (is (= custom-id (spouts/drain-id bucket))
           "drain-id extracts custom id from bucket"))))

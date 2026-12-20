@@ -6,7 +6,8 @@
             [bucket.record :as record]
             [bucket.wrap.recorder :as recorder]
             [bucket.wrap.entries :as entries]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [test-helpers :as helpers]))
 
 (def ^:private place
   "A call at depth 2 with its body at 3, returning to \"outer\", called
@@ -15,14 +16,14 @@
 
 (deftest returned
   (let [caller-returns (atom nil)
-        called {:call-depth 0 :body-depth 1 :returned-inside (atom nil) :caller-returns caller-returns}]
+        called (helpers/place {:caller-returns caller-returns})]
     (is (= {:kind :return :fn "f" :value [1] :depth 1}
            (@#'recorder/returned called "f" [1] nil nil)))
     (is (= [1] @caller-returns) "the value is handed up")))
 
 (deftest exited
   (let [caller-returns (atom :before)
-        called {:call-depth 0 :body-depth 1 :caller nil :caller-returns caller-returns}]
+        called (helpers/place {:caller-returns caller-returns})]
     (is (= :exit (:kind (@#'recorder/exited called "f" nil))))
     (is (= :before @caller-returns) "a call that succeeded handed up on :return")
     (is (= :exit (:kind (@#'recorder/exited called "f" [{:message "bad"}]))))

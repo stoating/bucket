@@ -2,7 +2,8 @@
   "A bucket's traced calls as spans, rebuilt from the :call markers of the
    --> and <-- entries. A bucket is one trace; span ids derive from the
    trace id and the entry's position, so exporting twice gives the same ids."
-  (:import [java.security MessageDigest]))
+  (:import [java.security MessageDigest])
+  (:require [bucket.types :refer [Id LogEntry SpanWalk SpanWalkState Time]]))
 
 (def ^:private crockford
   "The ULID alphabet (Crockford's base 32), lowercase."
@@ -10,6 +11,7 @@
 
 (defn- ulid?
   "Is `id` a ULID: 26 characters of Crockford's base 32?"
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [id]
   (and (string? id)
        (= 26 (count id))
@@ -18,6 +20,7 @@
 
 (defn- ulid-hex
   "The 128 bits of ULID `id` as 32 hex digits."
+  {:malli/schema [:=> [:cat :string] :string]}
   [id]
   (->> (.toLowerCase ^String id)
        (reduce (fn [total ch] (+' (*' total 32) (.indexOf crockford (str ch)))) 0)
@@ -26,6 +29,7 @@
 
 (defn- digest-hex
   "The first `size` bytes of the SHA-256 of `text`, as hex."
+  {:malli/schema [:=> [:cat pos-int? :string] :string]}
   [size text]
   (let [digest (-> (MessageDigest/getInstance "SHA-256")
                    (.digest (.getBytes ^String text "UTF-8")))]
@@ -36,6 +40,7 @@
 
 (defn trace-id
   "The trace id of a bucket: its ULID as hex, or a hash of a non-ULID id."
+  {:malli/schema [:=> [:cat Id] :string]}
   [bucket-id]
   (if (ulid? bucket-id)
     (ulid-hex bucket-id)
@@ -43,36 +48,43 @@
 
 (defn span-id
   "The span id for position `place` (an entry index, or :root) in trace `trace-id`."
+  {:malli/schema [:=> [:cat :string :any] :string]}
   [trace-id place]
   (digest-hex 8 (str trace-id "/" place)))
 
 (defn- millis
   "An entry's time as epoch millis."
+  {:malli/schema [:=> [:cat Time] Time]}
   [time]
   (if (instance? java.time.Instant time) (inst-ms time) time))
 
 (defn- event-of
   "Which end of a call `entry` marks: :enter, :exit, or nil."
+  {:malli/schema [:=> [:cat LogEntry] [:maybe [:enum :enter :exit]]]}
   [entry]
   (get-in entry [:call :event]))
 
 (defn- open-call-named?
   "Is a call to the function named `fname` open?"
+  {:malli/schema [:=> [:cat SpanWalkState [:maybe :string]] [:maybe :boolean]]}
   [{:keys [stack spans]} fname]
   (some (fn [id] (= fname (get-in spans [id :name]))) stack))
 
 (defn- current-span
   "The id of the innermost open call, or the root's."
+  {:malli/schema [:=> [:cat SpanWalkState] :string]}
   [{:keys [stack root-id]}]
   (or (peek stack) root-id))
 
 (defn- owned-by
   "`state` with entry ownership recorded: the entry belongs to span `id`."
+  {:malli/schema [:=> [:cat SpanWalkState :string] SpanWalkState]}
   [state id]
   (update state :owners conj id))
 
 (defn- enter
   "Open a call: a span named after the function, child of the current one."
+  {:malli/schema [:=> [:cat SpanWalkState :string LogEntry] SpanWalkState]}
   [state id entry]
   (let [span {:span-id id
               :parent-id (current-span state)
@@ -87,6 +99,7 @@
 
 (defn- close-top
   "Close the innermost open call at `time`, with `error` (or nil)."
+  {:malli/schema [:=> [:cat SpanWalkState Time [:maybe :string]] SpanWalkState]}
   [state time error]
   (let [id (peek (:stack state))]
     (-> state
@@ -95,6 +108,7 @@
 
 (defn- exit
   "Close the call `entry` ends, and the calls opened inside it that never logged a <--."
+  {:malli/schema [:=> [:cat SpanWalkState LogEntry] SpanWalkState]}
   [state entry]
   (let [fname (get-in entry [:call :fn])
         time (millis (:time entry))
@@ -110,6 +124,7 @@
 
 (defn- add-event
   "Record `entry` as an event of the current span."
+  {:malli/schema [:=> [:cat SpanWalkState LogEntry] SpanWalkState]}
   [state entry]
   (let [id (current-span state)
         event {:time (millis (:time entry)) :level (:level entry) :message (:value entry)}]
@@ -123,6 +138,7 @@
 
 (defn- next-state
   "The walk after entry number `index`."
+  {:malli/schema [:=> [:cat :string SpanWalkState [:tuple nat-int? LogEntry]] SpanWalkState]}
   [trace-id state [index entry]]
   (cond
     (= :enter (event-of entry))
@@ -137,6 +153,7 @@
 
 (defn- close-all
   "Close the calls still open at the end of the logs, at `time`."
+  {:malli/schema [:=> [:cat SpanWalkState Time] SpanWalkState]}
   [state time]
   (if (empty? (:stack state))
     state
@@ -145,6 +162,7 @@
 (defn walk
   "The spans of a bucket: {:trace-id :root :calls :owners}, :owners naming
    each log entry's span. `now` stands in for the times of a bucket without logs."
+  {:malli/schema [:=> [:cat Id [:maybe :string] [:sequential LogEntry] :int] SpanWalk]}
   [bucket-id bucket-name logs now]
   (let [trace (trace-id bucket-id)
         root-id (span-id trace :root)

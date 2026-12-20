@@ -17,7 +17,8 @@
    - bucket.spouts.print        the whole bucket as text,
    - bucket.spouts.pour-in      the bucket pour-in returns
    - bucket.spouts.pour         how two values are poured together"
-  (:require [bucket.opts :as opts]
+  (:require [bucket.types :refer [Bucket Errors Id Logs Meta PathFn PathOptions PourInOptions SpillOptions keyword-options]]
+            [bucket.opts :as opts]
             [bucket.error.print :as error-print]
             [bucket.core.options :as options]
             [bucket.core.type :as type]
@@ -35,6 +36,7 @@
                   else its :id)
    - :timestamp?  start the file names with the time of the spill (default
                   true)"
+  {:malli/schema [:=> [:cat (keyword-options PathOptions)] PathFn]}
   [& options]
   (apply path/path options))
 
@@ -90,6 +92,7 @@
    (spill b :error-fn (error/standard :max-frames :all))
 
    Unknown options and parts throw."
+  {:malli/schema [:=> [:cat Bucket (keyword-options SpillOptions)] :any]}
   [bucket & args]
   (let [{:keys [log-fn error-fn error-exit throw-on-nil?]
          :or {throw-on-nil? false}
@@ -142,6 +145,7 @@
    Entries poured in from from-bucket record its id under :bucket. If either
    bucket failed, the values are not combined and :value is nil. An exception
    while combining becomes an error. Unknown options throw."
+  {:malli/schema [:=> [:cat Bucket Bucket (keyword-options PourInOptions)] Bucket]}
   [to-bucket from-bucket & args]
   (let [given (->> (opts/keyword-args "pour-in" args)
                    pour-in/check-pour-in-opts!
@@ -153,36 +157,43 @@
 
 (defn drain-logs
   "Extract just the logs vector from a bucket. Returns the :logs vector."
+  {:malli/schema [:=> [:cat Bucket] Logs]}
   [bucket]
   (:logs bucket))
 
 (defn drain-errors
   "Extract just the errors vector from a bucket. Returns the :errors vector."
+  {:malli/schema [:=> [:cat Bucket] Errors]}
   [bucket]
   (:errors bucket))
 
 (defn drain-value
   "Extract just the value from a bucket. Returns the :value value."
+  {:malli/schema [:=> [:cat Bucket] :any]}
   [bucket]
   (:value bucket))
 
 (defn drain-id
   "Extract just the ID from a bucket. Returns the :id value."
+  {:malli/schema [:=> [:cat Bucket] Id]}
   [bucket]
   (:id bucket))
 
 (defn drain-name
   "Extract just the name from a bucket. Returns the :name value, or nil when
    the bucket has no name."
+  {:malli/schema [:=> [:cat Bucket] [:maybe :string]]}
   [bucket]
   (:name bucket))
 
 (defn drain-timestamp
   "Extract the creation timestamp from a bucket's ULID. Returns milliseconds since epoch."
+  {:malli/schema [:=> [:cat Bucket] :int]}
   [bucket]
   (ulid/ulid->timestamp (:id bucket)))
 
 (defn drain-meta
   "Extract just the metadata map from a bucket. Returns the :meta map."
+  {:malli/schema [:=> [:cat Bucket] Meta]}
   [bucket]
   (:meta bucket))

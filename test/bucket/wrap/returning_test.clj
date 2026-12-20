@@ -2,7 +2,8 @@
   "Helpers in bucket.wrap.returning."
   (:require [bucket.record :as record]
             [bucket.wrap.returning :as returning]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]]
+            [test-helpers :as helpers]))
 
 (defn- counted {:bucket/show-return count} [x] [x x])
 
@@ -37,7 +38,7 @@
     (is (not (returning/noted-passed? returned-inside [1 1])) "an equal value, not the one handed up")))
 
 (deftest return-data
-  (let [raw {:fn "f" :depth 1}]
+  (let [raw {:kind :return :fn "f" :depth 1 :value nil}]
     (testing "the value as snapshot keeps it, and whether it was handed up"
       (is (= {:kind :return :fn "f" :depth 1 :value {:password '<redacted>}}
              (returning/return-data nil nil raw {:password "p"})))
@@ -53,6 +54,6 @@
 
 (deftest return-raw
   (let [handed [1]
-        called {:body-depth 1 :returned-inside (atom handed)}]
+        called (helpers/place {:returned-inside (atom handed)})]
     (is (= {:kind :return :fn "f" :depth 1 :value handed :passed? true} (returning/return-raw called "f" handed)))
     (is (= {:kind :return :fn "f" :depth 1 :value [1]} (returning/return-raw called "f" [1])))))

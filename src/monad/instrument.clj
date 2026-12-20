@@ -9,7 +9,8 @@
    - `instrument-ns`  either, for every function of a namespace
 
    bucket.wrap/wrap is `traced` on the Bucket monad."
-  (:require [monad]
+  (:require [bucket.types :refer [AnyFn AttemptFn Attempted InstrumentOptions MonadInstance Thunk TraceEvent TracedOptions]]
+            [monad]
             [monad.error :as error]
             [monad.writer :as writer]
             [bucket.util.format :as format]
@@ -23,11 +24,13 @@
 
 (defn- run-plainly
   "Call `thunk` and return [value nil]; exceptions propagate."
+  {:malli/schema [:=> [:cat Thunk] Attempted]}
   [thunk]
   [(thunk) nil])
 
 (defn- attempt-for
   "How calls are run for `m`: with `attempt-fn` when m can fail, else plainly."
+  {:malli/schema [:=> [:cat MonadInstance AttemptFn] AttemptFn]}
   [m attempt-fn]
   (if (error/can-fail? m) attempt-fn run-plainly))
 
@@ -41,6 +44,9 @@
    Options (a map):
    - :attempt  (fn [thunk] [value nil] or [nil throwable]): runs the call and
                decides what is caught (default `attempt`, every Exception)"
+  {:malli/schema [:function
+                 [:=> [:cat MonadInstance AnyFn] AnyFn]
+                 [:=> [:cat MonadInstance AnyFn InstrumentOptions] AnyFn]]}
   ([m f]
    (instrument m f {}))
   ([m f options]
@@ -57,6 +63,7 @@
    [:output line]   the line
    [:return 3]      \"returning: 3\"
    [:exit \"f\" e]  \"<-- f\" (e: the failure, or nil)"
+  {:malli/schema [:=> [:cat TraceEvent] :string]}
   [[kind detail]]
   (case kind
     :enter (str "--> " detail)
@@ -67,11 +74,13 @@
 
 (defn- then
   "Bind `mv`, ignore its value, and continue with (next-mv)."
+  {:malli/schema [:=> [:cat MonadInstance :any Thunk] :any]}
   [m mv next-mv]
   (monad/bind m mv (fn [_] (next-mv))))
 
 (defn- record
   "A monadic value logging `event` as :entry makes it; nothing when that is nil."
+  {:malli/schema [:=> [:cat MonadInstance TracedOptions TraceEvent] :any]}
   [m {:keys [entry attempt]} event]
   (let [[made failure] (attempt (fn [] (entry event)))]
     (cond
@@ -81,6 +90,7 @@
 
 (defn- record-all
   "A monadic value logging `events` in order."
+  {:malli/schema [:=> [:cat MonadInstance TracedOptions [:sequential TraceEvent]] :any]}
   [m options events]
   (reduce (fn [recorded event]
             (then m recorded (fn [] (record m options event))))
@@ -89,6 +99,7 @@
 
 (defn- returning
   "`result` followed by the :return event for its value, unless it failed."
+  {:malli/schema [:=> [:cat MonadInstance TracedOptions :any] :any]}
   [m options result]
   (monad/bind m result (fn [value]
                    (then m
@@ -97,6 +108,7 @@
 
 (defn- run-call
   "One call of `f` on `args`: what it printed, its result, then the :return event."
+  {:malli/schema [:=> [:cat MonadInstance AnyFn TracedOptions [:maybe [:sequential :any]]] :any]}
   [m f options args]
   (let [{:keys [attempt capture-stdout?]} options
         [[value failure] printed] (output/capturing capture-stdout? (fn [] (attempt (fn [] (apply f args)))))
@@ -110,6 +122,7 @@
 
 (defn- with-exit
   "`mv` followed by the [:exit name failure] event, also when mv failed."
+  {:malli/schema [:=> [:cat MonadInstance TracedOptions :string :any] :any]}
   [m options name mv]
   (let [exit (fn [failure] (record m options [:exit name failure]))
         exited-on-failure (if (error/can-fail? m)
@@ -124,6 +137,7 @@
 
 (defn- traced-options
   "`options` with the defaults of `traced` filled in for `m` and `f`."
+  {:malli/schema [:=> [:cat MonadInstance AnyFn [:maybe TracedOptions]] TracedOptions]}
   [m f options]
   (opts/check! "traced" traced-keys options)
   (merge {:name (format/fn-name f)
@@ -162,6 +176,9 @@
    - :capture-stdout?  record what f prints instead of printing it
                        (default true)
    - :attempt          as for `instrument`"
+  {:malli/schema [:function
+                 [:=> [:cat MonadInstance AnyFn] AnyFn]
+                 [:=> [:cat MonadInstance AnyFn TracedOptions] AnyFn]]}
   ([m f]
    (traced m f {}))
   ([m f options]
@@ -179,6 +196,9 @@
 
    (def shop (instrument-ns either 'legacy.shop))
    ((:parse-line shop) \"pear:2\")"
+  {:malli/schema [:function
+                 [:=> [:cat MonadInstance :symbol] [:map-of :keyword AnyFn]]
+                 [:=> [:cat MonadInstance :symbol [:=> [:cat MonadInstance AnyFn] AnyFn]] [:map-of :keyword AnyFn]]]}
   ([m ns-sym]
    (instrument-ns m ns-sym instrument))
   ([m ns-sym make]

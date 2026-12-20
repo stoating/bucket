@@ -8,7 +8,8 @@
    - error.type, error.message, error.stack_trace on errors
    - bucket's own fields under bucket.*: bucket.id, bucket.name,
      bucket.source, bucket.depth, bucket.call.*, bucket.error.data, …"
-  (:require [bucket.export.json-lines :as json-lines]))
+  (:require [bucket.types :refer [ExportRecord]]
+            [bucket.export.json-lines :as json-lines]))
 
 (def ecs-version
   "The ECS version the field names follow."
@@ -16,6 +17,7 @@
 
 (defn ->object
   "One record as a JSON-ready ECS map."
+  {:malli/schema [:=> [:cat ExportRecord] :map]}
   [{:keys [time level message depth bucket source trace-id span-id call error]}]
   (json-lines/object "@timestamp" (json-lines/iso-time time)
                      "log.level" (name level)

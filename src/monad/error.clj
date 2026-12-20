@@ -2,7 +2,8 @@
   "MonadError: a monad whose values can fail. Optional: implement it next to
    `monad/Monad` on the same instance. `attempting` turns a function that throws into a
    Kleisli arrow that fails."
-  (:require [monad]))
+  (:require [bucket.types :refer [AnyFn AttemptFn Attempted MonadInstance Thunk]]
+            [monad]))
 
 (defprotocol MonadError
   "A monad whose values can fail. Implement it on the same instance as
@@ -18,6 +19,7 @@
 
 (defn can-fail?
   "Does the monad instance `m` implement MonadError?"
+  {:malli/schema [:=> [:cat MonadInstance] :boolean]}
   [m]
   (satisfies? MonadError m))
 
@@ -26,6 +28,7 @@
    Exception. Errors (StackOverflowError, OutOfMemoryError, ...) propagate.
    After an InterruptedException the thread's interrupt flag is set again,
    so code further up still sees the request to stop."
+  {:malli/schema [:=> [:cat Thunk] Attempted]}
   [thunk]
   (try
     [(thunk) nil]
@@ -40,6 +43,9 @@
    when (f x) throws e. `attempt` decides what is caught: (fn [thunk]
    [value nil] or [nil throwable]), default `attempt` (every Exception).
    For a monad that can't fail, use monad/arr."
+  {:malli/schema [:function
+                 [:=> [:cat MonadInstance AnyFn] AnyFn]
+                 [:=> [:cat MonadInstance AnyFn AttemptFn] AnyFn]]}
   ([m f]
    (attempting m f attempt))
   ([m f attempt]

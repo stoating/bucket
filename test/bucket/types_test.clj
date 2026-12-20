@@ -10,8 +10,11 @@
               first))))
 
 (deftest keyword-options
-  (is (= [:* [:alt [:cat [:= :meta-fn] types/MetaFn] [:cat [:= :continue-if] types/ContinueIf]]]
-         (types/keyword-options types/PassOptions))))
+  (is (= [:alt
+          [:* [:alt [:cat [:= :meta-fn] types/MetaFn] [:cat [:= :continue-if] types/ContinueIf]]]
+          [:cat types/PassOptions]]
+         (types/keyword-options types/PassOptions))
+      "key value pairs, or the options map alone"))
 
 (deftest predicates
   (is (types/throwable? (ex-info "x" {})))

@@ -16,6 +16,7 @@
 (defn scrub-with
   "Replace every occurrence of the `strings` (at least `min-scrub-length` long)
    in text `s` with <redacted>."
+  {:malli/schema [:=> [:cat [:set :string] :any] :any]}
   [strings s]
   (if (or (empty? strings) (not (string? s)))
     s
@@ -27,6 +28,7 @@
 (defn scrub-value
   "A string value with the revealed `strings` hidden: the <redacted>
    placeholder when it is one of them, otherwise the text with them replaced."
+  {:malli/schema [:=> [:cat [:set :string] :any] :any]}
   [strings s]
   (cond
     (empty? strings) s
@@ -35,6 +37,7 @@
 
 (defn scrub-data
   "`data` with the revealed `strings` hidden at any depth (see `scrub-value`)."
+  {:malli/schema [:=> [:cat [:set :string] :any] :any]}
   [strings data]
   (if (empty? strings)
     data
@@ -43,6 +46,7 @@
 (defn redact-keys
   "Replace the value of every map entry whose key is in `ks` with `redacted`,
    at any depth of `data` (maps, records, vectors, lists, sets)."
+  {:malli/schema [:=> [:cat :any [:set :any]] :any]}
   [data ks]
   (if (empty? ks)
     data
@@ -56,6 +60,7 @@
   "`form` ready to print: a marked Secret becomes the <redacted> placeholder, a
    string has the `revealed` strings hidden (see `scrub-value`), anything else
    is returned unchanged."
+  {:malli/schema [:=> [:cat [:set :string] :any] :any]}
   [revealed form]
   (cond
     (marked/secret? form) marked/redacted

@@ -29,7 +29,8 @@
    - bucket.wrap.entries    the entries of one call, for wrap and fill alike
    - bucket.wrap.snapshot  what an entry keeps of a value
    - bucket.wrap.capture    printed output, line by line"
-  (:require [bucket.monad :as bucket-monad]
+  (:require [bucket.types :refer [AnyFn Bucket BucketFn FillOptions StepOptions Thunk TraceOptions TraceTarget Var WrapOptions keyword-options]]
+            [bucket.monad :as bucket-monad]
             [bucket.core.type :as type]
             [monad.error :as error]
             [monad.instrument :as instrument]
@@ -49,6 +50,7 @@
    threw. A Bucket f returns is joined. Marked arguments reach f still
    marked, unless :unwrap-secrets? true.
    See bucket/step for the options."
+  {:malli/schema [:=> [:cat AnyFn (keyword-options StepOptions)] BucketFn]}
   [f & args]
   (let [{:keys [capture-stdout? throw-if record-fn fn-name unwrap-secrets?]
          :or {capture-stdout? true unwrap-secrets? false}
@@ -67,6 +69,7 @@
    args:, then f's own logs, returning: (or the errors, on a failure) and
    <-- name, nested under a traced call it is called from. See bucket/trace
    for the options."
+  {:malli/schema [:=> [:cat BucketFn (keyword-options TraceOptions)] BucketFn]}
   [f & args]
   (let [{:keys [record-fn fn-name throw-if] :as given} (opts/keyword-args "trace" args)]
     (options/check-options! "trace" arguments/trace-keys (or given {}))
@@ -77,6 +80,7 @@
 
 (defn- wrapped-fn
   "(bucketize (trace (step f))), with wrap's options shared out."
+  {:malli/schema [:=> [:cat AnyFn WrapOptions] BucketFn]}
   [f {:keys [meta-fn grab-if fn-name record-fn] :or {meta-fn merge grab-if (complement type/bucket?)} :as opts}]
   (arguments/check-wrap-opts! opts)
   (let [fname (or fn-name (format/fn-name f))
@@ -184,6 +188,7 @@
    (safe-div 10 4)
    (bucket/pass (grab 5) (wrap inc))              ; a wrapped fn works as a step
    ```"
+  {:malli/schema [:=> [:cat [:? WrapOptions] AnyFn [:* :any]] [:or Bucket BucketFn]]}
   [& args]
   (let [[opts f & more] (arguments/split-options args)]
     (arguments/check-wrappable! opts f)
@@ -213,6 +218,9 @@
        (bucket/pass (:parse-line legacy))
        (bucket/pass (:line-total legacy)))
    ```"
+  {:malli/schema [:function
+                 [:=> [:cat :symbol] [:map-of :keyword BucketFn]]
+                 [:=> [:cat WrapOptions :symbol] [:map-of :keyword BucketFn]]]}
   ([ns-sym]
    (wrap-ns {} ns-sym))
   ([opts ns-sym]
@@ -225,6 +233,7 @@
 
 (defn trace!
   "bucket/trace!: funnel `targets` (vars or namespaces) so `fill` records their calls."
+  {:malli/schema [:=> [:cat [:* TraceTarget]] [:vector Var]]}
   [& targets]
   (->> targets
        (mapcat trace/target->vars)
@@ -234,6 +243,7 @@
 
 (defn untrace!
   "Undo `trace!` for `targets`, or for every traced var: bucket/untrace!."
+  {:malli/schema [:=> [:cat [:* TraceTarget]] [:vector Var]]}
   [& targets]
   (let [candidates (if (seq targets)
                      (mapcat trace/restorable-vars targets)
@@ -245,6 +255,7 @@
 
 (defn with-tracing
   "`trace!` `targets` while calling `thunk`, then undo it: bucket/with-tracing."
+  {:malli/schema [:=> [:cat [:sequential TraceTarget] Thunk] :any]}
   [targets thunk]
   (arguments/check-thunk! "with-tracing" thunk)
   (let [added (apply trace! targets)]
@@ -255,6 +266,7 @@
 
 (defn fill
   "bucket/fill: call `f` with `args`, recording its traced calls."
+  {:malli/schema [:=> [:cat [:? [:maybe FillOptions]] AnyFn [:* :any]] Bucket]}
   [& arguments]
   (let [[opts f args] (arguments/split-fill-args arguments)]
     (arguments/check-callable! f)

@@ -4,6 +4,7 @@
 
 (defn- json-native?
   "True for values cheshire writes as they are."
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [x]
   (or (nil? x)
       (string? x)
@@ -20,6 +21,7 @@
 
 (defn- encodable-values
   "Map `m` with each value `encodable`, keeping its key order."
+  {:malli/schema [:=> [:cat :map] :map]}
   [m]
   (reduce-kv (fn [updated k v] (assoc updated k (encodable v)))
              m
@@ -27,6 +29,7 @@
 
 (defn- encodable
   "`x` with what cheshire can't write as its string; maps keep their key order."
+  {:malli/schema [:=> [:cat :any] :any]}
   [x]
   (cond
     (map? x)         (encodable-values x)
@@ -37,6 +40,7 @@
 
 (defn write-string
   "`x` as a JSON string, values JSON has no type for written as their string."
+  {:malli/schema [:=> [:cat :any] :string]}
   [x]
   (-> x
       encodable

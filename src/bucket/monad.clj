@@ -40,7 +40,8 @@
    - bucket.core.options    the option checks every operation shares
    - bucket.core.strategy   combining :meta, :logs and :errors
    - bucket.core.type       the Bucket map itself"
-  (:require [bucket.core.options :as options]
+  (:require [bucket.types :refer [AnyFn Bucket BucketFn BucketizeOptions CheckOptions ConsolidateOptions ContinueIf ErrorHandler GatherOptions GrabOptions MetaFn MonadInstance PassOptions Predicate PureFn RecoverOptions Step ThrowIf keyword-options]]
+            [bucket.core.options :as options]
             [bucket.core.type :as type]
             [bucket.monad.check :as check]
             [bucket.monad.combine :as combine]
@@ -86,6 +87,14 @@
    - :catch?         bind catches exceptions thrown by a step (default true);
                      false lets them propagate, a predicate is a :throw-if
    - :log-recovery?  catch-error logs what it recovered from (default false)"
+  {:malli/schema [:=> [:cat [:map
+                             [:meta-fn {:optional true} MetaFn]
+                             [:continue-if {:optional true} ContinueIf]
+                             [:op {:optional true} :string]
+                             [:warn-on-skip? {:optional true} :boolean]
+                             [:catch? {:optional true} [:maybe [:or :boolean ThrowIf]]]
+                             [:log-recovery? {:optional true} :boolean]]]
+                  MonadInstance]}
   [options]
   (map->BucketMonad (merge defaults options)))
 
@@ -102,12 +111,18 @@
 
 (defn- fail-fast-monad
   "The plain Bucket monad that :fail-fast? true runs on, naming `op` in errors."
+  {:malli/schema [:function
+                 [:=> [:cat :string] MonadInstance]
+                 [:=> [:cat :string [:or :boolean ThrowIf]] MonadInstance]]}
   ([op] (fail-fast-monad op true))
   ([op catch?]
    (monad-with {:op op :catch? catch?})))
 
 (defn pure
   "return for Buckets: bucket/grab, which documents the forms and options."
+  {:malli/schema [:function
+                 [:=> [:cat] Bucket]
+                 [:=> [:cat :any (keyword-options GrabOptions)] Bucket]]}
   ([]
    (pure nil))
   ([value & options]
@@ -117,6 +132,9 @@
 
 (defn bind
   "bucket/pass: bind (>>=) for Buckets, with skip logs, :meta-fn and :continue-if."
+  {:malli/schema [:function
+                 [:=> [:cat Bucket Step] Bucket]
+                 [:=> [:cat Bucket Step PassOptions] Bucket]]}
   ([bucket f]
    (bind bucket f {}))
   ([bucket f {:keys [meta-fn continue-if]
@@ -128,6 +146,7 @@
 
 (defn fmap
   "fmap for Buckets, its skip log naming f: bucket/stir-in."
+  {:malli/schema [:=> [:cat Bucket PureFn] Bucket]}
   [bucket f]
   ;; the skip is handled here so its log names f, not fmap's inner step
   (if (type/failed? bucket)
@@ -136,6 +155,9 @@
 
 (defn join
   "join for Buckets; a value that isn't a bucket fails it: bucket/consolidate."
+  {:malli/schema [:function
+                 [:=> [:cat Bucket] Bucket]
+                 [:=> [:cat Bucket ConsolidateOptions] Bucket]]}
   ([bucket]
    (join bucket {}))
   ([bucket {:keys [meta-fn] :or {meta-fn merge} :as options}]
@@ -147,6 +169,7 @@
 
 (defn >>
   "bucket/brigade: ((>> f g h) x) = (bind (bind (f x) g) h)."
+  {:malli/schema [:=> [:cat Step [:* Step]] Step]}
   [f & more]
   (reduce (partial m/>=> (monad-with {:op "pass" :warn-on-skip? true}))
           (fn [x] (run/call-step "brigade" f x))
@@ -154,6 +177,9 @@
 
 (defn recover
   "bucket/recover: catchError for Buckets, with :recover-if and a log of the recovery."
+  {:malli/schema [:function
+                 [:=> [:cat Bucket ErrorHandler] Bucket]
+                 [:=> [:cat Bucket ErrorHandler RecoverOptions] Bucket]]}
   ([bucket f]
    (recover bucket f {}))
   ([bucket f {:keys [meta-fn recover-if] :or {meta-fn merge recover-if (constantly true)} :as options}]
@@ -167,6 +193,9 @@
 
 (defn check
   "bucket/check: fail the bucket when `valid?` rejects its value."
+  {:malli/schema [:function
+                 [:=> [:cat Bucket Predicate] Bucket]
+                 [:=> [:cat Bucket Predicate CheckOptions] Bucket]]}
   ([bucket valid?]
    (check bucket valid? {}))
   ([bucket valid? options]
@@ -184,6 +213,9 @@
 
 (defn sequence-m
   "bucket/gather: sequence for Buckets, looking at every input unless :fail-fast?."
+  {:malli/schema [:function
+                 [:=> [:cat [:sequential Bucket]] Bucket]
+                 [:=> [:cat [:sequential Bucket] GatherOptions] Bucket]]}
   ([buckets]
    (sequence-m buckets {}))
   ([buckets options]
@@ -195,6 +227,9 @@
 
 (defn map-m
   "mapM for Buckets, each call protected like a bind step: bucket/gather-with."
+  {:malli/schema [:function
+                 [:=> [:cat Step seqable?] Bucket]
+                 [:=> [:cat Step seqable? GatherOptions] Bucket]]}
   ([f xs]
    (map-m f xs {}))
   ([f xs options]
@@ -206,12 +241,14 @@
 
 (defn- lift-fail-fast
   "Call `f` on the values of `buckets` as the generic monad/lift does."
+  {:malli/schema [:=> [:cat :string [:or :boolean ThrowIf] AnyFn [:sequential :any]] Bucket]}
   [op catch? f buckets]
   (options/check-buckets! op buckets "or pass a :grab-if that accepts them")
   (apply (m/lift (fail-fast-monad op catch?) f) buckets))
 
 (defn lift-as
   "`lift`, its skip warnings and errors naming `op` (\"bucketize\", \"wrap\")."
+  {:malli/schema [:=> [:cat :string AnyFn BucketizeOptions] BucketFn]}
   [op f {:keys [meta-fn grab-if fail-fast? throw-if]
          :or {meta-fn merge grab-if (constantly false)}
          :as options}]
@@ -226,6 +263,9 @@
 
 (defn lift
   "bucket/bucketize: liftM for Buckets, continuing the first argument."
+  {:malli/schema [:function
+                 [:=> [:cat AnyFn] BucketFn]
+                 [:=> [:cat AnyFn BucketizeOptions] BucketFn]]}
   ([f]
    (lift f {}))
   ([f options]

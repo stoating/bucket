@@ -24,7 +24,8 @@
                                marked values in text and data
    - bucket.log.secret.reveal  replacing marked values with what they hold
    - bucket.log.secret.marked  the Secret type"
-  (:require [bucket.log.secret.hide :as hide]
+  (:require [bucket.types :refer [Thunk]]
+            [bucket.log.secret.hide :as hide]
             [bucket.log.secret.likely :as likely]
             [bucket.log.secret.marked :as marked]
             [bucket.log.secret.reveal :as reveal]
@@ -38,17 +39,20 @@
 (defn mark
   "Mark `value` as secret. The result prints as <redacted>; deref it (or call
    `reveal`) to get the value. Marking a Secret again returns it unchanged."
+  {:malli/schema [:=> [:cat :any] :any]}
   [value]
   (when-not @marked/any-marked? (reset! marked/any-marked? true))
   (if (marked/secret? value) value (marked/->Secret value)))
 
 (defn secret?
   "True when `x` was marked with `mark`."
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [x]
   (marked/secret? x))
 
 (defn reveal
   "The value inside a Secret; any other value is returned unchanged."
+  {:malli/schema [:=> [:cat :any] :any]}
   [x]
   (if (secret? x) @x x))
 
@@ -63,6 +67,7 @@
   "Unwrap every marked value in `x` (at any depth of its maps, vectors, sets
    and lists; lazy sequences are left alone). Returns [revealed
    revealed-values], with x itself as `revealed` when nothing was marked."
+  {:malli/schema [:=> [:cat :any] [:tuple :any [:vector :any]]]}
   [x]
   (if-not @marked/any-marked?
     [x []]
@@ -72,6 +77,7 @@
 
 (defn revealed-strings
   "The strings to hide for `values` that were revealed."
+  {:malli/schema [:=> [:cat [:sequential :any]] [:set :string]]}
   [values]
   (->> values
        (mapcat reveal/strings-in)
@@ -80,6 +86,7 @@
 (defn with-revealed
   "Call `thunk` (a function of no arguments) with the strings in `values`
    (revealed secrets) added to `*revealed*`, and return what it returns."
+  {:malli/schema [:=> [:cat [:sequential :any] Thunk] :any]}
   [values thunk]
   (binding [*revealed* (into *revealed* (revealed-strings values))]
     (thunk)))
@@ -93,22 +100,30 @@
 (defn scrub-with
   "Replace every occurrence of the `strings` (at least `min-scrub-length` long)
    in text `s` with <redacted>."
+  {:malli/schema [:=> [:cat [:set :string] :any] :any]}
   [strings s]
   (hide/scrub-with strings s))
 
 (defn scrub
   "`scrub-with` the strings currently in `*revealed*`."
+  {:malli/schema [:=> [:cat :any] :any]}
   [s]
   (hide/scrub-with *revealed* s))
 
 (defn scrub-value
   "A string value with the revealed strings hidden: the <redacted> placeholder
    when it is one of them, otherwise the text with them replaced."
+  {:malli/schema [:function
+                 [:=> [:cat :any] :any]
+                 [:=> [:cat [:set :string] :any] :any]]}
   ([s] (hide/scrub-value *revealed* s))
   ([strings s] (hide/scrub-value strings s)))
 
 (defn scrub-data
   "`data` with revealed strings hidden at any depth (see `scrub-value`)."
+  {:malli/schema [:function
+                 [:=> [:cat :any] :any]
+                 [:=> [:cat [:set :string] :any] :any]]}
   ([data] (hide/scrub-data *revealed* data))
   ([strings data] (hide/scrub-data strings data)))
 
@@ -121,11 +136,13 @@
 (defn flag-keys!
   "Globally flag `ks` as secret: their values are redacted wherever bucket logs
    or prints data. Returns the full set of flagged keys."
+  {:malli/schema [:=> [:cat [:* :any]] [:set :any]]}
   [& ks]
   (alter-var-root #'*secret-keys* into ks))
 
 (defn unflag-keys!
   "Remove `ks` from the global set of flagged secret keys."
+  {:malli/schema [:=> [:cat [:* :any]] [:set :any]]}
   [& ks]
   (alter-var-root #'*secret-keys* (fn [flagged] (apply disj flagged ks))))
 
@@ -134,6 +151,9 @@
    `*secret-keys*` plus `extra-keys`) and replace marked Secrets with the
    <redacted> placeholder (so serializers that bypass print-method, like JSON,
    don't see the value either)."
+  {:malli/schema [:function
+                 [:=> [:cat :any] :any]
+                 [:=> [:cat :any coll?] :any]]}
   ([data] (redact data #{}))
   ([data extra-keys]
    (let [revealed *revealed*]
@@ -142,6 +162,7 @@
 
 (defn likely-secret?
   "Check if a string likely contains sensitive information."
+  {:malli/schema [:=> [:cat :string] :boolean]}
   [input]
   (likely/likely-secret? input))
 
@@ -149,6 +170,7 @@
   "Text `s` with what looks like a secret in it redacted: the passwords in
    URLs, values given to secret names (password=<redacted>) and HTTP
    credentials (Bearer <redacted>)."
+  {:malli/schema [:=> [:cat :string] :string]}
   [s]
   (likely/hide-secret-text s))
 
@@ -158,5 +180,6 @@
    bucket.log.secret.likely/secret-name?) and secrets in text (see
    `hide-secret-text`). Lazy sequences are walked whole: give it data
    already cut down (bucket.log.limit/kept)."
+  {:malli/schema [:=> [:cat :any] :any]}
   [data]
   (walk/postwalk likely/hide-likely data))

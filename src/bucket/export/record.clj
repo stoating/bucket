@@ -7,18 +7,21 @@
     :call {:event :enter :fn \"f\"} :error {:type :message :stack-trace :data :ex-data}}
 
    Errors have no time of their own: they get the export's."
-  (:require [bucket.error.entry :as error-entry]
+  (:require [bucket.types :refer [BucketIdentity ErrorEntry ErrorFields ErrorSink ExportRecord LogSink SpanWalk]]
+            [bucket.error.entry :as error-entry]
             [bucket.export.span :as span]
             [bucket.log.entry :as log-entry]
             [bucket.log.secret :as secret]))
 
 (defn- bucket-sink?
   "Is `sink` a whole bucket (not a bare vector of entries)?"
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [sink]
   (and (map? sink) (contains? sink :id)))
 
 (defn identity-of
   "The bucket's id and name, or nil for a bare vector."
+  {:malli/schema [:=> [:cat :any] [:maybe BucketIdentity]]}
   [sink]
   (when (bucket-sink? sink)
     (cond-> {:id (:id sink)}
@@ -26,12 +29,14 @@
 
 (defn walk-of
   "The span walk of `sink`, or nil for a bare vector, which has no trace."
+  {:malli/schema [:=> [:cat :any :int] [:maybe SpanWalk]]}
   [sink now]
   (when (bucket-sink? sink)
     (span/walk (:id sink) (:name sink) (log-entry/logs-of sink) now)))
 
 (defn- redacted-text
   "`value` with secrets redacted, as EDN text."
+  {:malli/schema [:=> [:cat :any] :string]}
   [value]
   (-> value
       secret/redact
@@ -39,6 +44,7 @@
 
 (defn error-fields
   "What an error entry says, for export: :kind, :type, :message, :stack-trace, :data, :ex-data."
+  {:malli/schema [:=> [:cat ErrorEntry] ErrorFields]}
   [{:keys [kind exception data] :as error}]
   (let [ex-data (some->> exception
                          (error-entry/exception-data error))]
@@ -53,6 +59,7 @@
 
 (defn- with-place
   "`record` with the bucket's identity and its trace and span ids."
+  {:malli/schema [:=> [:cat :map [:maybe BucketIdentity] [:maybe :string] [:maybe :string]] :map]}
   [record bucket-identity trace-id span-id]
   (cond-> record
     bucket-identity (assoc :bucket bucket-identity)
@@ -60,6 +67,7 @@
 
 (defn log-records
   "One record per log entry of `sink` (a bucket or a vector of entries)."
+  {:malli/schema [:=> [:cat LogSink :int] [:vector ExportRecord]]}
   [sink now]
   (let [logs (log-entry/logs-of sink)
         bucket-identity (identity-of sink)
@@ -78,6 +86,7 @@
 
 (defn error-records
   "One record per error of `sink`, at time `now`, belonging to the root span."
+  {:malli/schema [:=> [:cat ErrorSink :int] [:vector ExportRecord]]}
   [sink now]
   (let [bucket-identity (identity-of sink)
         walked (walk-of sink now)]

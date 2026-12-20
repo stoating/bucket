@@ -15,7 +15,8 @@
 
    Also here: what counts as a failure (`catchable?`, `attempt`). The
    machinery that runs steps on buckets lives in bucket.monad.run."
-  (:require [bucket.opts :as opts]
+  (:require [bucket.types :refer [AttemptFn Attempted Bucket ErrorValue Id ThrowIf Thrown Thunk]]
+            [bucket.opts :as opts]
             [bucket.error.entry :as error-entry]
             [clj-ulid :as ulid]))
 
@@ -25,6 +26,7 @@
 
 (defn bucket?
   "True when `x` is a Bucket: a map carrying :id, :logs and :errors."
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [x]
   (and (map? x)
        (contains? x :id)
@@ -33,6 +35,7 @@
 
 (defn failed?
   "True when the bucket's :errors vector is non-empty."
+  {:malli/schema [:=> [:cat Bucket] :boolean]}
   [bucket]
   (-> bucket
       :errors
@@ -41,6 +44,7 @@
 
 (defn type-name
   "Class name of `x` for error messages (\"nil\" for nil)."
+  {:malli/schema [:=> [:cat :any] :string]}
   [x]
   (if (nil? x) "nil" (-> x
                          class
@@ -48,6 +52,7 @@
 
 (defn make
   "A Bucket from an options map; unknown keys and malformed :meta, :logs, :errors throw."
+  {:malli/schema [:=> [:cat :string :map] Bucket]}
   [fn-name {:keys [value logs errors meta name] :as options}]
   (opts/check! fn-name bucket-keys options)
   (when-not (or (nil? meta) (map? meta))
@@ -63,6 +68,7 @@
 
 (defn fail
   "`bucket` failed: `errors` appended, normalized, and :value nil."
+  {:malli/schema [:=> [:cat Bucket [:* ErrorValue]] Bucket]}
   [bucket & errors]
   (-> bucket
       (assoc :value nil)
@@ -70,16 +76,19 @@
 
 (defn failure
   "A fresh failed bucket carrying `errors`."
+  {:malli/schema [:=> [:cat [:* ErrorValue]] Bucket]}
   [& errors]
   (make "failure" {:errors (vec errors)}))
 
 (defn caught-failure
   "A new failed bucket holding the caught exception `t` (:thrown, or :invalid when marked)."
+  {:malli/schema [:=> [:cat Thrown] Bucket]}
   [t]
   (failure (error-entry/caught t)))
 
 (defn fail-caught
   "`bucket` failed with `t`, an exception bucket caught (see `caught-failure`)."
+  {:malli/schema [:=> [:cat Bucket Thrown] Bucket]}
   [bucket t]
   (fail bucket (error-entry/caught t)))
 
@@ -87,6 +96,7 @@
   "Should a Throwable from user code become a bucket error? All but
    VirtualMachineError and LinkageError, after which nothing can be trusted;
    StackOverflowError is caught, since the JVM is fine once the stack unwinds."
+  {:malli/schema [:=> [:cat Thrown] :boolean]}
   [t]
   (or (instance? StackOverflowError t)
       (not (or (instance? VirtualMachineError t)
@@ -98,6 +108,7 @@
 
 (defn interrupt?
   "True for Throwables that mean the thread was asked to stop."
+  {:malli/schema [:=> [:cat Thrown] :boolean]}
   [t]
   (or (instance? InterruptedException t)
       (= closed-by-interrupt (.getName (class t)))))
@@ -105,6 +116,7 @@
 (defn attempt
   "[value nil] from calling `thunk`, or [nil t] when it threw something
    `catchable?`. An interrupt's flag is set again, so callers still see it."
+  {:malli/schema [:=> [:cat Thunk] Attempted]}
   [thunk]
   (try
     [(thunk) nil]
@@ -118,6 +130,7 @@
 (defn attempt-fn
   "`attempt` as :throw-if sets it: nil or true catch, false or any? catch
    nothing, a pred rethrows what it is truthy for."
+  {:malli/schema [:=> [:cat [:maybe [:or :boolean ThrowIf]]] AttemptFn]}
   [throw-if]
   (cond
     (or (nil? throw-if) (true? throw-if)) attempt
@@ -130,11 +143,13 @@
 
 (defn tag
   "Set :bucket to `id` on entries that don't record an origin yet."
+  {:malli/schema [:=> [:cat [:sequential :map] Id] [:vector :map]]}
   [entries id]
   (mapv (fn [entry] (if (contains? entry :bucket) entry (assoc entry :bucket id))) entries))
 
 (defn untag-own
   "Drop :bucket from entries that belong to the bucket holding them."
+  {:malli/schema [:=> [:cat Bucket] Bucket]}
   [bucket]
   (let [own? (fn [entry] (= (:bucket entry) (:id bucket)))
         clean (fn [entries] (mapv (fn [entry] (if (own? entry) (dissoc entry :bucket) entry)) entries))]

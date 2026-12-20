@@ -10,7 +10,8 @@
    Whatever is recorded is copied and redacted by bucket, so no recording
    function can keep a secret; --> and <-- are always recorded. What is
    printed of the record is the log function's choice (bucket.log)."
-  (:require [bucket.record.standard :as standard]))
+  (:require [bucket.types :refer [RecordFn RecordStandardOptions keyword-options]]
+            [bucket.record.standard :as standard]))
 
 (defn standard
   "The standard recording function: every argument list, printed line and
@@ -28,5 +29,6 @@
    A recording function of your own takes one entry, {:kind :args|:output|:return
    :fn name :depth n :value the-value}, and returns the entry to record (its
    :value changed or not) or nil to leave it out."
+  {:malli/schema [:=> [:cat (keyword-options RecordStandardOptions)] RecordFn]}
   [& options]
   (apply standard/standard options))

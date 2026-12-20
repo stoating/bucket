@@ -35,7 +35,7 @@
   (testing "the body is one level deeper than the call"
     (binding [entry/*caller* "outer"]
       (is (= {:call-depth 2 :body-depth 3 :caller "outer"}
-             (-> (entries/layout [{:depth 2 :value "pre"}])
+             (-> (entries/layout [{:depth 2 :time 0 :level :info :value "pre"}])
                  (select-keys [:call-depth :body-depth :caller]))))))
   (testing "a fresh atom for nested returns, and the caller's to hand up to"
     (let [caller-returns (atom nil)
@@ -72,12 +72,13 @@
       "secret-looking text is redacted"))
 
 (deftest or-unloggable
-  (is (= {:kind :args :value 1} (entries/or-unloggable {:kind :args :value 0} (fn [] {:kind :args :value 1}))))
-  (is (= {:kind :args :value nil :unloggable "ExceptionInfo"}
-         (entries/or-unloggable {:kind :args :value 0} (fn [] (throw (ex-info "no" {})))))))
+  (let [raw (entries/raw-entry :args 1 "f" 0)]
+    (is (= {:kind :args :value 1} (entries/or-unloggable raw (fn [] {:kind :args :value 1}))))
+    (is (= (assoc raw :value nil :unloggable "ExceptionInfo")
+           (entries/or-unloggable raw (fn [] (throw (ex-info "no" {}))))))))
 
 (deftest inside
   (let [returned-inside (atom nil)]
     (is (= [3 "f" returned-inside]
-           (entries/inside {:body-depth 3 :returned-inside returned-inside} "f"
+           (entries/inside (assoc place :returned-inside returned-inside) "f"
                             (fn [] [entry/*depth* entry/*caller* entries/*nested-return*]))))))

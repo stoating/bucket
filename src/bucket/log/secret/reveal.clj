@@ -4,18 +4,23 @@
    they held (`strings-in`). Collections are rebuilt only when something
    inside them changed, so data without secrets comes back as the very
    same object. Used by bucket.log.secret/reveal-all."
-  (:require [bucket.log.secret.marked :as marked]))
+  (:require [bucket.types :refer [AnyFn]]
+            [bucket.log.secret.marked :as marked]))
 
 (defn- lazy-seq-value?
   "A sequence that may still be unrealized (entering it could run code)."
+  {:malli/schema [:=> [:cat :any] :boolean]}
   [x]
   (and (instance? clojure.lang.IPending x) (seq? x)))
 
-(defn- realized-coll? [x]
+(defn- realized-coll?
+  {:malli/schema [:=> [:cat :any] :boolean]}
+  [x]
   (and (coll? x) (not (lazy-seq-value? x))))
 
 (defn strings-in
   "Every string in `x`, at any depth of its realized collections."
+  {:malli/schema [:=> [:cat :any] [:maybe [:sequential :string]]]}
   [x]
   (cond
     (string? x) [x]
@@ -27,6 +32,7 @@
 
 (defn- update-changed-entries
   "Map or vector `coll` with `f` on each value, replacing only entries f changed."
+  {:malli/schema [:=> [:cat [:or :map [:vector :any]] AnyFn] [:or :map [:vector :any]]]}
   [coll f]
   (reduce-kv (fn [updated k v]
                (let [new-v (f v)]
@@ -36,6 +42,7 @@
 
 (defn- rebuild-if-changed
   "Set or list `coll` rebuilt from `items` when any changed, else `coll` itself."
+  {:malli/schema [:=> [:cat coll? [:sequential :any] AnyFn] coll?]}
   [coll items rebuild]
   (if (every? true? (map identical? coll items))
     coll
@@ -43,6 +50,7 @@
 
 (defn reveal-walk
   "`x` with each Secret replaced by its value, collected in `found`. Lazy seqs aren't entered."
+  {:malli/schema [:=> [:cat :any :any] :any]}
   [x found]
   (let [walk (fn [child] (reveal-walk child found))]
     (cond

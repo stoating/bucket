@@ -1,6 +1,7 @@
 (ns bucket.spouts.extra
   "End-user facing spouts that complement `bucket.spouts` but are typically needed less often."
-  (:require [bucket.core.type :as type]
+  (:require [bucket.types :refer [Bucket Errors Logs SerializeOptions keyword-options]]
+            [bucket.core.type :as type]
             [bucket.spouts.serialize :as serialize]
             [bucket.opts :as opts]
             [bucket.util.output :as output]))
@@ -20,6 +21,7 @@
 
   Unknown options, an invalid :out and an unsupported :format throw.
   Returns the serialized string."
+  {:malli/schema [:=> [:cat Bucket (keyword-options SerializeOptions)] :string]}
   [bucket & args]
   (let [{:keys [format] :or {format :edn} :as options} (opts/keyword-args "serialize-bucket" args)]
     (output/check-options! "serialize-bucket" #{:format} options)
@@ -34,6 +36,7 @@
 
 (defn summarize
   "Create a condensed summary of a bucket, keeping basic identifiers alongside derived stats."
+  {:malli/schema [:=> [:cat Bucket] :map]}
   [bucket]
   (let [{:keys [id meta errors logs value]} bucket]
     (cond-> {:id id
@@ -54,6 +57,7 @@
 (defn log-metrics
   "Timing and level metrics of a bucket's logs: the entry count, the count per
    level, the first and last timestamps and the span between them."
+  {:malli/schema [:=> [:cat Bucket] :map]}
   [bucket]
   (let [logs (:logs bucket)
         times (map :time logs)
@@ -67,6 +71,7 @@
 
 (defn- collect-entries
   "Every `k` entry of `buckets`, in order, tagged with its bucket's id."
+  {:malli/schema [:=> [:cat [:enum :logs :errors] [:sequential Bucket]] [:vector :map]]}
   [k buckets]
   (vec (mapcat (fn [bucket] (type/tag (get bucket k) (:id bucket)))
                buckets)))
@@ -74,6 +79,7 @@
 (defn collect-errors
   "All error entries of `buckets`, each tagged with :bucket (the id of the
    bucket it came from) unless it already records one."
+  {:malli/schema [:=> [:cat [:sequential Bucket]] Errors]}
   [buckets]
   (collect-entries :errors buckets))
 
@@ -82,5 +88,6 @@
    (the id of the bucket it came from) unless it already records one. Entries
    keep every key (:depth, :call, ...). To combine the buckets
    themselves, use bucket/gather."
+  {:malli/schema [:=> [:cat [:sequential Bucket]] Logs]}
   [buckets]
   (collect-entries :logs buckets))

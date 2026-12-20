@@ -2,6 +2,7 @@
   "Tests for bucket.spouts/drain-logs."
   (:require [bucket :as bucket]
             [bucket.spouts :as spouts]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
@@ -9,7 +10,7 @@
   (testing "extracts logs from bucket"
     (let [logs [{:depth 0 :time (Instant/parse "2024-01-15T10:30:00Z") :level :info :value "Test log"}
                 {:depth 1 :time (Instant/parse "2024-01-15T10:30:01Z") :level :debug :value "Debug info"}]
-          bucket {:value "data" :errors [] :logs logs}]
+          bucket (bucket/grab "data" :logs logs)]
       (is (= logs (spouts/drain-logs bucket))
           "drain-logs extracts logs from bucket"))))
 
@@ -22,7 +23,7 @@
 (deftest drain-logs-nil-logs-test
   (testing "handles nil bucket logs"
     (let [bucket {:value "data" :errors [] :logs nil}]
-      (is (nil? (spouts/drain-logs bucket))
+      (is (nil? (misusing (fn [] (spouts/drain-logs bucket))))
           "drain-logs returns nil when bucket logs is nil"))))
 
 (deftest drain-logs-complex-logs-test

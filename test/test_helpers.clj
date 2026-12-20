@@ -4,6 +4,17 @@
             [clojure.java.io :as io]
             [clojure.test :refer [is]]))
 
+(defn place
+  "A traced call's place (bucket.wrap.entries/layout): a call at depth 0,
+   its body at 1, called from no traced call, with `m` over it."
+  [m]
+  (merge {:call-depth 0 :body-depth 1 :caller nil :returned-inside (atom nil) :caller-returns nil} m))
+
+(defn fill-trace
+  "What fill collects while it runs (bucket.wrap.collect), with `m` over an empty one."
+  [m]
+  (merge {:logs (atom []) :opts {} :record-fn nil :seen (atom #{})} m))
+
 (defn printed-logs
   "The log entries of `sink` (a bucket or a log vector) as spill prints them
    by default: through bucket.log/standard."

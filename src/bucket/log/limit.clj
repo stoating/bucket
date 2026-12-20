@@ -39,7 +39,8 @@
    characters capped), `printable` and `kept`. How each kind of value is
    cut is one level down, in bucket.log.limit.cut; the copy `kept` makes,
    in bucket.log.limit.kept."
-  (:require [bucket.opts :as opts]
+  (:require [bucket.types :refer [AnyFn Limits LimitsOverride]]
+            [bucket.opts :as opts]
             [bucket.log.limit.cut :as cut]
             [bucket.log.limit.kept :as kept]
             [clojure.string :as str]))
@@ -71,6 +72,7 @@
 
 (defn check!
   "Throw unless a limits option is false or a map of limit keys to positive integers or nil."
+  {:malli/schema [:=> [:cat :string :keyword :any] :any]}
   [op k v]
   (when-not (or (false? v) (map? v))
     (throw (ex-info (str op ": " k " must be a map of limits or false, got " (pr-str v))
@@ -87,6 +89,7 @@
 
 (defn layer
   "`limits` with override `v` on top: nil no change, false no size limits, a map merged."
+  {:malli/schema [:=> [:cat [:maybe Limits] [:maybe LimitsOverride]] [:maybe Limits]]}
   [limits v]
   (cond
     (nil? v) limits
@@ -96,22 +99,29 @@
 
 (defn resolve-limits
   "Effective limits: `*limits*` with each override in `overrides` layered on."
+  {:malli/schema [:=> [:cat [:* [:maybe LimitsOverride]]] Limits]}
   [& overrides]
   (reduce layer *limits* overrides))
 
 (defn with-limits
   "Attach limits to a collection (anything that takes metadata): a map of
    overrides, or false for none. They apply to it and everything inside it."
+  {:malli/schema [:=> [:cat :any LimitsOverride] :any]}
   [x limits]
   (vary-meta x assoc ::limits limits))
 
 (defn unlimited
   "Mark a collection to be logged in full, however large."
+  {:malli/schema [:=> [:cat :any] :any]}
   [x]
   (with-limits x false))
 
 (defn limit
   "A copy of `x` cut down to `limits`, realizing lazy seqs only as :realize allows."
+  {:malli/schema [:function
+                 [:=> [:cat :any] :any]
+                 [:=> [:cat :any [:maybe Limits]] :any]
+                 [:=> [:cat :any [:maybe Limits] nat-int?] :any]]}
   ([x] (limit x (resolve-limits)))
   ([x limits] (limit x limits 0))
   ([x limits depth]
@@ -132,6 +142,7 @@
 
 (defn- entry-limits
   "The limits for the whole printed entry: `limits` with `x`'s own on top."
+  {:malli/schema [:=> [:cat :any [:maybe Limits]] [:maybe Limits]]}
   [x limits]
   (when limits
     (cut/own-limits layer x limits)))
@@ -139,6 +150,7 @@
 (defn render
   "`x` printed for a log entry within `limits` (nil: none): cut down,
    `prepare`d, printed with `print-fn`, then lines and characters capped."
+  {:malli/schema [:=> [:cat :any [:maybe Limits] AnyFn AnyFn] :string]}
   [x limits prepare print-fn]
   (when (= :all (:realize limits)) (cut/realize-all x))
   (let [whole (entry-limits x limits)
@@ -154,12 +166,14 @@
 
 (defn printable
   "`x` for a full printout (spill): no size limits, lazy seqs realized only as `*limits*` allows."
+  {:malli/schema [:=> [:cat :any] :any]}
   [x]
   (limit x (layer *limits* false)))
 
 (defn kept
   "A copy of `x` for a log entry to keep: uncut, lazy seqs realized as
    `limits`'s :realize allows. May throw while realizing."
+  {:malli/schema [:=> [:cat :any [:maybe Limits]] :any]}
   [x limits]
   (when (= :all (:realize limits)) (cut/realize-all x))
   (kept/kept-copy x limits))

@@ -4,6 +4,7 @@
             [bucket.log.entry :as entry]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [printed printed-logs]]))
 
@@ -84,7 +85,7 @@
       (is (= "skipped bucketize abs: the bucket has 1 error"
              (:value (last (:logs ((bucket/bucketize Math/abs :fn-name "abs") failed)))))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #":fn-name must be a non-blank string"
-                          (wrap/wrap {:fn-name :abs} Math/abs -1)))))
+                          (misusing (fn [] (wrap/wrap {:fn-name :abs} Math/abs -1)))))))
 
 (deftest wrap-grab-if
   (testing "the default grabs plain values; buckets pass through"

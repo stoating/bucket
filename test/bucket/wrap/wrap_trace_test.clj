@@ -4,6 +4,7 @@
             [bucket.log.secret :as secret]
             [bucket.wrap :as wrap]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [printed]]))
 
@@ -30,4 +31,4 @@
       (is (not (str/includes? (pr-str (:logs made)) "hunter22")))))
   (testing "options are checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"trace: unknown option :capture-stdout\?"
-                          (wrap/trace inc :capture-stdout? true)))))
+                          (misusing (fn [] (wrap/trace inc :capture-stdout? true)))))))

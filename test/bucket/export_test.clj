@@ -5,6 +5,7 @@
             [bucket.wrap :as wrap]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [cheshire.core :as json]
             [test-helpers :as th]))
@@ -44,7 +45,7 @@
     (is (= ["x"] (map (fn [object] (get object "message"))
                       (export/logs [{:depth 0 :time 1 :level :info :value "x"}] :ecs)))))
   (testing "the format is checked"
-    (is (thrown? clojure.lang.ExceptionInfo (export/logs priced :xml)))))
+    (is (thrown? clojure.lang.ExceptionInfo (misusing (fn [] (export/logs priced :xml)))))))
 
 (deftest errors
   (let [[ecs] (export/errors failed :ecs)]
@@ -83,4 +84,4 @@
       (is (= priced (export/print-traces priced :out :file :dir dir :timestamp? false)))
       (is (.exists (io/file dir "traces.jsonl")))))
   (testing "options are checked"
-    (is (thrown? clojure.lang.ExceptionInfo (export/print-traces priced :format :ecs)))))
+    (is (thrown? clojure.lang.ExceptionInfo (misusing (fn [] (export/print-traces priced :format :ecs)))))))

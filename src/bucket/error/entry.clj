@@ -28,12 +28,14 @@
    exception can't be changed, so the entry keeps the strings to hide, marked
    secret, under ::scrub; `exception-message`, `exception-data` and
    `stacktrace` apply them."
-  (:require [bucket.log.secret :as secret]
+  (:require [bucket.types :refer [ErrorEntry ErrorSink ErrorValue Errors Thrown]]
+            [bucket.log.secret :as secret]
             [clojure.stacktrace :as st]
             [clojure.string :as str]))
 
 (defn hiding
   "`entry` with `strings` (revealed secrets) hidden from :message and :data, and kept for its exception (::scrub)."
+  {:malli/schema [:=> [:cat ErrorEntry [:set :string]] ErrorEntry]}
   [entry strings]
   (if (empty? strings)
     entry
@@ -44,6 +46,7 @@
 
 (defn- scrubbed
   "A new entry with the currently revealed secrets hidden."
+  {:malli/schema [:=> [:cat ErrorEntry] ErrorEntry]}
   [entry]
   (hiding entry secret/*revealed*))
 
@@ -53,6 +56,7 @@
 
 (defn- unknown-kind-error
   "The ex-info thrown for an entry whose :kind isn't one of `kinds`."
+  {:malli/schema [:=> [:cat :any] Thrown]}
   [kind]
   (ex-info (str "error entry: :kind must be one of :reported, :thrown, :invalid or :misuse, got "
                 (pr-str kind))
@@ -60,6 +64,7 @@
 
 (defn- with-kind
   "Map `m` with its :kind checked, or :reported when it has none."
+  {:malli/schema [:=> [:cat :map] ErrorEntry]}
   [m]
   (cond
     (not (contains? m :kind)) (assoc m :kind :reported)
@@ -68,6 +73,7 @@
 
 (defn make
   "One error value as an entry map (see the namespace doc)."
+  {:malli/schema [:=> [:cat ErrorValue] ErrorEntry]}
   [x]
   (scrubbed
    (cond
@@ -83,6 +89,7 @@
 
 (defn- cause-chain
   "`t` followed by its causes, outermost first."
+  {:malli/schema [:=> [:cat Thrown] [:sequential Thrown]]}
   [t]
   (->> t
        (iterate ex-cause)
@@ -90,11 +97,13 @@
 
 (defn- marked?
   "True when the ex-data of `t` itself has :bucket.error/invalid true."
+  {:malli/schema [:=> [:cat Thrown] :boolean]}
   [t]
   (true? (get (ex-data t) invalid-key)))
 
 (defn marked-invalid?
   "Is `t`, or one of its causes, marked as invalid data? A rethrown wrapper still is."
+  {:malli/schema [:=> [:cat Thrown] :boolean]}
   [t]
   (->> t
        cause-chain
@@ -103,6 +112,7 @@
 
 (defn caught
   "The entry for exception `t` caught inside a step: :invalid when marked, else :thrown."
+  {:malli/schema [:=> [:cat Thrown] ErrorEntry]}
   [t]
   {:kind (if (marked-invalid? t) :invalid :thrown)
    :exception t
@@ -110,43 +120,51 @@
 
 (defn invalid
   "The entry for a value that failed a check: `message`, and `data` saying why."
+  {:malli/schema [:=> [:cat [:maybe :string] :any] ErrorEntry]}
   [message data]
   (cond-> {:kind :invalid :message message}
     (some? data) (assoc :data data)))
 
 (defn misuse
   "The entry for a mistake in how bucket was called, e.g. a step returning a non-bucket."
+  {:malli/schema [:=> [:cat :string] ErrorEntry]}
   [message]
   {:kind :misuse :message message})
 
 (defn reported?
   "True when `entry` is a failure your code reported."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (= :reported (:kind entry)))
 
 (defn thrown?
   "True when `entry` is an exception bucket caught (see `caught`)."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (= :thrown (:kind entry)))
 
 (defn invalid?
   "True when `entry` is a value that failed validation (see `invalid`)."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (= :invalid (:kind entry)))
 
 (defn misuse?
   "True when `entry` is bucket reporting a mistake in how it was called."
+  {:malli/schema [:=> [:cat ErrorEntry] :boolean]}
   [entry]
   (= :misuse (:kind entry)))
 
 (defn hidden-strings
   "The strings `entry` hides (see ::scrub), a set."
+  {:malli/schema [:=> [:cat ErrorEntry] [:set :string]]}
   [entry]
   (let [sc (::scrub entry)]
     (if (secret/secret? sc) @sc #{})))
 
 (defn scrub-text
   "Text about `entry`'s exception with its hidden strings and likely secrets redacted."
+  {:malli/schema [:=> [:cat ErrorEntry [:maybe :string]] [:maybe :string]]}
   [entry s]
   (some->> s
            (secret/scrub-with (hidden-strings entry))
@@ -155,6 +173,7 @@
 (defn printable
   "`entry` ready to print whole: when it hides strings, its exception becomes
    {:class :message}, since printing the exception would show them."
+  {:malli/schema [:=> [:cat ErrorEntry] :map]}
   [entry]
   (if-let [exception (and (::scrub entry) (:exception entry))]
     (-> entry
@@ -169,16 +188,19 @@
 
 (defn exception-message
   "The message of `t` (the entry's exception or a cause), its hidden strings replaced."
+  {:malli/schema [:=> [:cat ErrorEntry Thrown] [:maybe :string]]}
   [entry t]
   (scrub-text entry (ex-message t)))
 
 (defn exception-data
   "The ex-data of `t` (the entry's exception or a cause), its hidden strings replaced."
+  {:malli/schema [:=> [:cat ErrorEntry Thrown] :any]}
   [entry t]
   (secret/scrub-data (hidden-strings entry) (ex-data t)))
 
 (defn- not-a-vector-error
   "The ex-info thrown when :errors isn't a vector: names the type given."
+  {:malli/schema [:=> [:cat :any] Thrown]}
   [errors]
   (let [type-name (-> errors
                       class
@@ -189,6 +211,7 @@
 
 (defn normalize
   "An :errors value (nil or sequential) as a vector of entries; anything else throws."
+  {:malli/schema [:=> [:cat :any] Errors]}
   [errors]
   (cond
     (nil? errors) []
@@ -197,11 +220,13 @@
 
 (defn errors-of
   "The normalized error entries of `sink`: errors, a bucket, or nil."
+  {:malli/schema [:=> [:cat ErrorSink] Errors]}
   [sink]
   (normalize (if (map? sink) (:errors sink) sink)))
 
 (defn check-max-frames!
   "Throw unless `max-frames` is a whole number, or :all (every frame)."
+  {:malli/schema [:=> [:cat :string :any] :nil]}
   [op max-frames]
   (when-not (or (= :all max-frames) (nat-int? max-frames))
     (throw (ex-info (str op ": :max-frames must be a whole number, or :all for every frame, got "
@@ -210,6 +235,7 @@
 
 (defn limit-frames
   "`entry`, printing at most `max-frames` of its stack trace (nil: all); its exception is unchanged."
+  {:malli/schema [:=> [:cat [:maybe nat-int?] ErrorEntry] ErrorEntry]}
   [max-frames entry]
   (if (nil? max-frames)
     (dissoc entry ::max-frames)
@@ -217,12 +243,14 @@
 
 (defn- frames-cut?
   "Does `max-frames` leave out some of the `frames` of a stack trace?"
+  {:malli/schema [:=> [:cat [:maybe nat-int?] nat-int?] :boolean]}
   [max-frames frames]
   (and (some? max-frames)
        (< max-frames frames)))
 
 (defn- stack-text
   "The stack trace of `exception`: every frame, or `max-frames` and a count of the rest."
+  {:malli/schema [:=> [:cat Thrown [:maybe nat-int?]] :string]}
   [exception max-frames]
   (let [frames (count (.getStackTrace ^Throwable exception))]
     (if (frames-cut? max-frames frames)
@@ -232,6 +260,7 @@
 
 (defn stacktrace
   "Stack trace text for an entry's exception, or nil, as `limit-frames` allows."
+  {:malli/schema [:=> [:cat ErrorEntry] [:maybe :string]]}
   [{:keys [exception] :as entry}]
   (when exception
     (->> (stack-text exception (::max-frames entry))
@@ -239,6 +268,7 @@
 
 (defn describe
   "One-line description of an entry."
+  {:malli/schema [:=> [:cat ErrorEntry] :string]}
   [{:keys [exception message data]}]
   (str (when exception
          (str (-> exception
@@ -249,6 +279,7 @@
 
 (defn describe-all
   "One line describing `errors`, joined with \"; \"."
+  {:malli/schema [:=> [:cat [:sequential ErrorValue]] :string]}
   [errors]
   (->> errors
        (map make)

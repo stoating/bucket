@@ -5,7 +5,8 @@
    (bucket.core.strategy). Lift then calls a plain function on the values
    (`invoke`). Used by bucket.monad; one step on one bucket is in
    bucket.monad.run."
-  (:require [bucket.core.options :as options]
+  (:require [bucket.types :refer [AnyFn Bucket GatherOptions GrabIf MetaFn ThrowIf]]
+            [bucket.core.options :as options]
             [bucket.core.strategy :as strategy]
             [bucket.core.type :as type]
             [bucket.log.entry :as log-entry]
@@ -14,12 +15,14 @@
 
 (defn- tagged-entries
   "The `k` entries (:logs or :errors) of `bucket`, each tagged with its id."
+  {:malli/schema [:=> [:cat [:enum :logs :errors] Bucket] [:vector :map]]}
   [k bucket]
   (type/tag (get bucket k) (:id bucket)))
 
 (defn combine
   "A new Bucket holding the values of `buckets`, their entries tagged with
    their bucket's id and combined per the strategies in `options`."
+  {:malli/schema [:=> [:cat :string [:sequential Bucket] [:maybe GatherOptions]] Bucket]}
   [op buckets {:keys [logs-fn meta-fn errors-fn]
                :or {logs-fn (:logs-fn strategy/defaults)
                     meta-fn (:meta-fn strategy/defaults)
@@ -40,12 +43,14 @@
 
 (defn grab-args
   "Call arguments with each one `grab-if` accepts grabbed into a new Bucket; the rest as given."
+  {:malli/schema [:=> [:cat :string GrabIf [:maybe [:sequential :any]]] [:vector :any]]}
   [op grab-if args]
   (mapv (fn [arg] (if (grab-if arg) (type/make op {:value arg}) arg)) args))
 
 (defn combine-args
   "`combine`, continuing the first bucket (its :id and :name); a nil
    :value when any argument failed, since the call won't happen."
+  {:malli/schema [:=> [:cat :string [:sequential :any] [:map [:meta-fn {:optional true} MetaFn]]] Bucket]}
   [op buckets options]
   (options/check-buckets! op buckets "or pass a :grab-if that accepts them")
   (if (empty? buckets)
@@ -61,6 +66,7 @@
 
 (defn- apply-to-values
   "Call plain `f` on `call`'s values: a Bucket it returns is continued with, else its value is."
+  {:malli/schema [:=> [:cat AnyFn Bucket MetaFn] Bucket]}
   [f call meta-fn]
   (let [ret (apply f (:value call))]
     (if (type/bucket? ret)
@@ -70,6 +76,11 @@
 (defn invoke
   "Apply plain `f` to the values of call bucket `call` (from `combine-args`);
    exceptions become errors per :catch? (see bucket.core.type/attempt-fn)."
+  {:malli/schema [:=> [:cat AnyFn Bucket [:map
+                                    [:meta-fn {:optional true} MetaFn]
+                                    [:catch? {:optional true} [:or :boolean ThrowIf]]
+                                    [:op {:optional true} :string]]]
+                  Bucket]}
   [f call {:keys [meta-fn catch? op] :or {meta-fn merge catch? true op "bucketize"}}]
   (binding [log-entry/*depth* (log-entry/next-depth (:logs call))]
     (if (type/failed? call)

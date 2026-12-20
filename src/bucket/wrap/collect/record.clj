@@ -3,35 +3,41 @@
    trace's recording function, the returning: entry as wrap makes it, and
    what a call threw (once, where it was thrown). Used by
    bucket.wrap.collect."
-  (:require [bucket.log.entry :as entry]
+  (:require [bucket.types :refer [AnyFn CallPlace FillTrace RawEntry Thrown]]
+            [bucket.log.entry :as entry]
             [bucket.wrap.entries :as entries]
             [bucket.wrap.returning :as returning]))
 
 (defn record!
   "Append a log entry (bucket.log.entry/append `options`) to the trace."
+  {:malli/schema [:=> [:cat FillTrace [:maybe :map]] :any]}
   [{:keys [logs]} options]
   (when options
     (swap! logs entry/append options)))
 
 (defn record-value!
   "Record the raw args: or printed entry `raw` through the trace's recording function."
+  {:malli/schema [:=> [:cat FillTrace RawEntry] :any]}
   [trace raw]
   (record! trace (entries/or-unloggable raw (fn [] (entries/recorded (:record-fn trace) raw)))))
 
 (defn return-entry
   "The returning: entry of the call laid out in `place`, as wrap makes it."
+  {:malli/schema [:=> [:cat FillTrace CallPlace :string [:maybe AnyFn] :any] [:maybe :map]]}
   [trace place fname view value]
   (let [raw (returning/return-raw place fname value)]
     (entries/or-unloggable raw (fn [] (returning/return-data (:record-fn trace) view raw value)))))
 
 (defn- first-sighting!
   "True the first time the trace sees `t`, so an exception is reported once, where it was thrown."
+  {:malli/schema [:=> [:cat FillTrace Thrown] :boolean]}
   [trace t]
   (let [[seen-before _] (swap-vals! (:seen trace) conj t)]
     (not (contains? seen-before t))))
 
 (defn- throw-text
   "What `t` is: \"ExceptionInfo: no price for kiwi\"."
+  {:malli/schema [:=> [:cat Thrown] :string]}
   [t]
   (str (-> t
            class
@@ -40,6 +46,7 @@
 
 (defn record-throw!
   "Record what `t` is (in the body, where it was thrown) and the <-- entry."
+  {:malli/schema [:=> [:cat FillTrace CallPlace :string Thrown] :any]}
   [trace place fname t]
   (when (first-sighting! trace t)
     (record! trace {:level :error :depth (:body-depth place) :value (str "threw " (throw-text t))}))

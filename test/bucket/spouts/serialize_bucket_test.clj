@@ -3,6 +3,7 @@
   (:require [bucket :as bucket]
             [bucket.spouts.extra :as spouts]
             [bucket.log.entry :as log-entry]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [clojure.java.io :as io]
             [clojure.edn :as edn]
@@ -250,16 +251,16 @@
   (testing "throws on unsupported format"
     (let [bucket (bucket/grab "data")]
       (is (thrown-with-msg? Exception #"serialize-bucket: invalid :format :xml"
-                            (spouts/serialize-bucket bucket :format :xml))
+                            (misusing (fn [] (spouts/serialize-bucket bucket :format :xml))))
           "serialize-bucket throws exception for unsupported format"))))
 
 (deftest serialize-bucket-checks-options-test
   (testing "unknown options and an invalid :out throw"
     (let [bucket (bucket/grab "data")]
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"serialize-bucket: unknown option :fromat"
-                            (spouts/serialize-bucket bucket :fromat :json)))
+                            (misusing (fn [] (spouts/serialize-bucket bucket :fromat :json)))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"serialize-bucket: invalid :out :console"
-                            (spouts/serialize-bucket bucket :out :console))))))
+                            (misusing (fn [] (spouts/serialize-bucket bucket :out :console))))))))
 
 (deftest serialize-bucket-roundtrip-edn-test
   (testing "EDN serialization roundtrip preserves bucket data"

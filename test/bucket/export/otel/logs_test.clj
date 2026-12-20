@@ -2,13 +2,18 @@
   (:require [bucket.export.otel.logs :as logs]
             [clojure.test :refer [deftest is testing]]))
 
+(defn- record
+  "An exported record: `m` over an :info record with no message."
+  [m]
+  (merge {:time 0 :level :info :message nil} m))
+
 (deftest record-attributes
   (is (= ["bucket.id" "bucket.depth" "code.function" "bucket.call.event"]
-         (map :key (@#'logs/record-attributes {:depth 0 :bucket {:id "b"} :call {:event :enter :fn "f"}}))))
+         (map :key (@#'logs/record-attributes (record {:depth 0 :bucket {:id "b"} :call {:event :enter :fn "f"}})))))
   (is (= ["exception.type" "exception.message"]
-         (map :key (@#'logs/record-attributes {:error {:type "T" :message "m"}}))))
+         (map :key (@#'logs/record-attributes (record {:error {:type "T" :message "m"}})))))
   (is (= ["exception.message" "bucket.error.kind"]
-         (map :key (@#'logs/record-attributes {:error {:kind :misuse :message "m"}})))))
+         (map :key (@#'logs/record-attributes (record {:error {:kind :misuse :message "m"}}))))))
 
 (deftest log-record
   (is (= {:timeUnixNano "100000000" :observedTimeUnixNano "100000000"

@@ -9,7 +9,7 @@
     (let [logs [{:depth 0 :time 1000 :level :info :value "Start"}
                 {:depth 1 :time 1500 :level :debug :value "Processing"}
                 {:depth 0 :time 2000 :level :error :value "Failed"}]
-          bucket {:value "data" :errors [] :logs logs}
+          bucket (bucket/grab "data" :logs logs)
           metrics (spouts/log-metrics bucket)]
       (is (= {:total-logs 3
               :log-levels {:info 1 :debug 1 :error 1}
@@ -34,7 +34,7 @@
 (deftest log-metrics-single-log-test
   (testing "handles single log entry"
     (let [logs [{:depth 0 :time 1000 :level :info :value "Only log"}]
-          bucket {:value "data" :errors [] :logs logs}
+          bucket (bucket/grab "data" :logs logs)
           metrics (spouts/log-metrics bucket)]
       (is (= {:total-logs 1
               :log-levels {:info 1}

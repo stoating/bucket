@@ -8,6 +8,7 @@
             [bucket.meta :as meta]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest testing is are use-fixtures]]
             [test-helpers :as th])
   (:import [java.time Instant]))
@@ -260,8 +261,8 @@
           "depth 2 at 4 spaces per level: 8 spaces")
       (is (str/ends-with? (format/log-text (assoc entry :indent 4)) ":    test message")
           "an :indent wins over the depth")
-      (is (str/ends-with? (format/log-text (dissoc entry :depth)) ":test message")
-          "no depth counts as 0"))))
+      (is (str/ends-with? (misusing (fn [] (format/log-text (dissoc entry :depth)))) ":test message")
+          "no depth (not an entry bucket makes) counts as 0"))))
 
 (deftest print-test
   (testing "printing logs to output stream"
@@ -360,13 +361,13 @@
 
     (testing "misuse throws"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: unknown option :levle"
-                            (log/filter logs :levle [:gte :info])))
+                            (misusing (fn [] (log/filter logs :levle [:gte :info])))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: :level takes \[comparison target\]"
-                            (log/filter logs :level :warning)))
+                            (misusing (fn [] (log/filter logs :level :warning)))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: invalid :value :gte"
-                            (log/filter logs :value [:gte "x"])))
+                            (misusing (fn [] (log/filter logs :value [:gte "x"])))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: invalid :level :warn"
-                            (log/filter logs :level [:gte :warn]))))))
+                            (misusing (fn [] (log/filter logs :level [:gte :warn]))))))))
 
 (deftest convenience-functions-test
   (testing "debug function"
@@ -537,9 +538,9 @@
 (deftest log-checks-options-test
   (testing "log and the level helpers reject unknown options"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: unknown option :check-secrets \(:check-secrets -> did you mean :check-secrets\?\?\)"
-                          (log/log [] "m" :check-secrets true)))
+                          (misusing (fn [] (log/log [] "m" :check-secrets true)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/info: unknown option :levl"
-                          (log/info [] "m" :levl :debug))))
+                          (misusing (fn [] (log/info [] "m" :levl :debug))))))
   (testing ":check-secrets? redacts password-like messages"
     (is (= "* log redacted *" (:value (first (log/log [] "hunter2Secret!" :check-secrets? true)))))))
 
@@ -563,7 +564,7 @@
              (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout :log-fn (log/standard :spacing 2))))))))
     (testing ":spacing is no longer print's option"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :spacing"
-                            (log/print logs :out :stdout :spacing 2))))))
+                            (misusing (fn [] (log/print logs :out :stdout :spacing 2))))))))
 
 (deftest print-extension
   (is (= "log" (@#'log-print/extension :text)))
@@ -591,4 +592,4 @@
       (is (= stdout (slurp (io/file test-dir "job-logs.jsonl"))))))
   (testing "an unknown format throws"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: invalid :format :xml"
-                          (log/print [] :format :xml)))))
+                          (misusing (fn [] (log/print [] :format :xml)))))))

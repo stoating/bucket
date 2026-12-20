@@ -1,9 +1,11 @@
 (ns bucket.opts
   "Validation of keyword options for public functions."
-  (:require [clojure.string :as str]))
+  (:require [bucket.types :refer [Predicate]]
+            [clojure.string :as str]))
 
 (defn- next-row
   "The next row of the Levenshtein table for `a` and `b`, from row `prev`."
+  {:malli/schema [:=> [:cat [:vector :any] [:vector :any] [:vector :int] :int] [:vector :int]]}
   [a b prev i]
   (reduce (fn [row j]
             (let [insertion (inc (peek row))
@@ -15,6 +17,7 @@
 
 (defn- distance
   "Levenshtein distance between two strings."
+  {:malli/schema [:=> [:cat :string :string] :int]}
   [a b]
   (let [a (vec a)
         b (vec b)
@@ -29,11 +32,13 @@
 
 (defn- likely-typo?
   "Is distance `d` small enough for a typo of `kname`: at most 2, or a third of a long name?"
+  {:malli/schema [:=> [:cat :string :int] :boolean]}
   [kname d]
   (<= d (max 2 (quot (count kname) 3))))
 
 (defn- suggestion
   "The allowed key closest to unknown key `k`, when close enough."
+  {:malli/schema [:=> [:cat :any [:set :keyword]] [:maybe :keyword]]}
   [k allowed]
   (let [kname (if (keyword? k) (name k) (str k))
         [best d] (->> allowed
@@ -45,16 +50,21 @@
 
 (defn- hint
   "\":nmae -> did you mean :name?\" when an allowed key is close to `k`."
+  {:malli/schema [:=> [:cat [:set :keyword] :any] [:maybe :string]]}
   [allowed k]
   (when-let [s (suggestion k allowed)]
     (str (pr-str k) " -> did you mean " (pr-str s) "?")))
 
-(defn- join-keys [ks]
+(defn- join-keys
+  {:malli/schema [:=> [:cat seqable?] :string]}
+  [ks]
   (->> ks
        (map pr-str)
        (str/join ", ")))
 
-(defn- unknown-options-message [fn-name unknown allowed]
+(defn- unknown-options-message
+  {:malli/schema [:=> [:cat :string [:sequential :any] [:set :keyword]] :string]}
+  [fn-name unknown allowed]
   (let [hints (keep (fn [k] (hint allowed k)) unknown)]
     (str fn-name ": unknown option" (when (next unknown) "s") " " (join-keys unknown)
          (when (seq hints) (str " (" (str/join "; " hints) ")"))
@@ -65,6 +75,7 @@
 
    The message names the function, the unknown keys, a likely intended key
    (\"did you mean :name?\") and the allowed keys. Returns `opts`."
+  {:malli/schema [:=> [:cat :string coll? [:maybe :map]] [:maybe :map]]}
   [fn-name allowed opts]
   (let [allowed (set allowed)
         unknown (remove allowed (keys opts))]
@@ -78,6 +89,9 @@
 (defn check-choice!
   "Throw ex-info unless `v` is one of `choices` or satisfies `also-ok?`, whose
    accepted forms are described by `also-desc` (e.g. \"a function\")."
+  {:malli/schema [:function
+                 [:=> [:cat :string :keyword coll? :any] :any]
+                 [:=> [:cat :string :keyword coll? :any Predicate [:maybe :string]] :any]]}
   ([fn-name opt choices v]
    (check-choice! fn-name opt choices v (constantly false) nil))
   ([fn-name opt choices v also-ok? also-desc]
@@ -90,12 +104,14 @@
 
 (defn lone-map?
   "Are `args` a single options map: (f x {:a 1})?"
+  {:malli/schema [:=> [:cat [:maybe [:sequential :any]]] :boolean]}
   [args]
   (and (= 1 (count args))
        (map? (first args))))
 
 (defn- shown-arg
   "An argument in the unpaired-options message: keywords as they are, else <value>, so no secret is printed."
+  {:malli/schema [:=> [:cat :any] :string]}
   [arg]
   (if (keyword? arg)
     (pr-str arg)
@@ -103,6 +119,7 @@
 
 (defn- unpaired-options-message
   "The error message for keyword arguments that don't come in pairs."
+  {:malli/schema [:=> [:cat :string [:sequential :any] [:maybe :string]] :string]}
   [fn-name args hint]
   (str fn-name ": options must come in key/value pairs, got "
        (count args) " argument" (when (not= 1 (count args)) "s") ": "
@@ -122,6 +139,9 @@
 
    (defn spill [bucket & args]
      (let [{:keys [out]} (opts/keyword-args \"spill\" args)] ...))"
+  {:malli/schema [:function
+                 [:=> [:cat :string [:maybe [:sequential :any]]] :map]
+                 [:=> [:cat :string [:maybe [:sequential :any]] [:maybe :string]] :map]]}
   ([fn-name args]
    (keyword-args fn-name args nil))
   ([fn-name args hint]
