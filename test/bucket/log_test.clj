@@ -1,365 +1,159 @@
 (ns bucket.log-test
-  (:require [bucket.util.format :as format]
-            [bucket :as bucket]
+  "Tests of bucket.log, the public front door for logs, one deftest per
+   function: the standard calls a user writes first, then the edge cases.
+   The parts behind it are tested in test/bucket/log/."
+  (:refer-clojure :exclude [filter print])
+  (:require [bucket :as bucket]
             [bucket.log :as log]
-            [bucket.log.entry :as log-entry]
-            [bucket.log.print :as log-print]
             [bucket.log.secret :as secret]
-            [bucket.meta :as meta]
+            [bucket.spouts]
+            [bucket.util.format :as format]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [clojure.test :refer [deftest is testing use-fixtures]]
             [schema-check :refer [misusing]]
-            [clojure.test :refer [deftest testing is are use-fixtures]]
-            [test-helpers :as th])
-  (:import [java.time Instant]))
+            [test-helpers :as th]))
 
 (use-fixtures :each th/clean-test-temp-fixture)
 
-(deftest make-entry-test
-  (testing "make-entry with different arities"
-    (testing "single argument"
-      (let [entry (log-entry/make "test message")]
-        (is (= "test message" (:value entry)))
-        (is (= :info (:level entry)))
-        (is (= 0 (:depth entry)))
-        (is (instance? Long (:time entry))
-            "make-entry creates entry with message, default :info level, 0 depth, and timestamp")))
+(defn- entry
+  "A log entry at `time` millis: :info at depth 0, with more keys from `m`."
+  ([value] (entry value {}))
+  ([value m] (merge {:depth 0 :time 0 :level :info :value value} m)))
 
-    (testing "message and level"
-      (let [entry (log-entry/make "test message" :level :error)]
-        (is (= "test message" (:value entry)))
-        (is (= :error (:level entry)))
-        (is (= 0 (:depth entry)))
-        (is (instance? Long (:time entry))
-            "make-entry creates entry with message, specified level, 0 depth, and timestamp")))
+(def ^:private call
+  "The entries of a call of f returning to g, as wrap records them."
+  [{:kind :enter :fn "f" :depth 0 :time 0 :level :info :value nil}
+   {:kind :args :fn "f" :depth 1 :time 0 :level :info :value [1 (vec (range 10))]}
+   {:kind :return :fn "f" :depth 1 :time 0 :level :info :value {:a 1} :passed? true}
+   {:kind :exit :fn "f" :caller "g" :depth 0 :time 0 :level :info :value nil}])
 
-    (testing "message, level, and depth"
-      (let [entry (log-entry/make "test message" :level :warning :depth 3)]
-        (is (= "test message" (:value entry)))
-        (is (= :warning (:level entry)))
-        (is (= 3 (:depth entry)))
-        (is (instance? Long (:time entry))
-            "make-entry creates entry with message, level, depth, and timestamp")))))
+(defn- messages [entries] (mapv :value entries))
 
-(deftest likely-secret?-test
-  (testing "exact matches"
-    (are [input expected] (= expected (secret/likely-secret? input))
-      "confidential" true
-      "Confidential" true
-      "CONFIDENTIAL" true
-      "encrypted" true
-      "hash" true
-      "nonconfidential" false ; should not match as substring
-      "confidence" false)) ; should not match as substring
+(defn- printed-messages
+  "The messages of the text lines `printed`, without the time and level."
+  [printed]
+  (map (fn [line] (str/replace line #"^.* - \w+ *:" "")) (str/split-lines printed)))
 
-  (testing "contains patterns"
-    (are [input expected] (= expected (secret/likely-secret? input))
-      ;; api
-      "apikey" true
-      "my_api_endpoint" true
-      "API_GATEWAY" true
+(deftest log
+  (testing "standard: appends an :info entry to a log vector"
+    (let [[logged] (log/log [] "hello")]
+      (is (= {:depth 0 :level :info :value "hello"} (dissoc logged :time)))))
+  (testing "standard: appends to a bucket's logs, keeping its value"
+    (let [logged (log/log (bucket/grab {:status :ok}) "bucket message" :level :warning)]
+      (is (= {:status :ok} (:value logged)))
+      (is (= [[:warning "bucket message"]] (map (juxt :level :value) (:logs logged))))))
+  (testing "standard: :level and :depth"
+    (is (= [:warning 2] ((juxt :level :depth) (first (log/log [] "m" :level :warning :depth 2))))))
+  (testing "standard: an entry without :depth takes the last entry's"
+    (is (= [3 3] (map :depth (-> []
+                                 (log/log "first" :depth 3)
+                                 (log/log "second"))))))
+  (testing "standard: :check-secrets? replaces a password-like message"
+    (is (= ["Starting" "* log redacted *"]
+           (messages (-> []
+                         (log/log "Starting")
+                         (log/log "api_key=secret123" :check-secrets? true))))))
+  (testing "standard: :check-secrets? :lenient only replaces whole secret words"
+    (is (= ["monkey business" "* log redacted *"]
+           (messages (-> []
+                         (log/log "monkey business" :check-secrets? :lenient)
+                         (log/log "the password is hunter2" :check-secrets? :lenient))))))
+  (testing "edge: without :check-secrets? the message is kept as it is"
+    (is (= ["api_key=secret123"] (messages (log/log [] "api_key=secret123")))))
+  (testing "edge: the message can be data"
+    (is (= [{:order 7}] (messages (log/log [] {:order 7})))))
+  (testing "edge: nil is an empty log vector"
+    (is (= ["m"] (messages (log/log nil "m")))))
+  (testing "edge: an unknown option throws with a suggestion"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: unknown option :check-secrets \(:check-secrets -> did you mean :check-secrets\?\?\)"
+                          (misusing (fn [] (log/log [] "m" :check-secrets true))))))
+  (testing "edge: an invalid :level, :depth or :check-secrets? throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: invalid :level java.lang.String"
+                          (misusing (fn [] (log/log [] "m" :level "loud")))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: :depth must be a whole number, got -3"
+                          (misusing (fn [] (log/log [] "m" :depth -3)))))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: invalid :check-secrets\? :sometimes"
+                          (misusing (fn [] (log/log [] "m" :check-secrets? :sometimes))))))
+  (testing "edge: :check-secrets? on data redacts only what looks secret; text is replaced whole"
+    (is (= [{:password secret/redacted :user "ann"} "* log redacted *"]
+           (messages (-> []
+                         (log/log {:password "pw" :user "ann"} :check-secrets? true)
+                         (log/log "password=pw" :check-secrets? true)))))))
 
-      ;; auth
-      "auth_token" true
-      "authorization" true
-      "authenticate" true
+(deftest log-at
+  (let [log-at @#'log/log-at]
+    (testing "standard: appends the message at the given level, with the other options"
+      (let [[logged] (log-at :warning "log/warning" [] "careful" [:depth 2])]
+        (is (= ["careful" :warning 2] ((juxt :value :level :depth) logged)))))
+    (testing "edge: the arguments must pair up"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: options must come in key/value pairs"
+                            (log-at :warning "log/warning" [] "m" [:depth]))))
+    (testing "edge: :level is not an option of the level helpers"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: unknown option :level"
+                            (log-at :warning "log/warning" [] "m" [:level :info]))))))
 
-      ;; cert
-      "certificate" true
-      "cert_file" true
-      "SSL_CERT" true
+(deftest debug
+  (testing "standard: a :debug entry, with log's options but :level"
+    (is (= [[:debug "d" 2]] (map (juxt :level :value :depth) (log/debug [] "d" :depth 2)))))
+  (testing "edge: :level is refused"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/debug: unknown option :level"
+                          (misusing (fn [] (log/debug [] "d" :level :info)))))))
 
-      ;; cipher
-      "cipher_text" true
-      "ciphertext" true
-      "decipher" true
+(deftest info
+  (testing "standard: an :info entry"
+    (is (= [[:info "i"]] (map (juxt :level :value) (log/info [] "i")))))
+  (testing "edge: an unknown option throws, naming info"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/info: unknown option :levl"
+                          (misusing (fn [] (log/info [] "m" :levl :debug))))))
+  (testing "edge: an invalid :depth throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/info: :depth must be a whole number"
+                          (misusing (fn [] (log/info [] "m" :depth 1.5)))))))
 
-      ;; cred
-      "credentials" true
-      "cred_store" true
-      "my_creds" true
+(deftest warning
+  (testing "standard: a :warning entry, on a bucket too"
+    (is (= [[:warning "w"]] (map (juxt :level :value) (:logs (log/warning (bucket/grab 1) "w")))))))
 
-      ;; key
-      "apikey" true
-      "secret_key" true
-      "keystore" true
-      "KEY_VALUE" true
+(deftest error
+  (testing "standard: an :error entry"
+    (is (= [[:error "e"]] (map (juxt :level :value) (log/error [] "e")))))
+  (testing "edge: logging an error doesn't fail a bucket: errors are another thing"
+    (is (false? (bucket/failed? (log/error (bucket/grab 1) "e"))))))
 
-      ;; pass
-      "password" true
-      "pass123" true
-      "bypass" true
-      "passport" true
+(deftest critical
+  (testing "standard: a :critical entry, with :check-secrets?"
+    (is (= [[:critical "* log redacted *"]]
+           (map (juxt :level :value) (log/critical [] "password=x" :check-secrets? true))))))
 
-      ;; pw - should match only as whole word
-      "pw" true
-      "my pw" true
-      "PW" true
-      "pw-123" true ; pw is at word boundary (hyphen breaks word)
-      "pwned" true ; 'pw' not at word boundary
-      "pw_123" true
-
-      ;; secret
-      "secret_token" true
-      "my_secret" true
-      "SECRET_KEY" true
-      "secretary" true ; contains 'secret'
-
-      ;; sha
-      "sha256" true
-      "sha1_hash" true
-      "SHA512" true
-
-      ;; signature
-      "signature_key" true
-      "digital_signature" true
-      "SIGNATURE" true
-
-      ;; token
-      "auth_token" true
-      "bearer_token" true
-      "TOKEN_VALUE" true))
-
-  (testing "word boundary patterns - only match as complete words"
-    (are [input expected] (= expected (secret/likely-secret? input))
-      ;; pin
-      "pin_code" true
-      "spinning" false
-      "PIN_NUMBER" true
-
-      ;; sec - should match only as whole word
-      "sec" true
-      "SEC" true
-      "my sec key" true
-      "sec-value" true ; sec is at word boundary (hyphen breaks word)
-      "second" false ; 'sec' not at word boundary
-      "insecure" false ; 'sec' not at word boundary
-      "section" false ; 'sec' not at word boundary
-      "sec_value" true
-
-      ;; sig - should match only as whole word
-      "sig" true
-      "SIG" true
-      "my sig" true
-      "sig-value" true ; sig is at word boundary (hyphen breaks word)
-      "signal" false ; 'sig' not at word boundary
-      "design" false)) ; 'sig' not at word boundary ; 'sig' not at word boundary (also caught by contains)
-
-  (testing "compound patterns"
-    (are [input expected] (= expected (secret/likely-secret? input))
-      ;; api.*key patterns
-      "apikey" true
-      "api_key" true
-      "api-key" true
-      "API_KEY" true
-      "api.key" true
-      "api key" true
-
-      ;; api.*val patterns
-      "apival" true
-      "api_val" true
-      "api-val" true
-      "API_VALUE" true
-      "api.value" true
-
-      ;; key.*val patterns
-      "keyval" true
-      "key_val" true
-      "key-val" true
-      "KEY_VALUE" true
-      "key.value" true
-      "key = val" true))
-
-  (testing "URL with credentials"
-    (are [input expected] (= expected (secret/likely-secret? input))
-      "https://user:password@example.com" true
-      "http://admin:secret@localhost:8080" true
-      "https://user:pass123@api.example.com/path" true
-      "https://example.com" false
-      "http://example.com/path" false
-      "user@example.com" false))
-
-  (testing "safe strings that should not be detected"
-    (are [input expected] (= expected (secret/likely-secret? input))
-      "regular message" false
-      "user@example.com" false
-      "this is just text" false
-      "processing data" false
-      "hello world" false
-      "count: 42" false
-      "status: success" false
-      ;; Word boundary edge cases - these should NOT match
-      "design" false ; contains 'sig' but not at word boundary
-      "second" false ; contains 'sec' but not at word boundary
-      "insecure" false ; contains 'sec' but not at word boundary
-      "signal" false))) ; contains 'sig' but not at word boundary
-
-(deftest log-test
-  (testing "log function with different arities"
-    (let [initial-logs []]
-      (testing "basic logging"
-        (let [logs (log/log initial-logs "test message")]
-          (is (= 1 (count logs)))
-          (let [entry (first logs)]
-            (is (= "test message" (:value entry)))
-            (is (= :info (:level entry)))
-            (is (= 0 (:depth entry))
-                "log adds entry with message, default :info level, and 0 depth"))))
-
-      (testing "logging with level"
-        (let [logs (log/log initial-logs "error message" :level :error)]
-          (is (= 1 (count logs)))
-          (let [entry (first logs)]
-            (is (= "error message" (:value entry)))
-            (is (= :error (:level entry)))
-            (is (= 0 (:depth entry))
-                "log adds entry with message, specified level, and 0 depth"))))
-
-      (testing "logging with level and depth"
-        (let [logs (log/log initial-logs "indented message" :level :warning :depth 2)]
-          (is (= 1 (count logs)))
-          (let [entry (first logs)]
-            (is (= "indented message" (:value entry)))
-            (is (= :warning (:level entry)))
-            (is (= 2 (:depth entry))
-                "log adds entry with message, level, and depth"))))
-
-      (testing "depth inheritance"
-        (let [logs (-> initial-logs
-                       (log/log "first message" :level :info :depth 3)
-                       (log/log "second message"))]
-          (is (= 2 (count logs)))
-          (is (= 3 (:depth (first logs))))
-          (is (= 3 (:depth (second logs)))
-              "log inherits depth from previous entry")))
-
-      (testing "password redaction"
-        (let [logs (log/log initial-logs "password=secret123" :check-secrets? true)]
-          (is (= 1 (count logs)))
-          (let [entry (first logs)]
-            (is (= "* log redacted *" (:value entry))
-                "log redacts password-like content when redaction enabled"))))
-
-      (testing "logging into a bucket sink"
-        (let [initial-bucket (bucket/grab {:status :ok})
-              updated-bucket (log/log initial-bucket "bucket message" :level :warning)
-              logs (:logs updated-bucket)]
-          (is (map? updated-bucket))
-          (is (= {:status :ok} (:value updated-bucket)))
-          (is (= 1 (count logs)))
-          (is (= :warning (:level (first logs))))
-          (is (= "bucket message" (:value (first logs)))
-              "log appends entries to a bucket and returns the updated bucket"))))))
-
-(deftest format-log-message-test
-  (testing "log message formatting"
-    (let [test-time (Instant/parse "2023-12-01T10:30:45Z")
-          entry {:depth 2 :time test-time :level :info :value "test message"}
-          formatted (format/log-text entry)]
-      (is (str/includes? formatted "INFO"))
-      (is (str/ends-with? formatted (str ":" (apply str (repeat 8 " ")) "test message"))
-          "depth 2 at 4 spaces per level: 8 spaces")
-      (is (str/ends-with? (format/log-text (assoc entry :indent 4)) ":    test message")
-          "an :indent wins over the depth")
-      (is (str/ends-with? (misusing (fn [] (format/log-text (dissoc entry :depth)))) ":test message")
-          "no depth (not an entry bucket makes) counts as 0"))))
-
-(deftest print-test
-  (testing "printing logs to output stream"
-    (let [logs [(log-entry/make "first message")
-                (log-entry/make "second message" :level :error :depth 1)]
-          result (with-out-str
-                   (log/print logs :out :stdout))]
-      (is (str/includes? result "first message"))
-      (is (str/includes? result "second message"))
-      (is (str/includes? result "INFO"))
-      (is (str/includes? result "ERROR")
-          "print outputs all log entries with their levels to stdout")))
-
-  (testing "printing logs from a bucket sink"
-    (let [bucket (-> (bucket/grab {:status :ok})
-                     (log/log "bucket message" :level :warning)
-                     (log/log "second message"))
-          result (with-out-str
-                   (log/print bucket :out :stdout))]
-      (is (str/includes? result "bucket message"))
-      (is (str/includes? result "second message"))
-      (is (str/includes? result "WARNING"))
-      (is (str/includes? result "INFO")
-          "print accepts a bucket sink and prints its logs with levels"))))
-
-(deftest filter-test
-  (let [base-time (Instant/parse "2024-01-01T00:00:00Z")
-        logs [(-> (log-entry/make "debug msg" :level :debug :depth 1)
-                  (assoc :time (inst-ms base-time)))
-              (-> (log-entry/make "info msg" :level :info :depth 3)
-                  (assoc :time (inst-ms (.plusSeconds base-time 60))))
-              (-> (log-entry/make "warning msg" :level :warning :depth 5)
-                  (assoc :time (inst-ms (.plusSeconds base-time 120))))
-              (-> (log-entry/make "error msg" :level :error :depth 2)
-                  (assoc :time (inst-ms (.plusSeconds base-time 180))))
-              (-> (log-entry/make "critical error" :level :critical :depth 6)
-                  (assoc :time (inst-ms (.plusSeconds base-time 240))))]
-        bucket (assoc (bucket/grab {:status :ok}) :logs logs)]
-    (testing "no criteria keep every entry"
+(deftest filter
+  (let [logs [(entry "debug msg" {:level :debug :depth 1 :time 0})
+              (entry "info msg" {:level :info :depth 3 :time 60000})
+              (entry "warning msg" {:level :warning :depth 5 :time 120000})
+              (entry "error msg" {:level :error :depth 2 :time 180000})
+              (entry "critical error" {:level :critical :depth 6 :time 240000})]]
+    (testing "standard: by level"
+      (is (= ["warning msg" "error msg" "critical error"] (messages (log/filter logs :level [:gte :warning]))))
+      (is (= ["debug msg"] (messages (log/filter logs :level [:lte :debug]))))
+      (is (= ["info msg"] (messages (log/filter logs :level [:eq :info])))))
+    (testing "standard: by depth"
+      (is (= ["warning msg" "critical error"] (messages (log/filter logs :depth [:gte 4])))))
+    (testing "standard: by time, millis or an Instant"
+      (is (= ["warning msg" "error msg" "critical error"] (messages (log/filter logs :time [:gte 120000]))))
+      (is (= ["debug msg" "info msg"] (messages (log/filter logs :time [:lte (java.time.Instant/ofEpochMilli 60000)])))))
+    (testing "standard: by message, a regex"
+      (is (= ["error msg" "critical error"] (messages (log/filter logs :value [:eq #"(?i)error"]))))
+      (is (= ["debug msg" "info msg" "warning msg"] (messages (log/filter logs :value [:neq #"error"])))))
+    (testing "standard: several criteria must all hold"
+      (is (= ["error msg"] (messages (log/filter logs :level [:gte :warning] :depth [:lte 2])))))
+    (testing "standard: a bucket gives a bucket, its value kept"
+      (let [filtered (log/filter (bucket/grab {:status :ok} :logs logs) :level [:gte :error])]
+        (is (= {:status :ok} (:value filtered)))
+        (is (= ["error msg" "critical error"] (messages (:logs filtered))))))
+    (testing "edge: no criteria keep every entry"
       (is (= logs (log/filter logs))))
-
-    (testing "level filtering with :lte"
-      (let [filtered (log/filter logs :level [:lte :debug])]
-        (is (= 1 (count filtered)))
-        (is (= "debug msg" (:value (first filtered))))))
-
-    (testing "level filtering with :gte"
-      (let [filtered (log/filter logs :level [:gte :warning])]
-        (is (= 3 (count filtered)))
-        (is (= [:warning :error :critical] (map :level filtered)))))
-
-    (testing "level filtering with :eq"
-      (let [filtered (log/filter logs :level [:eq :info])]
-        (is (= 1 (count filtered)))
-        (is (= :info (:level (first filtered))))))
-
-    (testing "depth filtering"
-      (let [filtered (log/filter logs :depth [:gte 4])]
-        (is (= 2 (count filtered)))
-        (is (= [:warning :critical] (map :level filtered))))
-      (let [filtered (log/filter logs :depth [:lte 2])]
-        (is (= 2 (count filtered)))
-        (is (= [:debug :error] (map :level filtered)))))
-
-    (testing "time filtering with millis value"
-      (let [cutoff-ms (inst-ms (.plusSeconds base-time 120))
-            filtered (log/filter logs :time [:gte cutoff-ms])]
-        (is (= 3 (count filtered)))
-        (is (= [:warning :error :critical] (map :level filtered)))))
-
-    (testing "time filtering with Instant value"
-      (let [cutoff-instant (.plusSeconds base-time 120)
-            filtered (log/filter logs :time [:gte cutoff-instant])]
-        (is (= 3 (count filtered)))
-        (is (= [:warning :error :critical] (map :level filtered)))))
-
-    (testing "value filtering with regex"
-      (let [filtered (log/filter logs :value [:eq #"(?i:error)"])]
-        (is (= 2 (count filtered)))
-        (is (= [:error :critical] (map :level filtered))))
-      (let [filtered (log/filter logs :value [:neq #"(?i:error)"])]
-        (is (= 3 (count filtered)))
-        (is (= [:debug :info :warning] (map :level filtered)))))
-
-    (testing "bucket sink returns bucket"
-      (let [filtered-bucket (log/filter bucket :level [:gte :info])
-            filtered-logs (:logs filtered-bucket)]
-        (is (map? filtered-bucket))
-        (is (= {:status :ok} (:value filtered-bucket))
-            "filtering preserves non-log bucket data")
-        (is (= [:info :warning :error :critical] (map :level filtered-logs)))))
-
-    (testing "several criteria must all hold"
-      (is (= ["error msg"]
-             (map :value (log/filter logs :level [:gte :warning] :depth [:lte 2])))))
-
-    (testing "misuse throws"
+    (testing "edge: nothing matching gives an empty vector"
+      (is (= [] (log/filter logs :value [:eq "nothing like it"]))))
+    (testing "edge: misuse throws before filtering"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: unknown option :levle"
                             (misusing (fn [] (log/filter logs :levle [:gte :info])))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: :level takes \[comparison target\]"
@@ -369,227 +163,144 @@
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/filter: invalid :level :warn"
                             (misusing (fn [] (log/filter logs :level [:gte :warn]))))))))
 
-(deftest convenience-functions-test
-  (testing "debug function"
-    (let [logs (log/debug [] "debug message")]
-      (is (= 1 (count logs)))
-      (is (= :debug (:level (first logs))))
-      (is (= "debug message" (:value (first logs)))))
+(deftest combine
+  (testing "standard: every vector's entries in order, history of a bucket derived from another once"
+    (let [shared (entry "shared")
+          a (entry "a" {:time 2})]
+      (is (= ["shared" "a"] (messages (log/combine [shared] [shared a]))))
+      (is (= ["shared" "a" "b"] (messages (log/combine [shared a] [(entry "b")]))))))
+  (testing "standard: in use, what gather combines its buckets' logs with"
+    (let [b1 (bucket/grab 1 :logs [(entry "one")])
+          b2 (bucket/grab 2 :logs [(entry "two")])]
+      (is (= ["one" "two"] (messages (:logs (bucket/gather [b1 b2] :logs-fn log/combine)))))))
+  (testing "edge: none"
+    (is (= [] (log/combine))))
+  (testing "edge: buckets branched from one parent: its history once"
+    (let [parent (log/info (bucket/grab 1) "shared")]
+      (is (= ["shared" "a" "b"]
+             (map :value (:logs (bucket/gather [(log/info parent "a") (log/info parent "b")]))))))))
 
-    (let [logs (log/debug [] "debug message" :depth 2)]
-      (is (= 2 (:depth (first logs)))
-          "debug creates log entry with :debug level and accepts depth parameter")))
+(deftest chronological
+  (testing "standard: combined, then sorted by :time"
+    (is (= ["b" "a"] (messages (log/chronological [(entry "a" {:time 2})] [(entry "b" {:time 1})])))))
+  (testing "standard: as gather's :logs-fn"
+    (let [late (bucket/grab 1 :logs [(entry "late" {:time 9})])
+          early (bucket/grab 2 :logs [(entry "early" {:time 1})])]
+      (is (= ["early" "late"] (messages (:logs (bucket/gather [late early] :logs-fn log/chronological))))))))
 
-  (testing "info function"
-    (let [logs (log/info [] "info message")]
-      (is (= 1 (count logs)))
-      (is (= :info (:level (first logs))))
-      (is (= "info message" (:value (first logs)))
-          "info creates log entry with :info level")))
-
-  (testing "warning function"
-    (let [logs (log/warning [] "warning message")]
-      (is (= 1 (count logs)))
-      (is (= :warning (:level (first logs))))
-      (is (= "warning message" (:value (first logs)))
-          "warning creates log entry with :warning level")))
-
-  (testing "error function"
-    (let [logs (log/error [] "error message")]
-      (is (= 1 (count logs)))
-      (is (= :error (:level (first logs))))
-      (is (= "error message" (:value (first logs)))
-          "error creates log entry with :error level")))
-
-  (testing "critical function"
-    (let [logs (log/critical [] "critical message")]
-      (is (= 1 (count logs)))
-      (is (= :critical (:level (first logs))))
-      (is (= "critical message" (:value (first logs)))
-          "critical creates log entry with :critical level"))))
-
-(deftest cli-integration-test
-  (testing "logging behavior in CLI context"
-    (testing "log accumulation across multiple operations"
-      (let [logs (-> []
-                     (log/info "Starting operation")
-                     (log/debug "Processing step 1" :depth 2)
-                     (log/debug "Processing step 2" :depth 2)
-                     (log/warning "Minor issue detected" :depth 2)
-                     (log/info "Operation completed"))]
-        (is (= 5 (count logs)))
-        (is (= :info (:level (first logs))))
-        (is (= :info (:level (last logs))))
-        (is (= 2 (:depth (nth logs 1))))
-        (is (= 2 (:depth (nth logs 2))))
-        (is (= 2 (:depth (nth logs 3)))
-            "logs accumulate across operations with correct levels and depths")))
-
-    (testing "log filtering for different verbosity levels"
-      (let [logs [(log-entry/make "debug info" :level :debug)
-                  (log-entry/make "general info" :level :info)
-                  (log-entry/make "warning" :level :warning)
-                  (log-entry/make "error occurred" :level :error)]
-            info-and-above (log/filter logs :level [:gte :info])
-            warning-and-above (log/filter logs :level [:gte :warning])]
-        (is (= 3 (count info-and-above)))
-        (is (= 2 (count warning-and-above))
-            "filter enables different verbosity levels")))
-
-    (testing "password redaction in CLI logging"
-      (let [logs (-> []
-                     (log/log "Starting authentication")
-                     (log/log "api_key=secret123" :check-secrets? true)
-                     (log/log "Authentication successful"))]
-        (is (= 3 (count logs)))
-        (is (= "* log redacted *" (:value (second logs)))
-            "password redaction works in CLI logging workflow")))))
-
-(deftest log-output-format-test
-  (testing "CLI-compatible log output format"
-    (let [entry (log-entry/make "CLI operation completed")
-          printed-output (with-out-str
-                           (log/print [entry] :out :stdout))]
-      (is (str/includes? printed-output "INFO"))
-      (is (str/includes? printed-output "CLI operation completed"))
-      (is (str/includes? printed-output "\n")
-          "printed log output includes level, message, and newline"))))
-
-(deftest log-file-output-test
-  (testing "print writes to file with :out :file"
-    (let [logs [(log-entry/make "First log message")
-                (log-entry/make "Second log message" :level :error :depth 1)]
-          test-dir (str th/test-temp-root "/logs")]
-      (log/print logs :out :file :dir test-dir :timestamp? false :name "test")
-      (let [file (io/file (str test-dir "/test.log"))
-            content (slurp file)]
-        (is (.exists file))
-        (is (str/includes? content "INFO"))
-        (is (str/includes? content "First log message"))
-        (is (str/includes? content "ERROR"))
-        (is (str/includes? content "Second log message")
-            "print writes all log entries with levels to file"))))
-
-  (testing "print writes to file with timestamp"
-    (let [logs [(log-entry/make "Timestamped log")]
-          test-dir (str th/test-temp-root "/logs")]
-      (log/print logs :out :file :dir test-dir :timestamp? true)
-      (let [files (.listFiles (io/file test-dir))]
-        (is (pos? (count files)))
-        (is (str/ends-with? (.getName (first files)) ".log")
-            "print creates timestamped log files"))))
-
-  (testing "print with :out :both writes to file and stdout"
-    (let [logs [(log-entry/make "Both output log" :level :warning)]
-          test-dir (str th/test-temp-root "/logs")
-          stdout-output (with-out-str
-                          (log/print logs :out :both :dir test-dir :timestamp? false :name "both-test"))]
-      (is (str/includes? stdout-output "WARNING"))
-      (is (str/includes? stdout-output "Both output log"))
-      (let [file (io/file (str test-dir "/both-test.log"))
-            content (slurp file)]
-        (is (.exists file))
-        (is (str/includes? content "Both output log")
-            "print with :out :both writes to both stdout and file"))))
-
-  (testing "print writes to file"
-    (let [meta (bucket/grab nil :meta {:bucket-name "test-bucket" :total-items 42})
-          test-dir (str th/test-temp-root "/meta")]
-      (meta/print meta :out :file :dir test-dir :timestamp? false :name "test")
-      (let [file (io/file (str test-dir "/test-meta.edn"))
-            content (slurp file)]
-        (is (.exists file))
-        (is (str/includes? content ":bucket-name"))
-        (is (str/includes? content "test-bucket"))
-        (is (str/includes? content ":total-items"))
-        (is (str/includes? content "42")
-            "print writes metadata to edn file"))))
-
-  (testing "print with :out :both writes to file and stdout"
-    (let [meta (bucket/grab nil :meta {:test-key "test-value"})
-          test-dir (str th/test-temp-root "/meta")
-          stdout-output (with-out-str
-                          (meta/print meta :out :both :dir test-dir :timestamp? false :name "both"))]
-      (is (str/includes? stdout-output ":test-key"))
-      (is (str/includes? stdout-output "test-value"))
-      (let [file (io/file (str test-dir "/both-meta.edn"))]
-        (is (.exists file)
-            "print with :out :both writes to both stdout and file")))))
-
-(deftest log-text-multiline
-  (testing "continuation lines of a multi-line message line up under its start"
-    (let [text (format/log-text {:depth 1 :indent 2 :time (java.time.Instant/now) :level :info :value "a\nb"})
-          [l1 l2] (clojure.string/split-lines text)]
-      (is (clojure.string/ends-with? l1 ":  a"))
-      (is (= (dec (count l1)) (clojure.string/index-of l2 "b"))))))
-
-(deftest log-at-test
-  (let [log-at @#'bucket.log/log-at]
-    (testing "appends the message at the given level, with the other options"
-      (let [[entry] (log-at :warning "log/warning" [] "careful" [:depth 2])]
-        (is (= ["careful" :warning 2] ((juxt :value :level :depth) entry)))))
-    (testing "the arguments must pair up"
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: options must come in key/value pairs"
-                            (log-at :warning "log/warning" [] "m" [:depth]))))
-    (testing ":level is not an option of the level helpers"
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/warning: unknown option :level"
-                            (log-at :warning "log/warning" [] "m" [:level :info]))))))
-
-(deftest log-checks-options-test
-  (testing "log and the level helpers reject unknown options"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/log: unknown option :check-secrets \(:check-secrets -> did you mean :check-secrets\?\?\)"
-                          (misusing (fn [] (log/log [] "m" :check-secrets true)))))
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/info: unknown option :levl"
-                          (misusing (fn [] (log/info [] "m" :levl :debug))))))
-  (testing ":check-secrets? redacts password-like messages"
-    (is (= "* log redacted *" (:value (first (log/log [] "hunter2Secret!" :check-secrets? true)))))))
-
-(deftest print-lines
-  (let [logs [{:depth 0 :time 0 :level :info :value "hello"}]]
-    (is (= [(format/log-text (first logs))] (log-print/lines logs :text)))
-    (is (= 1 (count (log-print/lines logs :ecs))))
-    (is (str/includes? (first (log-print/lines logs :json-lines)) "\"message\":\"hello\""))
-    (is (not (str/includes? (first (log-print/lines [(assoc (first logs) :indent 2)] :json-lines)) "indent"))
-        "the indent is only for text lines")))
-
-(deftest print-spacing
-  (let [logs [{:depth 0 :time 0 :level :info :value "--> f"}
-              {:depth 1 :time 0 :level :info :value "args: [1]"}]
-        message-of (fn [line] (str/replace line #"^.* - INFO +:" ""))]
-    (testing "4 spaces per level by default"
-      (is (= ["--> f" "    args: [1]"]
-             (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout)))))))
-    (testing "the standard log function's :spacing sets it"
-      (is (= ["--> f" "  args: [1]"]
-             (map message-of (str/split-lines (with-out-str (log/print logs :out :stdout :log-fn (log/standard :spacing 2))))))))
-    (testing ":spacing is no longer print's option"
+(deftest print
+  (let [logs [(entry "first message")
+              (entry "second message" {:level :error :depth 1})]]
+    (testing "standard: each entry as a text line on stdout: time, level, indented message"
+      (let [printed (with-out-str (log/print logs :out :stdout))]
+        (is (= ["first message" "    second message"] (printed-messages printed)))
+        (is (= [(format/log-text (entry "first message"))] (take 1 (str/split-lines printed))))))
+    (testing "standard: a bucket's logs, returning the bucket"
+      (let [b (bucket/grab {:status :ok} :logs logs)]
+        (is (= b (log/print b :out :none)))))
+    (testing "standard: :out :file writes <name>.log"
+      (let [dir (str th/test-temp-root "/logs")]
+        (log/print logs :out :file :dir dir :timestamp? false :name "test")
+        (is (= ["first message" "    second message"] (printed-messages (slurp (io/file dir "test.log")))))))
+    (testing "standard: :out :both prints and writes the same lines"
+      (let [dir (str th/test-temp-root "/both")
+            printed (with-out-str (log/print logs :out :both :dir dir :timestamp? false :name "both"))]
+        (is (= (str/trim printed) (slurp (io/file dir "both.log"))))))
+    (testing "standard: :log-fn chooses what is printed"
+      (is (= ["second message"]
+             (printed-messages (with-out-str (log/print logs :out :stdout :log-fn (log/pipeline (log/only :level [:gte :error]) (log/indented 0))))))))
+    (testing "standard: :format writes structured lines, files as .jsonl ending in a newline"
+      (let [dir (str th/test-temp-root "/logs-json")
+            job (bucket/grab 1 :name "job" :logs [(entry "hello")])
+            stdout (with-out-str
+                     (log/print job :out :both :dir dir :timestamp? false :name "job" :format :ecs))]
+        (is (str/starts-with? stdout "{\"@timestamp\":"))
+        (is (= stdout (slurp (io/file dir "job-logs.jsonl"))))))
+    (testing "edge: a timestamped file by default"
+      (let [dir (str th/test-temp-root "/stamped")]
+        (log/print logs :out :file :dir dir)
+        (is (re-matches #"\d{15}\.log" (.getName (first (.listFiles (io/file dir))))))))
+    (testing "edge: a recorded call is printed through the standard log function"
+      (is (= ["--> f" "    args: [1 [0 1 2 3 4 5 6 7 8 9]]" "    returning: (passing previous result)" "<-- f (g)"]
+             (printed-messages (with-out-str (log/print call :out :stdout))))))
+    (testing "edge: no logs print nothing"
+      (is (= "" (with-out-str (log/print [] :out :stdout)))))
+    (testing "edge: misuse throws: an unknown format, an option of the log function"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: invalid :format :xml"
+                            (misusing (fn [] (log/print [] :format :xml)))))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :spacing"
-                            (misusing (fn [] (log/print logs :out :stdout :spacing 2))))))))
+                            (misusing (fn [] (log/print logs :out :stdout :spacing 2)))))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: :log-fn must be a function of the log entries"
+                            (misusing (fn [] (log/print logs :out :stdout :log-fn :standard))))))))
 
-(deftest print-extension
-  (is (= "log" (@#'log-print/extension :text)))
-  (is (= "jsonl" (@#'log-print/extension :otel))))
+(deftest standard
+  (testing "standard: recorded entries as their lines, the note on a handed-up value"
+    (is (= ["--> f" "args: [1 [0 1 2 3 4 5 6 7 8 9]]" "returning: (passing previous result)" "<-- f (g)"]
+           (messages ((log/standard) call)))))
+  (testing "standard: :limits and :spacing"
+    (is (= "args: [1 [0 1 ...+8]]" (second (messages ((log/standard :limits {:max-items 2}) call)))))
+    (is (= [0 2] (map :indent (take 2 ((log/standard :spacing 2) call))))))
+  (testing "standard: in use, spill's :log-fn"
+    (is (re-find #"args: \[1 ...\+1\]"
+                 (with-out-str (bucket.spouts/spill (bucket/grab 1 :logs call) :log-fn (log/standard :limits {:max-items 1}))))))
+  (testing "edge: an unknown option throws when made"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/standard: unknown option :limit"
+                          (misusing (fn [] (log/standard :limit {})))))))
 
-(deftest print-file-base
-  (let [file-base @#'log-print/file-base]
-    (is (= "job" (file-base "job" :text)))
-    (is (= "job-logs" (file-base "job" :ecs)) "JSON lines may share a directory with the errors'")
-    (is (nil? (file-base nil :ecs)))))
+(deftest pipeline
+  (testing "standard: parts run left to right"
+    (is (= ["--> f" "<-- f (g)"]
+           (messages ((log/pipeline (log/without :args :return) log/render) call)))))
+  (testing "edge: no parts: the entries unchanged"
+    (is (= call ((log/pipeline) call)))))
 
-(deftest print-naming-file-text
-  (let [file-text (fn [text log-format] ((:file-text (log-print/naming nil nil log-format)) text))]
-    (is (= "a\nb" (file-text "a\nb" :text)))
-    (is (= "{}\n{}\n" (file-text "{}\n{}" :json-lines)) "JSON lines end with a newline")
-    (is (= "" (file-text "" :json-lines)) "no lines, no newline")))
+(deftest each
+  (testing "standard: change each entry"
+    (is (= ["HELLO"] (messages ((log/each (fn [e] (update e :value str/upper-case))) [(entry "hello")])))))
+  (testing "standard: nil leaves an entry out"
+    (is (= ["keep"] (messages ((log/each (fn [e] (when (= "keep" (:value e)) e))) [(entry "keep") (entry "drop")]))))))
 
-(deftest print-format
-  (testing ":format writes structured lines, files as .jsonl ending in a newline"
-    (let [test-dir (str th/test-temp-root "/logs-json")
-          job (bucket/grab 1 :name "job" :logs [{:depth 0 :time 0 :level :info :value "hello"}])
-          stdout (with-out-str
-                   (log/print job :out :both :dir test-dir :timestamp? false :name "job" :format :ecs))]
-      (is (str/starts-with? stdout "{\"@timestamp\":"))
-      (is (= stdout (slurp (io/file test-dir "job-logs.jsonl"))))))
-  (testing "an unknown format throws"
-    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/print: invalid :format :xml"
-                          (misusing (fn [] (log/print [] :format :xml)))))))
+(deftest without
+  (testing "standard: leaves out recorded entries of the kinds given"
+    (is (= [:enter :exit] (map :kind ((log/without :args :return) call)))))
+  (testing "edge: your own entries have no kind and are always kept"
+    (is (= ["mine"] (messages ((log/without :enter :args :output :return :exit :skip) [(entry "mine")])))))
+  (testing "edge: an unknown kind throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/without: invalid :kind :arg"
+                          (misusing (fn [] (log/without :arg)))))))
+
+(deftest only
+  (testing "standard: keeps the entries meeting every criterion"
+    (is (= ["w"] (messages ((log/only :level [:gte :warning]) [(entry "i") (entry "w" {:level :warning})])))))
+  (testing "edge: after render, :value matches the printed text"
+    (is (= ["--> f"] (messages ((log/pipeline log/render (log/only :value [:eq "^-->"])) call))))))
+
+(deftest note-passed
+  (testing "standard: a returning: line handing up a value gets the note"
+    (is (= "(passing previous result)" (:note (nth (log/note-passed call) 2)))))
+  (testing "edge: without it, render shows the value"
+    (is (= "returning: {:a 1}" (nth (messages (log/render call)) 2)))))
+
+(deftest limited
+  (testing "standard: cut args: and returning: values; put it before render"
+    (is (= "args: [1 [0 1 ...+8]]" (second (messages ((log/pipeline (log/limited {:max-items 2}) log/render) call))))))
+  (testing "standard: one kind only"
+    (is (= ["args: [1 ...+1]" "returning: {:a 1}"]
+           (subvec (messages ((log/pipeline (log/limited :args {:max-items 1}) log/render) call)) 1 3))))
+  (testing "edge: after render it has nothing left to cut"
+    (is (= "args: [1 [0 1 2 3 4 5 6 7 8 9]]" (second (messages ((log/pipeline log/render (log/limited {:max-items 2})) call))))))
+  (testing "edge: unknown limits throw"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/limited :limits: unknown option :max-itemz"
+                          (log/limited {:max-itemz 2})))))
+
+(deftest render
+  (testing "standard: every recorded entry as its text line"
+    (is (= ["--> f" "args: [1 [0 1 2 3 4 5 6 7 8 9]]" "returning: {:a 1}" "<-- f (g)"]
+           (messages (log/render call))))))
+
+(deftest indented
+  (testing "standard: spacing spaces per nesting level"
+    (is (= [0 2 2 0] (map :indent ((log/indented 2) call)))))
+  (testing "edge: a negative spacing throws"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/indented: :spacing must be a non-negative integer"
+                          (misusing (fn [] (log/indented -1)))))))

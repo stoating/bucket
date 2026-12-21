@@ -995,8 +995,11 @@
   "bucket.log/log's options, after the message:
    - :level           its Level (default :info)
    - :depth           its nesting level (default: from the entries before)
-   - :check-secrets?  replace a message that looks password-like with
-                      \"* log redacted *\" (default false)
+   - :check-secrets?  replace a text message that looks password-like with
+                      \"* log redacted *\" (in data, only what looks secret
+                      becomes <redacted>): true (strict, parts of words
+                      count) | :lenient (whole secret words only) | false
+                      (default)
    - :call            marks the start or end of a traced call (CallMarker)
 
    Type:
@@ -1004,7 +1007,7 @@
    [:map
     [:level {:optional true} Level]
     [:depth {:optional true} nat-int?]
-    [:check-secrets? {:optional true} :boolean]
+    [:check-secrets? {:optional true} [:or :boolean [:= :lenient]]]
     [:call {:optional true} CallMarker]]
 
    ;; Level
@@ -1019,7 +1022,7 @@
   [:map
    [:level {:optional true} Level]
    [:depth {:optional true} nat-int?]
-   [:check-secrets? {:optional true} :boolean]
+   [:check-secrets? {:optional true} [:or :boolean [:= :lenient]]]
    [:call {:optional true} CallMarker]])
 
 (def LevelLogOptions
@@ -1030,7 +1033,7 @@
    ```clojure
    [:map
     [:depth {:optional true} nat-int?]
-    [:check-secrets? {:optional true} :boolean]
+    [:check-secrets? {:optional true} [:or :boolean [:= :lenient]]]
     [:call {:optional true} CallMarker]]
 
    ;; CallMarker
@@ -1041,7 +1044,7 @@
    ```"
   [:map
    [:depth {:optional true} nat-int?]
-   [:check-secrets? {:optional true} :boolean]
+   [:check-secrets? {:optional true} [:or :boolean [:= :lenient]]]
    [:call {:optional true} CallMarker]])
 
 (def CallPlace

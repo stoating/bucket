@@ -3,7 +3,8 @@
    --> and <-- entries. A bucket is one trace; span ids derive from the
    trace id and the entry's position, so exporting twice gives the same ids."
   (:import [java.security MessageDigest])
-  (:require [bucket.types :refer [Id LogEntry SpanWalk SpanWalkState Time]]))
+  (:require [bucket.types :refer [Id LogEntry SpanWalk SpanWalkState Time]]
+            [bucket.util.format :as format]))
 
 (def ^:private crockford
   "The ULID alphabet (Crockford's base 32), lowercase."
@@ -54,9 +55,9 @@
 
 (defn- millis
   "An entry's time as epoch millis."
-  {:malli/schema [:=> [:cat Time] Time]}
+  {:malli/schema [:=> [:cat Time] :int]}
   [time]
-  (if (instance? java.time.Instant time) (inst-ms time) time))
+  (format/time->millis time))
 
 (defn- event-of
   "Which end of a call `entry` marks: :enter, :exit, or nil."

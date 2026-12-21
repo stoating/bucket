@@ -93,7 +93,8 @@ Unknown options throw with a "did you mean" hint; a lone map after the value
 throws.
 
 ### `(b/fail bucket & errors)`
-The bucket with errors appended and `:value` nil.
+The bucket with errors appended and `:value` nil. With no errors, one
+`:reported` error without a message is added, so it is always failed.
 
 ### `(b/failed? bucket)`, `(b/bucket? x)`
 `failed?`: `:errors` is non-empty. `bucket?`: a map with `:id`, `:logs` and
@@ -319,8 +320,10 @@ are left out. The namespace must be loaded (`require` it first).
 `(log/log sink message & opts)`: append an entry to a log vector **or a
 bucket** and return it. Options: `:level` (`:debug` `:info` (default)
 `:warning` `:error` `:critical`), `:depth` (defaults to the previous entry's),
-`:check-secrets?` (replace a password-looking message with
-`* log redacted *`).
+`:check-secrets?` (replace a password-looking text message with
+`* log redacted *`; in a data message, only the values that look secret
+become `<redacted>`, keys kept: `true` strict, parts of words count, so
+"compass" is hidden; `:lenient` whole secret words only).
 
 `log/debug`, `log/info`, `log/warning`, `log/error`, `log/critical`:
 `(log/info sink message & opts)`, same options minus `:level`. They thread:
@@ -334,7 +337,8 @@ level error; it does **not** fail the bucket (use `b/fail` or `:errors`).
 `(log/filter b :level [:gte :warning])`. Returns the same kind of sink.
 
 `(log/combine & log-vectors)`: several buckets' logs as one vector, in
-order, shared history once: the default `:logs-fn` of gather, pour-in,
+order, shared history (the same entries at the start of two vectors, as
+from one parent bucket) once: the default `:logs-fn` of gather, pour-in,
 bucketize and wrap. `(log/chronological & log-vectors)`: the same, sorted
 by `:time`.
 

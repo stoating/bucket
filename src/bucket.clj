@@ -61,7 +61,9 @@
 
 (defn fail
   "Return `bucket` failed with the given errors appended and :value nil.
-   Each error may be an exception, a message string, a map, or nil."
+   Each error may be an exception, a message string, a map, or nil. With
+   no errors, one :reported error without a message is added, as for nil,
+   so the bucket is always failed."
   {:malli/schema [:=> [:cat Bucket [:* ErrorValue]] Bucket]}
   [bucket & errors]
   (apply type/fail bucket errors))

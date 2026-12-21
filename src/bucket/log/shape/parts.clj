@@ -19,7 +19,7 @@
   "A log function leaving out the entries of `kinds`: (without :args :return)."
   {:malli/schema [:=> [:cat [:* RecordedKind]] LogFn]}
   [& left-out]
-  (entries/without "log/without" kinds left-out))
+  (entries/without "log/without" kinds (vec left-out)))
 
 (defn only
   "bucket.log/only: keep the entries meeting every criterion."

@@ -75,16 +75,16 @@
   {:malli/schema [:=> [:cat :string :keyword :any] :any]}
   [op k v]
   (when-not (or (false? v) (map? v))
-    (throw (ex-info (str op ": " k " must be a map of limits or false, got " (pr-str v))
-                    {:option k :value v})))
+    (throw (ex-info (str op ": " k " must be a map of limits or false, got " (opts/shown-value v))
+                    {:option k :value (opts/shown-value v)})))
   (when (map? v)
     (opts/check! (str op " " k) limit-keys v)
     (when (contains? v :realize)
       (opts/check-choice! (str op " " k) :realize realize-choices (:realize v)))
     (doseq [[lk lv] (dissoc v :realize)
             :when (not (or (nil? lv) (pos-int? lv)))]
-      (throw (ex-info (str op ": " k " " lk " must be a positive integer or nil, got " (pr-str lv))
-                      {:option k :limit lk :value lv}))))
+      (throw (ex-info (str op ": " k " " lk " must be a positive integer or nil, got " (opts/shown-value lv))
+                      {:option k :limit lk :value (opts/shown-value lv)}))))
   v)
 
 (defn per-kind?

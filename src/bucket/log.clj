@@ -108,9 +108,10 @@
          (entries/with :logs sink))))
 
 (defn combine
-  "Every log vector's entries, in order; history the buckets share (a common
-   prefix of the same entries) once. The :logs-fn gather, pour-in, bucketize
-   and wrap use by default.
+  "Every log vector's entries, in order; history the buckets share (the
+   longest run of the same entries at the start of two of them, as when
+   buckets come from one parent) once, where it first appears. The :logs-fn
+   gather, pour-in, bucketize and wrap use by default.
 
    ```clojure
    (b/gather buckets :logs-fn (fn [& logs] (log/filter (apply log/combine logs) :level [:gte :warning])))
@@ -137,9 +138,13 @@
                    deeper when it is the --> line of a traced call; for no
                    entries bucket.log.entry/*depth*, which is 0
                    outside wrap)
-   - :check-secrets?  replace the whole message with \"* log redacted *\" when
-                   it looks password-like (see bucket.log.secret/likely-secret?)
-                   (default false)
+   - :check-secrets?  replace a text message with \"* log redacted *\" when
+                   it looks password-like (see bucket.log.secret/likely-secret?);
+                   in a data message, only what looks secret becomes <redacted>,
+                   keys kept (bucket.log.secret/redact-checked):
+                   true: strictly, parts of words count (\"compass\") |
+                   :lenient: whole secret words only (\"password\", \"api key\") |
+                   false (default)
    - :call         marks the entry as the start or end of a traced call
                    (see bucket.log.entry/call-marker); wrap and fill set it
 
@@ -147,13 +152,15 @@
      (log logs \"Hello\")
      (log logs \"Hello\" :level :warning :depth 2)
      (log logs \"password123\" :check-secrets? true)
+     (log logs \"monkey business\" :check-secrets? :lenient)   ; kept
 
-   Unknown options throw.
+   Unknown options, and invalid :level, :depth or :check-secrets? values, throw.
    Returns: the sink (vector or Bucket) with the new entry appended"
   {:malli/schema [:=> [:cat LogSink :any (keyword-options LogOptions)] LogSink]}
   [sink message & args]
   (let [options (opts/keyword-args "log/log" args)]
     (opts/check! "log/log" entry/option-keys options)
+    (entry/check-options! "log/log" options)
     (entry/append sink (assoc options :value message))))
 
 (defn- log-at
@@ -162,6 +169,7 @@
   [level fn-name sink message args]
   (let [options (opts/keyword-args fn-name args)]
     (opts/check! fn-name (disj entry/option-keys :level) options)
+    (entry/check-options! fn-name options)
     (entry/append sink (assoc options :value message :level level))))
 
 (defn debug

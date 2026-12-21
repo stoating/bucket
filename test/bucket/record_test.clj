@@ -1,9 +1,12 @@
 (ns bucket.record-test
+  "Tests of bucket.record, the recording functions (what wrap and fill keep
+   of each call): the standard calls first, including in use with wrap and
+   fill, then the edge cases. The parts are in record/standard_test."
   (:require [bucket :as bucket]
             [bucket.record :as record]
             [bucket.wrap :as wrap]
-            [schema-check :refer [misusing]]
             [clojure.test :refer [deftest is testing]]
+            [schema-check :refer [misusing]]
             [test-helpers :refer [printed]]))
 
 (def ^:private entries
@@ -11,34 +14,36 @@
    {:kind :output :fn "f" :depth 1 :value "a line"}
    {:kind :return :fn "f" :depth 1 :value 2}])
 
+(defn job [rows] (println "working") (count rows))
+
 (deftest standard
-  (testing "by default every entry, as it is"
+  (testing "standard: by default every entry, as it is"
     (is (= entries (map (record/standard) entries))))
-  (testing "a kind can be left out"
-    (is (= [:output :return] (map :kind (keep (record/standard :args? false) entries))))
-    (is (= [:args] (map :kind (keep (record/standard :output? false :return? false) entries)))))
-  (testing ":limits for every kind, or per kind"
+  (testing "standard: a kind can be left out"
+    (is (= [:output :return] (map :kind (keep (record/standard :args? false) entries)))))
+  (testing "standard: :limits for every kind, or per kind"
     (is (= [{:max-items 2}] (distinct (map :limits (map (record/standard :limits {:max-items 2}) entries)))))
-    (is (= [{:max-items 2} nil nil] (map :limits (map (record/standard :limits {:args {:max-items 2}}) entries))))
-    (is (= [nil nil nil] (map :limits (map (record/standard :limits false) entries))) "false: whole"))
-  (testing "the options are checked"
+    (is (= [{:max-items 2} nil nil] (map :limits (map (record/standard :limits {:args {:max-items 2}}) entries)))))
+  (testing "standard: in use, wrap's :record-fn"
+    (is (= ["--> bucket.record-test/job" "args: [[0 1 ...+8]]" "working" "<-- bucket.record-test/job"]
+           (printed (wrap/wrap {:record-fn (record/standard :return? false :limits {:max-items 2})}
+                               job (vec (range 10)))))))
+  (testing "standard: in use, fill's :record-fn"
+    (bucket/with-tracing [#'job]
+      (fn []
+        (is (= ["--> bucket.record-test/job" "returning: 10" "<-- bucket.record-test/job"]
+               (printed (bucket/fill {:record-fn (record/standard :args? false :output? false)}
+                                     job (vec (range 10)))))))))
+  (testing "edge: :limits false keeps values whole"
+    (is (= [nil nil nil] (map :limits (map (record/standard :limits false) entries)))))
+  (testing "edge: every kind left out still records --> and <--"
+    (is (= ["--> bucket.record-test/job" "<-- bucket.record-test/job"]
+           (printed (wrap/wrap {:record-fn (record/standard :args? false :output? false :return? false)}
+                               job [1])))))
+  (testing "edge: the options are checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"record/standard: :return\? must be true or false"
                           (misusing (fn [] (record/standard :return? "no")))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :args\?"
                           (misusing (fn [] (record/standard :arg? false)))))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"must be a map of limits or false"
                           (misusing (fn [] (record/standard :limits 3)))))))
-
-(defn job [rows] (println "working") (count rows))
-
-(deftest recording-wrap-and-fill
-  (testing "wrap's :record-fn"
-    (is (= ["--> bucket.record-test/job" "args: [[0 1 ...+8]]" "working" "<-- bucket.record-test/job"]
-           (printed (wrap/wrap {:record-fn (record/standard :return? false :limits {:max-items 2})}
-                               job (vec (range 10)))))))
-  (testing "fill's :record-fn"
-    (bucket/with-tracing [#'job]
-      (fn []
-        (is (= ["--> bucket.record-test/job" "returning: 10" "<-- bucket.record-test/job"]
-               (printed (bucket/fill {:record-fn (record/standard :args? false :output? false)}
-                                     job (vec (range 10))))))))))

@@ -6,11 +6,11 @@
   (:import [java.time Instant]))
 
 (defn- ->millis
-  "An Instant or a number of epoch millis as a long; nil for anything else."
+  "An inst (Instant, Date) or a number of epoch millis as a long; nil for anything else."
   {:malli/schema [:=> [:cat :any] [:maybe :int]]}
   [t]
   (cond
-    (instance? Instant t) (inst-ms t)
+    (inst? t) (inst-ms t)
     (number? t) (long t)
     :else nil))
 
@@ -41,9 +41,10 @@
     (re-pattern (str value))))
 
 (defn- matches?
+  "Does `pattern` match `value` as text, (str value), so data matches by its printed form?"
   {:malli/schema [:=> [:cat Regex :any] :boolean]}
-  [pattern text]
-  (boolean (and text (re-find pattern text))))
+  [pattern value]
+  (boolean (re-find pattern (str value))))
 
 (defn level
   "Entries whose :level compares to `value` per `type`."
@@ -62,7 +63,7 @@
              logs)))
 
 (defn time
-  "Entries whose :time compares to `value` (Instant or millis; nil is now) per `type`."
+  "Entries whose :time compares to `value` (an inst or millis; nil is now) per `type`."
   {:malli/schema [:=> [:cat [:sequential LogEntry] :keyword [:maybe Time]] Logs]}
   [logs type value]
   (let [target (or (->millis value) (inst-ms (Instant/now)))]
@@ -72,7 +73,7 @@
              logs)))
 
 (defn value
-  "Entries whose :value matches (:eq) or doesn't match (:neq) regex `value`."
+  "Entries whose :value, as text, matches (:eq) or doesn't match (:neq) regex `value`."
   {:malli/schema [:=> [:cat [:sequential LogEntry] :keyword [:or :string Regex]] Logs]}
   [logs type value]
   (let [pattern (->pattern value)]
@@ -103,7 +104,26 @@
   [fn-name criterion spec]
   (str fn-name ": " criterion " takes [comparison target], e.g. "
        criterion " " (pr-str (get-in criteria [criterion :example]))
-       ", got " (pr-str spec)))
+       ", got " (opts/shown-values spec)))
+
+(defn- target-problem
+  "What is wrong with `target` for `criterion`, or nil."
+  {:malli/schema [:=> [:cat :keyword :any] [:maybe :string]]}
+  [criterion target]
+  (case criterion
+    :depth (when-not (nat-int? target)
+             (str "must be a whole number, got " (opts/shown-value target)))
+    :time (when-not (or (nil? target) (int? target) (inst? target))
+            (str "must be epoch millis, an inst (an Instant, a java.util.Date), or nil for now, got "
+                 (opts/shown-value target)))
+    :value (cond
+             (instance? java.util.regex.Pattern target) nil
+             (not (string? target)) (str "must be a string or a regex, got " (opts/shown-value target))
+             :else (let [compiled (try (re-pattern target)
+                                       (catch java.util.regex.PatternSyntaxException e
+                                         (str "is not a valid regex: " (.getDescription e))))]
+                     (when (string? compiled) compiled)))
+    nil))
 
 (defn check-criterion!
   "Throw unless `spec` is a valid [comparison target] for `criterion`."
@@ -111,11 +131,14 @@
   [fn-name criterion spec]
   (when-not (comparison-pair? spec)
     (throw (ex-info (not-a-pair-message fn-name criterion spec)
-                    {:fn fn-name :criterion criterion :value spec})))
+                    {:fn fn-name :criterion criterion :value (opts/shown-values spec)})))
   (let [[comparison target] spec]
     (opts/check-choice! fn-name criterion (get-in criteria [criterion :comparisons]) comparison)
     (when (= :level criterion)
-      (opts/check-choice! fn-name :level (keys level-order) target)))
+      (opts/check-choice! fn-name :level (keys level-order) target))
+    (when-let [problem (target-problem criterion target)]
+      (throw (ex-info (str fn-name ": the target of " criterion " " problem)
+                      {:fn fn-name :criterion criterion :value (opts/shown-value target)}))))
   spec)
 
 (defn check-criteria!

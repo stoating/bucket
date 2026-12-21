@@ -1,7 +1,7 @@
 (ns bucket.util.format
   "Text formatting: log lines, error lists, file names, and readable names for
    functions (`fn-name`)."
-  (:require [bucket.types :refer [AnyFn LogEntry Var]]
+  (:require [bucket.types :refer [AnyFn LogEntry Time Var]]
             [clojure.pprint :as pp]
             [clojure.string :as str])
   (:import [java.time Instant]
@@ -12,6 +12,18 @@
   "Spaces per nesting level (a log entry's :depth) in printed log lines."
   4)
 
+(defn time->millis
+  "A log entry's :time as epoch millis: any integer, or any inst (an Instant, a java.util.Date)."
+  {:malli/schema [:=> [:cat Time] :int]}
+  [time]
+  (if (int? time) (long time) (inst-ms time)))
+
+(defn time->instant
+  "A log entry's :time as an Instant (see `time->millis`)."
+  {:malli/schema [:=> [:cat Time] inst?]}
+  [time]
+  (if (instance? Instant time) time (Instant/ofEpochMilli (time->millis time))))
+
 (def date-text
   "Formatter for a printed log line's time, in the system zone: \"Mon Jan 15 10:30:00 2024\"."
   (-> (DateTimeFormatter/ofPattern "EEE MMM dd HH:mm:ss yyyy")
@@ -21,10 +33,7 @@
   "A log entry as one printed line: time, level, indent, message; continuation lines aligned."
   {:malli/schema [:=> [:cat LogEntry] :string]}
   [{:keys [depth time level value indent]}]
-  (let [instant (if (instance? Long time)
-                  (Instant/ofEpochMilli time)
-                  time)
-        timestamp (.format date-text instant)
+  (let [timestamp (.format date-text (time->instant time))
         log-level (str/upper-case (name level))
         spaces (str/join (repeat (or indent (* (or depth 0) spacing)) " "))
         prefix (format "%s - %-8s:%s" timestamp log-level spaces)
@@ -56,7 +65,8 @@
 
 (defn filename
   "A file name: <timestamp>-<name>.<ext>, the timestamp only when
-   `timestamp?`, and `type` in place of a missing name (\"meta.edn\")."
+   `timestamp?`, and `type` in place of a missing name (\"meta.edn\"), else
+   \"bucket\"."
   {:malli/schema [:=> [:cat [:maybe :string] [:map
                                               [:timestamp? {:optional true} [:maybe :boolean]]
                                               [:type {:optional true} [:maybe :string]]
@@ -68,7 +78,7 @@
            (and ts name) (str ts "-" name)
            ts ts
            name name
-           :else type)
+           :else (or type "bucket"))
          "." ext)))
 
 (def ^:private java-method-piece

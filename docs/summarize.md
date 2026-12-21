@@ -28,7 +28,8 @@ It builds a map from the bucket:
 - `:id`, `:meta`, and `:name` when the bucket has one;
 - `:log-count` and `:error-count`;
 - `:value-type`: `:nil`, `:string`, `:number`, `:boolean`, `:map`,
-  `:vector`, `:seq` or `:unknown`. The value itself is left out.
+  `:vector`, `:seq`, `:set`, `:keyword`, `:symbol`, `:inst`, `:function`
+  or `:unknown`. The value itself is left out.
 
 ## Before: the legacy code
 

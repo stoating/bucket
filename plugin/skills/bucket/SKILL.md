@@ -323,8 +323,9 @@ something behaves strangely.
   it reaches a traced call. Values are redacted when recorded, so no log
   function can print them. Keys named like secrets (`:token`, `:api-key`,
   ...) and secret-looking text (URL passwords, `password=...`,
-  `Bearer ...`) are redacted too, unless the name's last word describes
-  the secret (`:credential-source`, `:token-count`). A function that *returns* a secret puts it plainly in
+  `Bearer ...`) are redacted too, in recorded calls and in everything bucket
+  prints or writes (key names stay: `{:password <redacted>}`), unless the
+  name's last word describes the secret (`:credential-source`, `:token-count`). A function that *returns* a secret puts it plainly in
   `:value`, so mark it again.
 - **`fill` doesn't unwrap marked secrets.** Traced code receives the
   `Secret` object itself, so a real HTTP client would send `<redacted>`.

@@ -105,6 +105,14 @@
     (pr-str x)
     (type-name x)))
 
+(defn shown-values
+  "A vector of values as an error message shows it: each by `shown-value`."
+  {:malli/schema [:=> [:cat :any] :string]}
+  [x]
+  (if (vector? x)
+    (str "[" (str/join " " (map shown-value x)) "]")
+    (shown-value x)))
+
 (defn check-fn!
   "Throw ex-info unless `f`, given as `option`, is a function or a var (not
    a keyword: one called on the wrong thing gives nil). `what` is what it
@@ -122,8 +130,8 @@
   [fn-name ks opts]
   (doseq [k ks
           :when (and (contains? opts k) (not (boolean? (get opts k))))]
-    (throw (ex-info (str fn-name ": " k " must be true or false, got " (pr-str (get opts k)))
-                    {:fn fn-name :option k :value (get opts k)}))))
+    (throw (ex-info (str fn-name ": " k " must be true or false, got " (shown-value (get opts k)))
+                    {:fn fn-name :option k :value (shown-value (get opts k))}))))
 
 (defn check-choice!
   "Throw ex-info unless `v` is one of `choices` or satisfies `also-ok?`, whose
@@ -135,10 +143,10 @@
    (check-choice! fn-name opt choices v (constantly false) nil))
   ([fn-name opt choices v also-ok? also-desc]
    (when-not (or (contains? (set choices) v) (also-ok? v))
-     (throw (ex-info (str fn-name ": invalid " (pr-str opt) " " (pr-str v)
+     (throw (ex-info (str fn-name ": invalid " (pr-str opt) " " (shown-value v)
                           ". Expected one of " (join-keys choices)
                           (when also-desc (str ", or " also-desc)))
-                     {:fn fn-name :option opt :value v :choices (vec choices)})))
+                     {:fn fn-name :option opt :value (shown-value v) :choices (vec choices)})))
     v))
 
 (defn lone-map?

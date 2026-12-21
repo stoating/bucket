@@ -43,7 +43,7 @@ except `:level`):
 |---|---|---|
 | `:level` | `:info` | The entry's level: `:debug`, `:info`, `:warning`, `:error` or `:critical`. |
 | `:depth` | the last entry's | The nesting level. You rarely set it: an entry takes the depth of the one before it, and `wrap` and `fill` nest the lines of each call for you. |
-| `:check-secrets?` | `false` | Replace the whole message with `* log redacted *` when it looks like a password, key or token. |
+| `:check-secrets?` | `false` | Hide what looks like a password, key or token: a text message is replaced whole with `* log redacted *`; in data, only the values that look secret become `<redacted>`, keys kept. `true` checks strictly (a word that contains one counts, so "compass" is hidden), `:lenient` only whole secret words ("password", "api key"). |
 | `:call` | none | Marks the entry as the start or end of a traced call. `wrap` and `fill` set it; your own entries don't need it. |
 
 ## How it works
@@ -89,8 +89,15 @@ use [`fail`](fail.md) or `:errors` for that.
 ;; => ([:info "processing started"] [:warning "be careful"])
 ```
 
-`:check-secrets? true` replaces a message that looks like it holds a
-password, key or token with `* log redacted *`. It's a heuristic, not a
+`:check-secrets? true` replaces a text message that looks like it holds a
+password, key or token with `* log redacted *`: in free text there is no
+telling which word is the secret. A message that is data keeps its shape:
+the value of each key named like a secret, and each string that looks like
+one, becomes `<redacted>`, so `{:password "pw" :user "ann"}` is kept as
+`{:password <redacted>, :user "ann"}`. It errs towards hiding:
+"monkey business" holds "key" and is hidden. `:check-secrets? :lenient`
+counts only whole secret words, so it hides "the password is hunter2" and
+keeps "monkey business". Either way it's a heuristic, not a
 guarantee: mark values or flag keys (see [Secrets](secrets.md)) when you
 know what is secret.
 
@@ -102,9 +109,12 @@ is a `[comparison target]` pair:
 | Criterion | Comparisons | Target |
 |---|---|---|
 | `:level` | `:lte`, `:gte`, `:eq` | `:debug` < `:info` < `:warning` < `:error` < `:critical` |
-| `:depth` | `:lte`, `:gte`, `:eq` | a nesting level |
-| `:time` | `:lte`, `:gte`, `:eq` | an `Instant` or epoch millis |
-| `:value` | `:eq` (matches), `:neq` (doesn't) | a regex, or a string turned into one |
+| `:depth` | `:lte`, `:gte`, `:eq` | a nesting level (a whole number) |
+| `:time` | `:lte`, `:gte`, `:eq` | an inst (`Instant`, `java.util.Date`) or epoch millis; `nil` is now |
+| `:value` | `:eq` (matches), `:neq` (doesn't) | a regex, or a string turned into one. A value that isn't text is matched by its printed form: `42` matches `"4"` |
+
+A target of the wrong kind, or a string that isn't a valid regex, throws
+when `log/filter` is called.
 
 ```clojure
 (-> (b/grab 42)                                                 ;; a new bucket holding 42
@@ -122,7 +132,8 @@ is a `[comparison target]` pair:
 When `gather`, `gather-with`, `pour-in`, `bucketize` or `wrap` combine
 several buckets, their `:logs-fn` is called with each bucket's log vector,
 in order. The default, `log/combine`, keeps them all, writing history the
-buckets share (entries from a bucket they both came from) once;
+buckets share (the entries at the start of two of them that are the same,
+as when both came from one parent bucket) once, where it first appears;
 `log/chronological` also sorts them by `:time`. Any function of the log
 vectors works, `log/filter` included:
 

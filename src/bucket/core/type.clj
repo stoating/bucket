@@ -48,9 +48,11 @@
   [fn-name {:keys [value logs errors meta name] :as options}]
   (opts/check! fn-name bucket-keys options)
   (when-not (or (nil? meta) (map? meta))
-    (throw (ex-info (str fn-name ": :meta must be a map, got " (opts/type-name meta)) {:meta meta})))
+    (throw (ex-info (str fn-name ": :meta must be a map, got " (opts/type-name meta)) {:meta (opts/type-name meta)})))
   (when-not (or (nil? logs) (sequential? logs))
-    (throw (ex-info (str fn-name ": :logs must be a vector of log entries, got " (opts/type-name logs)) {:logs logs})))
+    (throw (ex-info (str fn-name ": :logs must be a vector of log entries, got " (opts/type-name logs)) {:logs (opts/type-name logs)})))
+  (when-not (or (nil? errors) (sequential? errors))
+    (throw (error-entry/not-a-vector-error fn-name errors)))
   (cond-> {:id (ulid/ulid)
            :meta (or meta {})
            :value value
@@ -59,18 +61,19 @@
     (some? name) (assoc :name name)))
 
 (defn fail
-  "`bucket` failed: `errors` appended, normalized, and :value nil."
+  "`bucket` failed: `errors` appended, normalized, and :value nil. With no
+   errors, one :reported error with no message, as for nil, so it is failed."
   {:malli/schema [:=> [:cat Bucket [:* ErrorValue]] Bucket]}
   [bucket & errors]
   (-> bucket
       (assoc :value nil)
-      (update :errors (fnil into []) (map error-entry/make errors))))
+      (update :errors (fnil into []) (map error-entry/make (or (seq errors) [nil])))))
 
 (defn failure
-  "A fresh failed bucket carrying `errors`."
+  "A fresh failed bucket carrying `errors` (with none, one as `fail` adds)."
   {:malli/schema [:=> [:cat [:* ErrorValue]] Bucket]}
   [& errors]
-  (make "failure" {:errors (vec errors)}))
+  (make "failure" {:errors (vec (or (seq errors) [nil]))}))
 
 (defn caught-failure
   "A new failed bucket holding the caught exception `t` (:thrown, or :invalid when marked)."

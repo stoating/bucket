@@ -5,6 +5,7 @@
    original elsewhere. Only calls through the var are seen, and tracing is
    global. The public docs are bucket/trace! and docs/trace-vars.md."
   (:require [bucket.types :refer [AnyFn Namespace TraceTarget Var]]
+            [bucket.opts :as opts]
             [bucket.wrap.collect :as collect]
             [bucket.wrap.returning :as returning]
             [clojure.string :as str]))
@@ -72,8 +73,8 @@
   (cond
     (var? t) [t]
     (namespace-target? t) (traceable-vars-of t)
-    :else (throw (ex-info (str "trace!: expected a var or a namespace, got " (pr-str t))
-                          {:target t}))))
+    :else (throw (ex-info (str "trace!: expected a var or a namespace, got " (opts/shown-value t))
+                          {:target (opts/shown-value t)}))))
 
 (defn restorable-vars
   "The vars `untrace!` may restore for a target: the var, or every var of a namespace."

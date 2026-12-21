@@ -20,11 +20,21 @@
                 (throw (ex-info (str "check: :message must be a string, got " (opts/type-name message))
                                 {:fn "check" :option :message}))))})
 
+(defn- predicate-name
+  "`valid?` as the default message names it: a keyword as written, a set as
+   \"a set\" (its values may be secret), a function by its name."
+  {:malli/schema [:=> [:cat Predicate] :string]}
+  [valid?]
+  (cond
+    (keyword? valid?) (pr-str valid?)
+    (set? valid?) "a set"
+    :else (format/fn-name valid?)))
+
 (defn- rejection
   "The :invalid entry for a `value` that `valid?` rejected."
   {:malli/schema [:=> [:cat Predicate :any CheckOptions] ErrorEntry]}
   [valid? value {:keys [explain message]}]
-  (error-entry/invalid (or message (str "check failed: " (format/fn-name valid?)))
+  (error-entry/invalid (or message (str "check failed: " (predicate-name valid?)))
                        (when explain (explain value))))
 
 (defn check-value

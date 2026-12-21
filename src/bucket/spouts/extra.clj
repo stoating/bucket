@@ -4,6 +4,7 @@
             [bucket.core.type :as type]
             [bucket.spouts.serialize :as serialize]
             [bucket.opts :as opts]
+            [bucket.util.format :as format]
             [bucket.util.output :as output]))
 
 (defn serialize-bucket
@@ -51,16 +52,22 @@
                            (map? value) :map
                            (vector? value) :vector
                            (seq? value) :seq
+                           (set? value) :set
+                           (keyword? value) :keyword
+                           (symbol? value) :symbol
+                           (inst? value) :inst
+                           (fn? value) :function
                            :else :unknown)}
       (contains? bucket :name) (assoc :name (:name bucket)))))
 
 (defn log-metrics
   "Timing and level metrics of a bucket's logs: the entry count, the count per
-   level, the first and last timestamps and the span between them."
+   level, the first and last timestamps (epoch millis, whatever the :time)
+   and the span between them."
   {:malli/schema [:=> [:cat Bucket] :map]}
   [bucket]
   (let [logs (:logs bucket)
-        times (map :time logs)
+        times (map (comp format/time->millis :time) logs)
         levels (map :level logs)]
     {:total-logs (count logs)
      :log-levels (frequencies levels)

@@ -103,12 +103,15 @@ map stays readable.
 
 ## What looks secret
 
-Unmarked and unflagged, some values still look secret, and are recorded
-redacted too: the values of keys named like a secret (`:password`,
+Unmarked and unflagged, some values still look secret, and are redacted
+too, wherever bucket records, prints or writes them (recorded calls, every
+part `spill` prints, logs included, `bucket/print`, `log/print` and
+serialization): the values of keys named like a secret (`:password`,
 `:token`, `:api-key`, `:secret`, `:authorization`, `:cookie`, ... in any
 case or spelling, such as `:apiKey` or `"db_password"`), and in text, a
 URL's password, `password=...` and the like, and `Bearer ...` credentials.
-The rest of the text stays readable:
+Key names stay readable (`{:password <redacted>}`), and so does the rest of
+the text:
 
 ```clojure
 (-> (wrap identity {:host "db.local" :api-key "k-123" :conn-str "postgres://u:pw@db"})  ;; a new bucket
@@ -154,8 +157,9 @@ The limits:
 - `fill` doesn't unwrap marked values: traced code receives the marked
   object itself. Leave the function that consumes the secret untraced,
   or flag its key.
-- Flagged keys are redacted in recorded values, in `spill`'s bucket and
-  meta output, and in serialization. Keys
+- Flagged keys, and keys named like a secret, are redacted in recorded
+  values, in every part `spill` and `bucket/print` print, and in
+  serialization. The bucket's data keeps them as they are. Flagged keys
   match exactly, so `:conn-str` and `"conn-str"` are different keys. Output
   that a function prints itself is redacted only for marked values, not for
   flagged keys.

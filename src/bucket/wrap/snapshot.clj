@@ -61,8 +61,7 @@
   ([value limits]
    (->> (copied value limits)
         (walk/postwalk (partial frozen limits))
-        secret/redact
-        secret/redact-likely)))
+        secret/redact)))
 
 (defn unloggable
   "The class name of `failure`, as an entry's :unloggable says it."

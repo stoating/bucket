@@ -5,5 +5,5 @@
             [monad.instrument :as instrument]))
 
 (deftest attempt
-  (testing "errors propagate"
+  (testing "edge: Errors (StackOverflowError) propagate"
     (is (thrown? StackOverflowError (instrument/attempt (fn [] (throw (StackOverflowError.))))))))

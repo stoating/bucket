@@ -4,6 +4,7 @@
   (:require [bucket.types :refer [Bucket ErrorEntry]]
             [bucket.error.entry :as error-entry]
             [bucket.log.secret :as secret]
+            [bucket.util.format :as format]
             [bucket.util.json :as json]))
 
 (defn- error->json
@@ -42,14 +43,10 @@
   "The bucket for EDN, readable back: times as longs, exceptions as maps, secrets redacted."
   {:malli/schema [:=> [:cat Bucket] :map]}
   [bucket]
-  (let [time->long (fn [time]
-                     (if (instance? Long time)
-                       time
-                       (inst-ms time)))]
-    (-> bucket
-        (update :errors (fn [errors] (mapv error->edn errors)))
-        secret/redact
-        (update :logs (fn [logs] (mapv (fn [log] (update log :time time->long)) logs))))))
+  (-> bucket
+      (update :errors (fn [errors] (mapv error->edn errors)))
+      secret/redact
+      (update :logs (fn [logs] (mapv (fn [log] (update log :time format/time->millis)) logs)))))
 
 (defn serialize-to-edn
   "Serialize bucket to EDN string."

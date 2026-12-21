@@ -57,6 +57,20 @@
   "The options bucket.log/log takes after the message."
   #{:level :depth :check-secrets? :call})
 
+(defn check-options!
+  "Throw unless the values of bucket.log/log's `options` are valid: a known
+   :level, a whole-number :depth, :check-secrets? true, false or :lenient."
+  {:malli/schema [:=> [:cat :string :map] :map]}
+  [fn-name options]
+  (when (contains? options :level)
+    (opts/check-choice! fn-name :level [:debug :info :warning :error :critical] (:level options)))
+  (when (and (contains? options :depth) (not (nat-int? (:depth options))))
+    (throw (ex-info (str fn-name ": :depth must be a whole number, got " (opts/shown-value (:depth options)))
+                    {:fn fn-name :option :depth :value (opts/shown-value (:depth options))})))
+  (when (contains? options :check-secrets?)
+    (opts/check-choice! fn-name :check-secrets? [true false :lenient] (:check-secrets? options)))
+  options)
+
 (def recorded-keys
   "Keys an entry recorded by wrap, fill or a skip holds besides its message."
   [:kind :fn :passed? :unloggable :caller :threw?])
@@ -101,20 +115,25 @@
 
 (defn append
   "`sink` with an entry built from `opts` (:value, :level, :depth, :call,
-   :check-secrets? and the `recorded-keys` that are set) appended."
+   :check-secrets? and the `recorded-keys` that are set) appended. With
+   :check-secrets?, a text message that looks secret is replaced whole; in
+   data, only what looks secret (bucket.log.secret/redact-checked)."
   {:malli/schema [:=> [:cat LogSink [:map
                                   [:value :any]
                                   [:level {:optional true} [:maybe Level]]
                                   [:depth {:optional true} [:maybe nat-int?]]
-                                  [:check-secrets? {:optional true} [:maybe :boolean]]
+                                  [:check-secrets? {:optional true} [:maybe [:or :boolean [:= :lenient]]]]
                                   [:call {:optional true} [:maybe CallMarker]]]]
                   LogSink]}
   [sink {:keys [value level depth check-secrets? call] :as options}]
   (let [logs (logs-of sink)
         actual-depth (or depth (next-depth logs))
-        actual-message (if (and check-secrets? (secret/likely-secret? value))
-                         "* log redacted *"
-                         value)
+        strictness (if (= :lenient check-secrets?) :lenient :strict)
+        actual-message (cond
+                         (not check-secrets?) value
+                         (not (string? value)) (secret/redact-checked value strictness)
+                         (secret/likely-secret? value strictness) "* log redacted *"
+                         :else value)
         base-entry (merge (make actual-message
                                 :level (or level :info)
                                 :depth actual-depth)

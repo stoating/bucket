@@ -44,7 +44,7 @@ src/
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
     spouts.clj spouts/  spill, path, pour-in, drain-*; destination (spill's options), path (the standard path function), emit (writing the parts), render (a part's text), pour-in (merging buckets), pour, print; extra (summarize, ...) and serialize
     wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, trace!, untrace!, with-tracing, fill; below it arguments (checking them), call (step's and trace's monads), trace (swapping vars), collect (fill's trace; below it collect/record, recording into the trace, and collect/returned, a call that returned a bucket), recorder (traced's options), entries (the data entries of a call), returning (what its returning: entry holds), snapshot (values copied, frozen, secrets redacted), capture (printed lines)
-test/                   mirrors src; test/bucket/api/ holds the tests of bucket.clj's functions; schema_check.clj checks every call against its type while the tests run
+test/                   mirrors src, one test file per namespace (bucket.clj's in bucket_test.clj); schema_check.clj checks every call against its type while the tests run
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers; bb.edn runs them
   src/                  agent_config (connect agents to clojure-mcp), lib_tests (the test suite under babashka), types_sync (what is made from the types: their docstrings, clj-kondo config)
@@ -72,7 +72,10 @@ Rules for the layout:
   `monad.error`, `monad.writer`, `monad.instrument` and
   `bucket.monad` (its `instance`). Don't rename them casually.
 - Tests mirror the source path (`src/bucket/core/type.clj` ->
-  `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`).
+  `test/bucket/core/type_test.clj`, ns `bucket.core.type-test`): exactly
+  one test file per namespace, and no test file without one (the helpers
+  `schema_check`, `test_helpers` and `monad/instances` aside). JVM-only
+  tests of the same namespace go in its `_jvm_test.clj`.
 
 ## The monad layering
 
@@ -379,9 +382,17 @@ construct, even if it is a few lines longer.
   monad laws). Internal namespace docstrings say what the namespace is for
   in a few lines, unless the public docs send readers there (the strategy
   table, the `Pour` protocol, the error kinds, `bucket.log.limit`).
-- Every extracted helper gets a test. Private ones are called through their
-  var: `(@#'bucket.log.filter/compares? :lte 1 2)`. Name the test after the
-  helper.
+- Every function gets a test, extracted helpers included: one `deftest`
+  per function, named after it (a name that shadows clojure.core goes in
+  the ns's `:refer-clojure :exclude`; `thrown?` would break clojure.test's
+  `(is (thrown? ...))`, so its test is `entry-thrown?` or the like). Private
+  ones are called through their var: `(@#'bucket.log.filter/compares? :lte 1 2)`.
+- Inside a deftest, every assertion sits in a `testing` block labelled
+  `"standard: ..."` (the call as a user would usually make it, so a
+  reader learns the function from it) or `"edge: ..."` (inputs that probe
+  the implementation: empty, nil, failed buckets, misuse, limits). The
+  standard blocks come first. A test that finds a bug doesn't assert the
+  buggy behaviour: report it and fix the code.
 - Keep docs in step with code: README (including its repository tree),
   namespace docstrings, AGENTS.md, the pages in `docs/` and the skill.
 - The skill in `plugin/skills/bucket/` is how users' agents learn bucket,

@@ -19,12 +19,14 @@
     limits))
 
 (defn cap-chars
-  "Cut text `s` to `max-chars` characters, saying how many more there were."
+  "Cut text `s` to `max-chars` characters, saying how many more there were.
+   Characters, not UTF-16 units: an emoji is one, and never cut in half."
   {:malli/schema [:=> [:cat :string [:maybe pos-int?]] :string]}
-  [s max-chars]
-  (if (and max-chars (> (count s) max-chars))
-    (str (subs s 0 max-chars) "...+" (- (count s) max-chars) " chars")
-    s))
+  [^String s max-chars]
+  (let [chars (.codePointCount s 0 (.length s))]
+    (if (and max-chars (> chars max-chars))
+      (str (subs s 0 (.offsetByCodePoints s 0 max-chars)) "...+" (- chars max-chars) " chars")
+      s)))
 
 (defn cap-lines
   "The first `max-lines` of `lines`, then a \"...+N lines\" line."

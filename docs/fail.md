@@ -20,7 +20,8 @@ the value to `nil`, keeping everything else.
 ```
 
 No options. Each error may be an exception, a message string, a map or
-nil; they are appended to the bucket's errors.
+nil; they are appended to the bucket's errors. With no errors, `fail`
+adds one without a message, as for `nil`, so the bucket is always failed.
 
 ## How `fail` works
 

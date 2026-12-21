@@ -1,56 +1,69 @@
 (ns bucket.wrap.collect.record-test
-  "Helpers in bucket.wrap.collect.record."
+  "Tests of bucket.wrap.collect.record, recording into the trace fill
+   collects, one deftest per function: the standard calls first, then the
+   edge cases."
   (:require [bucket.record]
             [bucket.wrap.collect.record :as record]
             [bucket.wrap.entries :as entries]
-            [clojure.test :refer [deftest is]]
+            [clojure.test :refer [deftest is testing]]
             [test-helpers :refer [fill-trace place printed-logs]]))
 
 (deftest first-sighting!
-  (let [first-sighting! @#'record/first-sighting!
-        trace (fill-trace {})
-        t (Exception. "x")]
-    (is (true? (first-sighting! trace t)))
-    (is (false? (first-sighting! trace t)) "the same throwable is reported once")))
+  (testing "standard: true the first time, false for the same throwable after"
+    (let [first-sighting! @#'record/first-sighting!
+          trace (fill-trace {})
+          t (Exception. "x")]
+      (is (true? (first-sighting! trace t)))
+      (is (false? (first-sighting! trace t)) "the same throwable is reported once"))))
 
 (deftest throw-text
-  (is (= "ExceptionInfo: negative" (@#'record/throw-text (ex-info "negative" {}))))
-  (is (= "IllegalStateException" (@#'record/throw-text (IllegalStateException.)))))
+  (testing "standard: the class and message"
+    (is (= "ExceptionInfo: negative" (@#'record/throw-text (ex-info "negative" {})))))
+  (testing "edge: no message"
+    (is (= "IllegalStateException" (@#'record/throw-text (IllegalStateException.))))))
 
 (deftest record!
-  (let [trace (fill-trace {})]
-    (record/record! trace {:depth 4 :value "x" :kind :output :fn "f"})
-    (is (= [[4 :info "x" :output "f"]]
-           (map (juxt :depth :level :value :kind :fn) @(:logs trace))))))
+  (testing "standard: an entry appended to the trace"
+    (let [trace (fill-trace {})]
+      (record/record! trace {:depth 4 :value "x" :kind :output :fn "f"})
+      (is (= [[4 :info "x" :output "f"]]
+             (map (juxt :depth :level :value :kind :fn) @(:logs trace))))))
+  (testing "edge: nil records nothing"
+    (let [trace (fill-trace {})]
+      (record/record! trace nil)
+      (is (= [] @(:logs trace))))))
 
 (deftest record-throw!
-  (let [trace (fill-trace {})
-        place (place {:call-depth 4 :body-depth 5 :caller "g"})
-        boom (ex-info "no" {})]
-    (record/record-throw! trace place "f" boom)
-    (record/record-throw! trace (assoc place :caller nil) "h" boom)
-    (is (= [[5 :error "threw ExceptionInfo: no" nil nil nil]
-            [4 :info nil "g" true {:event :exit :fn "f" :error "ExceptionInfo: no"}]
-            [4 :info nil nil true {:event :exit :fn "h" :error "ExceptionInfo: no"}]]
-           (map (juxt :depth :level :value :caller :threw? :call) @(:logs trace)))
-        "what was thrown is said once, where it was thrown; every call it leaves says so")))
+  (testing "standard: what was thrown is said once, where it was thrown; every call it leaves says so"
+    (let [trace (fill-trace {})
+          place (place {:call-depth 4 :body-depth 5 :caller "g"})
+          boom (ex-info "no" {})]
+      (record/record-throw! trace place "f" boom)
+      (record/record-throw! trace (assoc place :caller nil) "h" boom)
+      (is (= [[5 :error "threw ExceptionInfo: no" nil nil nil]
+              [4 :info nil "g" true {:event :exit :fn "f" :error "ExceptionInfo: no"}]
+              [4 :info nil nil true {:event :exit :fn "h" :error "ExceptionInfo: no"}]]
+             (map (juxt :depth :level :value :caller :threw? :call) @(:logs trace)))
+          "what was thrown is said once, where it was thrown; every call it leaves says so"))))
 
 (deftest record-value!
-  (let [trace (fill-trace {:record-fn (bucket.record/standard :limits {:realize :all})})]
-    (record/record-value! trace (entries/raw-entry :args 1 "f" [1 {:pw "p"}]))
-    (record/record-value! trace (entries/raw-entry :args 1 "f" [(map (fn [_] (throw (ex-info "lazy" {}))) [1])]))
-    (is (= [[:args "f" [1 {:pw '<redacted>}] nil]
-            [:args "f" nil "ExceptionInfo"]]
-           (map (juxt :kind :fn :value :unloggable) @(:logs trace)))
-        "a value that throws while it is recorded is unloggable, and the call goes on")))
+  (testing "standard: through the recording function, secrets redacted; a value that throws while recorded is unloggable, and the call goes on"
+    (let [trace (fill-trace {:record-fn (bucket.record/standard :limits {:realize :all})})]
+      (record/record-value! trace (entries/raw-entry :args 1 "f" [1 {:pw "p"}]))
+      (record/record-value! trace (entries/raw-entry :args 1 "f" [(map (fn [_] (throw (ex-info "lazy" {}))) [1])]))
+      (is (= [[:args "f" [1 {:pw '<redacted>}] nil]
+              [:args "f" nil "ExceptionInfo"]]
+             (map (juxt :kind :fn :value :unloggable) @(:logs trace)))
+          "a value that throws while it is recorded is unloggable, and the call goes on"))))
 
 (deftest return-entry
-  (let [handed [1]
-        place (place {:returned-inside (atom handed)})
-        trace (fill-trace {})
-        entries [(record/return-entry trace place "f" nil handed)
-                 (record/return-entry trace place "f" count [1])
-                 (record/return-entry trace place "f" (fn [_] (throw (ex-info "no" {}))) 1)]]
-    (doseq [e entries] (record/record! trace e))
-    (is (= ["returning: (passing previous result)" "returning: 1" "returning: <could not be logged: ExceptionInfo>"]
-           (map :value (printed-logs @(:logs trace)))))))
+  (testing "standard: as wrap makes it: handed up, a view, a view that throws"
+    (let [handed [1]
+          place (place {:returned-inside (atom handed)})
+          trace (fill-trace {})
+          entries [(record/return-entry trace place "f" nil handed)
+                   (record/return-entry trace place "f" count [1])
+                   (record/return-entry trace place "f" (fn [_] (throw (ex-info "no" {}))) 1)]]
+      (doseq [e entries] (record/record! trace e))
+      (is (= ["returning: (passing previous result)" "returning: 1" "returning: <could not be logged: ExceptionInfo>"]
+             (map :value (printed-logs @(:logs trace))))))))

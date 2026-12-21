@@ -1,6 +1,6 @@
 (ns bucket.log.secret.likely
   "What likely is a secret, though nobody marked it: text that looks
-   sensitive (`likely-secret?`), keys named like a secret (`secret-name?`)
+   sensitive (`likely-secret?`, strict or lenient), keys named like a secret (`secret-name?`)
    and secrets in text (passwords in URLs, password=..., Bearer ...),
    and one form of the walk that redacts them (`hide-likely`). Used by
    bucket.log.secret."
@@ -39,19 +39,6 @@
       (re-find text)
       boolean))
 
-(defn likely-secret?
-  "Check if a string likely contains sensitive information."
-  {:malli/schema [:=> [:cat :string] :boolean]}
-  [input]
-  (let [lower-input (str/lower-case input)
-        {:keys [exact-matches contains word-boundaries compound-patterns url-with-credentials]}
-        sensitive-patterns]
-    (boolean
-     (or (contains? exact-matches lower-input)
-         (some (partial str/includes? lower-input) contains)
-         (some (partial contains-word? lower-input) word-boundaries)
-         (some (partial matches-ignoring-case? input) compound-patterns)
-         (re-find url-with-credentials input)))))
 
 (def secret-words
   "Words that make a key's name look like it names a secret."
@@ -67,6 +54,53 @@
    secret rather than the secret: :credential-source, :token-count."
   #{"source" "from" "count" "length" "size" "type" "kind" "name" "path" "file"
     "env" "var" "ref" "reference" "url"})
+
+(defn- strict-secret?
+  {:malli/schema [:=> [:cat :string] :boolean]}
+  [input]
+  (let [lower-input (str/lower-case input)
+        {:keys [exact-matches contains word-boundaries compound-patterns url-with-credentials]}
+        sensitive-patterns]
+    (boolean
+     (or (contains? exact-matches lower-input)
+         (some (partial str/includes? lower-input) contains)
+         (some (partial contains-word? lower-input) word-boundaries)
+         (some (partial matches-ignoring-case? input) compound-patterns)
+         (re-find url-with-credentials input)))))
+
+(defn text-words
+  "The lower-case words of text, letters only: \"myPassword123 is set\" gives
+   (\"my\" \"password\" \"is\" \"set\")."
+  {:malli/schema [:=> [:cat :string] [:sequential :string]]}
+  [text]
+  (->> (str/replace text #"([a-z])([A-Z])" "$1 $2")
+       (re-seq #"[A-Za-z]+")
+       (map str/lower-case)))
+
+(defn- lenient-secret?
+  {:malli/schema [:=> [:cat :string] :boolean]}
+  [input]
+  (let [words (text-words input)
+        {:keys [exact-matches url-with-credentials]} sensitive-patterns]
+    (boolean
+     (or (contains? exact-matches (str/lower-case input))
+         (some secret-words words)
+         (some secret-word-pairs (map vector words (rest words)))
+         (re-find url-with-credentials input)))))
+
+(defn likely-secret?
+  "Does text likely hold a secret? :strict (the default) matches parts of
+   words too, so it errs towards hiding (\"compass\" holds \"pass\"); :lenient
+   only whole secret words (`secret-words`, `secret-word-pairs`), exact
+   matches and URLs with credentials."
+  {:malli/schema [:function
+                 [:=> [:cat :string] :boolean]
+                 [:=> [:cat :string [:enum :strict :lenient]] :boolean]]}
+  ([input] (likely-secret? input :strict))
+  ([input strictness]
+   (if (= :lenient strictness)
+     (lenient-secret? input)
+     (strict-secret? input))))
 
 (defn- name-text
   "The name of a keyword, symbol or string key; nil for any other key."
@@ -99,6 +133,45 @@
      (and (not (describing-words (last words)))
           (or (some secret-words words)
               (some secret-word-pairs (map vector words (rest words))))))))
+
+(defn secret-key?
+  "Does key `k` name a secret at `strictness`? :strict: its name holds one
+   as `likely-secret?` sees text (\"pin\", \"api\", \"token-count\" too);
+   :lenient: `secret-name?`. Keys without a name never do."
+  {:malli/schema [:=> [:cat :any [:enum :strict :lenient]] :boolean]}
+  [k strictness]
+  (if (= :lenient strictness)
+    (secret-name? k)
+    (boolean (some-> (name-text k) (likely-secret? :strict)))))
+
+(defn- checked-arguments
+  "The items with each value after a keyword naming a secret (`secret-key?`) redacted."
+  {:malli/schema [:=> [:cat [:sequential :any] [:enum :strict :lenient]] [:vector :any]]}
+  [items strictness]
+  (mapv (fn [previous item]
+          (if (and (keyword? previous) (not (keyword? item)) (secret-key? previous strictness))
+            marked/redacted
+            item))
+        (cons nil items)
+        items))
+
+(defn hide-checked
+  "`data` as :check-secrets? keeps a message that isn't text: at any depth,
+   the value of each key, or keyword argument, naming a secret (`secret-key?`)
+   and each string that likely is one (`likely-secret?`) replaced by
+   <redacted>, both at `strictness`. Map keys stay as they are."
+  {:malli/schema [:=> [:cat :any [:enum :strict :lenient]] :any]}
+  [data strictness]
+  (let [hide (fn [x] (hide-checked x strictness))]
+    (cond
+      (map? data) (reduce-kv (fn [m k v] (assoc m k (if (secret-key? k strictness) marked/redacted (hide v))))
+                             data
+                             data)
+      (vector? data) (with-meta (checked-arguments (mapv hide data) strictness) (meta data))
+      (seq? data) (with-meta (apply list (checked-arguments (map hide data) strictness)) (meta data))
+      (set? data) (into (empty data) (map hide) data)
+      (string? data) (if (likely-secret? data strictness) marked/redacted data)
+      :else data)))
 
 (defn- hide-secret-entries
   "Map `m` with the value of every secret-looking key redacted."

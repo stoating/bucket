@@ -5,24 +5,34 @@
    bucket.log/chronological are these."
   (:require [bucket.types :refer [LogEntry Logs]]))
 
+(defn- shared-length
+  "How many entries `logs` and `earlier` have in common at the start."
+  {:malli/schema [:=> [:cat [:vector LogEntry] [:vector LogEntry]] nat-int?]}
+  [logs earlier]
+  (->> (map = logs earlier)
+       (take-while true?)
+       count))
+
 (defn- append
-  "`logs` appended to `acc`, skipping a prefix `acc` already holds (shared history)."
-  {:malli/schema [:=> [:cat Logs [:sequential LogEntry]] Logs]}
-  [acc logs]
+  "`logs` added to the combined entries, without the longest prefix it shares
+   with a log vector added before (history from a common parent)."
+  {:malli/schema [:=> [:cat [:map [:combined Logs] [:earlier [:vector [:vector LogEntry]]]]
+                       [:sequential LogEntry]]
+                  [:map [:combined Logs] [:earlier [:vector [:vector LogEntry]]]]]}
+  [{:keys [combined earlier]} logs]
   (let [logs (vec logs)
-        n (count acc)
-        m (count logs)]
-    (cond
-      (and (>= m n) (= acc (subvec logs 0 n))) logs
-      (and (< m n) (= logs (subvec acc 0 m))) acc
-      :else (into acc logs))))
+        shared (reduce max 0 (map (partial shared-length logs) earlier))]
+    {:combined (into combined (subvec logs shared))
+     :earlier (conj earlier logs)}))
 
 (defn combine
-  "Every log vector's entries, in order; history the buckets share (the same
-   entries, as a common prefix, from buckets derived from one another) once."
+  "Every log vector's entries, in order. History the buckets share (the
+   longest run of the same entries at the start of a vector and of one
+   before it, as when buckets come from one parent) is kept once, where it
+   first appears."
   {:malli/schema [:=> [:cat [:* [:sequential LogEntry]]] Logs]}
   [& log-vectors]
-  (reduce append [] log-vectors))
+  (:combined (reduce append {:combined [] :earlier []} log-vectors)))
 
 (defn chronological
   "`combine`, then sorted by :time (stable)."

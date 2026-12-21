@@ -29,6 +29,7 @@
    secret, under ::scrub; `exception-message`, `exception-data` and
    `stacktrace` apply them."
   (:require [bucket.types :refer [ErrorEntry ErrorSink ErrorValue Errors Thrown]]
+            [bucket.opts :as opts]
             [bucket.util.entries :as entries]
             [bucket.log.secret :as secret]
             [clojure.stacktrace :as st]
@@ -199,16 +200,18 @@
   [entry t]
   (secret/scrub-data (hidden-strings entry) (ex-data t)))
 
-(defn- not-a-vector-error
-  "The ex-info thrown when :errors isn't a vector: names the type given."
-  {:malli/schema [:=> [:cat :any] Thrown]}
-  [errors]
-  (let [type-name (-> errors
-                      class
-                      .getName)]
-    (ex-info (str ":errors must be a vector of errors, got " type-name
-                  "; wrap a single error in a vector: [x]")
-             {:errors errors})))
+(defn not-a-vector-error
+  "The ex-info thrown when :errors isn't a vector: names the type given, and
+   the function `fn-name` when given."
+  {:malli/schema [:function
+                 [:=> [:cat :any] Thrown]
+                 [:=> [:cat [:maybe :string] :any] Thrown]]}
+  ([errors] (not-a-vector-error nil errors))
+  ([fn-name errors]
+   (ex-info (str (when fn-name (str fn-name ": "))
+                 ":errors must be a vector of errors, got " (opts/type-name errors)
+                 "; wrap a single error in a vector: [x]")
+            {:errors (opts/type-name errors)})))
 
 (defn normalize
   "An :errors value (nil or sequential) as a vector of entries; anything else throws."
@@ -231,8 +234,8 @@
   [op max-frames]
   (when-not (or (= :all max-frames) (nat-int? max-frames))
     (throw (ex-info (str op ": :max-frames must be a whole number, or :all for every frame, got "
-                         (pr-str max-frames))
-                    {:option :max-frames :value max-frames}))))
+                         (opts/shown-value max-frames))
+                    {:option :max-frames :value (opts/shown-value max-frames)}))))
 
 (defn limit-frames
   "`entry`, printing at most `max-frames` of its stack trace (nil: all); its exception is unchanged."

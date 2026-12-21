@@ -147,24 +147,31 @@
   (alter-var-root #'*secret-keys* (fn [flagged] (apply disj flagged ks))))
 
 (defn redact
-  "Prepare `data` for logging or printing: redact flagged keys (the global
-   `*secret-keys*` plus `extra-keys`) and replace marked Secrets with the
+  "Prepare `data` for logging or printing: replace marked Secrets with the
    <redacted> placeholder (so serializers that bypass print-method, like JSON,
-   don't see the value either)."
+   don't see the value either), redact flagged keys (the global
+   `*secret-keys*` plus `extra-keys`), and what likely is a secret
+   (`redact-likely`: the values of keys named like one, secrets in text).
+   Key names stay: {:password <redacted>}."
   {:malli/schema [:function
                  [:=> [:cat :any] :any]
                  [:=> [:cat :any coll?] :any]]}
   ([data] (redact data #{}))
   ([data extra-keys]
    (let [revealed *revealed*]
-     (-> (walk/postwalk (partial hide/hide-secret revealed) data)
-         (hide/redact-keys (into *secret-keys* extra-keys))))))
+     (->> (-> (walk/postwalk (partial hide/hide-secret revealed) data)
+              (hide/redact-keys (into *secret-keys* extra-keys)))
+          (walk/postwalk likely/hide-likely)))))
 
 (defn likely-secret?
-  "Check if a string likely contains sensitive information."
-  {:malli/schema [:=> [:cat :string] :boolean]}
-  [input]
-  (likely/likely-secret? input))
+  "Does text likely hold a secret? :strict (default) also matches parts of
+   words, erring towards hiding; :lenient only whole secret words. See
+   bucket.log.secret.likely/likely-secret?."
+  {:malli/schema [:function
+                 [:=> [:cat :string] :boolean]
+                 [:=> [:cat :string [:enum :strict :lenient]] :boolean]]}
+  ([input] (likely/likely-secret? input))
+  ([input strictness] (likely/likely-secret? input strictness)))
 
 (defn hide-secret-text
   "Text `s` with what looks like a secret in it redacted: the passwords in
@@ -173,6 +180,16 @@
   {:malli/schema [:=> [:cat :string] :string]}
   [s]
   (likely/hide-secret-text s))
+
+(defn redact-checked
+  "`data` as :check-secrets? keeps a message that isn't text: `redact`, then
+   the value of each key or keyword argument naming a secret and each string
+   that likely is one replaced by <redacted>, at `strictness` (:strict or
+   :lenient, see bucket.log.secret.likely/hide-checked). Key names stay:
+   {:password <redacted>}."
+  {:malli/schema [:=> [:cat :any [:enum :strict :lenient]] :any]}
+  [data strictness]
+  (likely/hide-checked (redact data) strictness))
 
 (defn redact-likely
   "`data` with what likely is a secret redacted, at any depth: the values of

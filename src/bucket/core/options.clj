@@ -38,8 +38,8 @@
   {:malli/schema [:=> [:cat :string :any] :any]}
   [op v]
   (when-not (and (string? v) (not (clojure.string/blank? v)))
-    (throw (ex-info (str op ": :fn-name must be a non-blank string, got " (pr-str v))
-                    {:option :fn-name :value v})))
+    (throw (ex-info (str op ": :fn-name must be a non-blank string, got " (opts/shown-value v))
+                    {:option :fn-name :value (opts/shown-value v)})))
   v)
 
 (defn- check-boolean!

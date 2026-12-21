@@ -4,15 +4,16 @@
             [bucket.util.format :as format]
             [bucket.export :as export]
             [bucket.log.entry :as entry]
+            [bucket.log.secret :as secret]
             [bucket.util.output :as output]
             [clojure.string :as str]))
 
 (defn lines
-  "The lines printed for `sink`'s logs in `log-format`: :text, or JSON lines."
+  "The lines printed for `sink`'s logs in `log-format`: :text, or JSON lines; secrets redacted."
   {:malli/schema [:=> [:cat LogSink Format] [:sequential :string]]}
   [sink log-format]
   (if (= :text log-format)
-    (map format/log-text
+    (map (fn [log-entry] (format/log-text (update log-entry :value secret/redact)))
          (entry/logs-of sink))
     (export/lines (export/logs sink log-format))))
 
