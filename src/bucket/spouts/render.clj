@@ -43,7 +43,6 @@
 
 (defn- edn-text
   {:malli/schema [:=> [:cat :any] :string]}
- 
   [x]
   (-> x
       limit/printable
