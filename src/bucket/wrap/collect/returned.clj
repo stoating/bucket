@@ -7,6 +7,7 @@
             [bucket.error.entry :as error-entry]
             [bucket.log.entry :as entry]
             [bucket.wrap.collect.record :as record]
+            [bucket.wrap.collect.stream :as stream]
             [bucket.wrap.entries :as entries]
             [bucket.wrap.returning :as returning]))
 
@@ -40,7 +41,8 @@
 
 (defn bucket-returned
   "A traced call returned bucket `ret`: the call's lines recorded in its logs,
-   after what the args already held, so they stay in order once it is poured on."
+   after what the args already held, so they stay in order once it is poured on; what of them was not
+   streamed yet is streamed (fill's :stream-fn), in that order."
   {:malli/schema [:=> [:cat FillTrace CallPlace :string [:maybe AnyFn] [:maybe [:sequential :any]] Bucket] Bucket]}
   [trace {:keys [body-depth caller caller-returns entered-at] :as place} fname view args ret]
   (let [logs (vec (:logs ret))
@@ -52,9 +54,15 @@
                       [(entries/exit-entry place fname (error-entry/describe-all new-errors))])
                   (let [returning-entry (record/return-entry trace place fname view (:value ret))]
                     (returning/hand-up! caller-returns (:value ret))
-                    [returning-entry (entries/exit-entry place fname)]))]
-    (assoc ret :logs (reduce (fn [sink options] (if options (entry/append sink options) sink))
-                             (-> earlier
-                                 (into traced)
-                                 (into (at-least-depth body-depth (subvec logs (count earlier)))))
-                             closing))))
+                    [returning-entry (entries/exit-entry place fname)]))
+        body (subvec logs (count earlier))
+        shifted (at-least-depth body-depth body)
+        joined (-> earlier
+                   (into traced)
+                   (into shifted))
+        all (reduce (fn [sink options] (if options (entry/append sink options) sink))
+                    joined
+                    closing)]
+    (stream/moved! trace body shifted)
+    (stream/stream! trace all)
+    (assoc ret :logs all)))

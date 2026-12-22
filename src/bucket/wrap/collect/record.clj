@@ -1,19 +1,22 @@
 (ns bucket.wrap.collect.record
-  "Recording into the trace fill collects: an entry, a value through the
-   trace's recording function, the returning: entry as wrap makes it, and
-   what a call threw (once, where it was thrown). Used by
-   bucket.wrap.collect."
+  "Recording into the trace fill collects: an entry (streamed as it is
+   appended, see bucket.wrap.collect.stream), a value through the trace's
+   recording function, the returning: entry as wrap makes it, and what a
+   call threw (once, where it was thrown). Used by bucket.wrap.collect."
   (:require [bucket.types :refer [AnyFn CallPlace FillTrace RawEntry Thrown]]
             [bucket.log.entry :as entry]
+            [bucket.wrap.collect.stream :as stream]
             [bucket.wrap.entries :as entries]
             [bucket.wrap.returning :as returning]))
 
 (defn record!
-  "Append a log entry (bucket.log.entry/append `options`) to the trace."
+  "Append a log entry (bucket.log.entry/append `options`) to the trace, and stream it."
   {:malli/schema [:=> [:cat FillTrace [:maybe :map]] :any]}
-  [{:keys [logs]} options]
+  [{:keys [logs] :as trace} options]
   (when options
-    (swap! logs entry/append options)))
+    (let [[_ now] (swap-vals! logs entry/append options)]
+      (stream/stream! trace [(peek now)])
+      now)))
 
 (defn record-value!
   "Record the raw args: or printed entry `raw` through the trace's recording function."

@@ -43,16 +43,17 @@ src/
     meta.clj            meta printing
     record.clj record/  recording functions: standard (what wrap and fill record of args, output, returns)
     spouts.clj spouts/  spill, path, pour-in, drain-*; destination (spill's options), path (the standard path function), emit (writing the parts), render (a part's text), pour-in (merging buckets), pour, print; extra (summarize, ...) and serialize
-    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, trace!, untrace!, with-tracing, fill; below it arguments (checking them), call (step's and trace's monads), trace (swapping vars), collect (fill's trace; below it collect/record, recording into the trace, and collect/returned, a call that returned a bucket), recorder (traced's options), entries (the data entries of a call), returning (what its returning: entry holds), snapshot (values copied, frozen, secrets redacted), capture (printed lines)
+    wrap.clj   wrap/    step (a plain function as a step: attempting, printed lines as logs, marked args unwrapped), trace (a step's calls recorded: instrument/traced), wrap (bucketize ∘ trace ∘ step), wrap-ns, trace!, untrace!, with-tracing, fill; below it arguments (checking them), call (step's and trace's monads), trace (swapping vars), collect (fill's trace; below it collect/record, recording into the trace, collect/stream, streaming it, and collect/returned, a call that returned a bucket), recorder (traced's options), entries (the data entries of a call), returning (what its returning: entry holds), snapshot (values copied, frozen, secrets redacted), capture (printed lines)
 test/                   mirrors src, one test file per namespace (bucket.clj's in bucket_test.clj); schema_check.clj checks every call against its type while the tests run
 docs/                   one page per public function (setup.clj: the shared example code; check.clj runs every page)
 bb/                     babashka scripts for developers; bb.edn runs them
   src/                  agent_config (connect agents to clojure-mcp), lib_tests (the test suite under babashka), types_sync (what is made from the types: their docstrings, clj-kondo config)
   test/                 their tests (bb test:bb)
 resources/              clj-kondo.exports/: the type config bb types:sync writes (shipped in the jar)
-build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`)
-.github/workflows/      test.yml (CI: flow-bucket's checks flow) and sync-skill.yml (mirrors plugin/)
-.github/flow/           the flows' starting contexts: checks.edn (the checks CI runs), sync-skill.edn (what the skill mirror copies)
+build.clj               the jar and the Clojars deploy (`clojure -T:build jar|deploy`; the release flow runs the deploy)
+release-notes/          <version>.md: each GitHub release's text, written before releasing
+.github/workflows/      test.yml (CI: flow-bucket's checks flow), sync-skill.yml (mirrors plugin/), release.yml (by hand: flow-bucket's release flow)
+.github/flow/           the flows' starting contexts: checks.edn (the checks CI runs), sync-skill.edn (what the skill mirror copies), release.edn (where the version is written)
 plugin/                 the `bucket` agent skill for library users (Claude Code, Copilot, Codex, Gemini); mirrored to stoating/clojure-bucket-skill by .github/workflows/sync-skill.yml, as .github/flow/sync-skill.edn says (evals/ stays here)
 ```
 
@@ -186,7 +187,10 @@ Rules for the layout:
   (`bucket.log.shape`): spill and log/print take one as `:log-fn`,
   default `log/standard`. Choices about what is recorded go in the
   recording function, about what is shown in a log function or its
-  parts, never in a new option of wrap or fill.
+  parts, never in a new option of wrap or fill. fill's `:stream-fn`
+  chooses neither: it is when entries are handed on (each entry of the
+  new bucket once, as soon as it is final, known by identity; see
+  `bucket.wrap.collect.stream/streamer`), not what is recorded or shown.
 - Errors have no recording function: they are the result (a bucket failed
   when `:errors` isn't empty), and exceptions stay whole for callers. What
   is printed of them is an error function, entries in, entries out
@@ -493,34 +497,37 @@ bash, so they don't depend on the platform's shell.
   in aliases.
 - Releasing (the README only tells users how to install; the steps live
   here). Bucket is `io.github.stoating/bucket` on Clojars, with API docs on
-  cljdoc and a GitHub release per version. In order:
-  1. Set `version` in `build.clj`, and the version in the README's install
-     section and the skill (`SKILL.md` step 1,
-     `references/instrumenting.md`). Bump the skill's version too (see Docs
-     and tests).
-  2. Run every check (both test suites, `bb test:bb`, `bb types:check`,
-     the docs check, lint), then commit and tag the commit `v<version>`, locally. The
-     working tree must be clean: deploy builds whatever is in it.
-  3. The maintainer deploys, in their own terminal (the token never goes
-     through an agent): `clojure -T:build deploy` with `CLOJARS_USERNAME`
-     (`stoating`) and `CLOJARS_PASSWORD` set. The password is a Clojars
-     deploy token scoped to `io.github.stoating/bucket`
-     (<https://clojars.org/tokens>). A rejected deploy publishes nothing; fix
-     it, amend, move the tag, deploy again.
+  cljdoc and a GitHub release per version, made by flow-bucket's release
+  flow (`.github/workflows/release.yml`, config in
+  `.github/flow/release.edn`). In order:
+  1. On `main`, with every change committed and pushed: write the notes,
+     `release-notes/<version>.md`, on what changed for users (breaking
+     changes first) with the install snippet. If the skill changed, bump its
+     version in its three manifests (see Docs and tests). Commit and push.
+  2. Run the Release workflow by hand (Actions > Release > Run workflow)
+     with the version. It checks the branch, the tag and the notes, sets the
+     version in the files `release.edn` lists (`build.clj`, the README's
+     install section, the skill's `SKILL.md` and
+     `references/instrumenting.md`), runs every check of
+     `.github/flow/checks.edn`, commits "Release <version>", tags it
+     `v<version>`, deploys to Clojars, pushes, publishes the GitHub release
+     (titled "bucket <version>", the jar attached), and asks cljdoc to build.
+     The checks run in a job with no secrets; the publish job then waits for
+     the maintainer's approval (the `release` environment) before it gets
+     the `CLOJARS_USERNAME` and `CLOJARS_TOKEN` secrets (a Clojars deploy
+     token scoped to `io.github.stoating/bucket`,
+     <https://clojars.org/tokens>), and only its deploy step sees them; the
+     token never goes through an agent. The workflow pins flow-bucket, bucket
+     and fun-bucket to commits: move the pins on purpose.
+     The deploy comes before the push, so a rejected deploy leaves nothing
+     pushed: fix it and run the workflow again.
+  3. Run the Sync skill workflow by hand: a push made by a workflow starts no
+     other workflow, so the release commit (which sets the skill's install
+     version) doesn't sync the skill on its own.
   4. Check it: <https://clojars.org/io.github.stoating/bucket> shows the
-     version, its jar's SHA-256 matches `target/bucket-<version>.jar`, and
-     a fresh project (an empty `:mvn/local-repo`, and a `bb.edn`) loads it.
-  5. Push the commit and the tag. Pushing `main` also syncs the skill,
-     whose install instructions name the version: push only after the
-     deploy, so they never point to a version that isn't there.
-  6. Create the GitHub release: `gh release create v<version> --verify-tag
-     --title "bucket <version>" --notes-file <notes> target/bucket-<version>.jar`,
-     with notes on what changed for users, the install snippet, and the
-     jar's SHA-256.
-  7. Request the cljdoc build: `curl -X POST
-     https://cljdoc.org/api/request-build2 -d project=io.github.stoating/bucket
-     -d version=<version>`, then check
-     `https://cljdoc.org/d/io.github.stoating/bucket/<version>`.
+     version, its SHA-256 matches the jar attached to the GitHub release,
+     a fresh project (an empty `:mvn/local-repo`, and a `bb.edn`) loads it,
+     and `https://cljdoc.org/d/io.github.stoating/bucket/<version>` builds.
   A version on Clojars can't be replaced or deleted: a fix is a new
   version.
 - CI: `.github/workflows/test.yml` calls flow-bucket's reusable checks
@@ -532,7 +539,7 @@ bash, so they don't depend on the platform's shell.
   (`:tools {:clojure-cli ... :bb ...}`, over flow-bucket's defaults).
   Run the same checks locally with
   `bb --config ../flow-bucket/bb.edn flow start checks .github/flow/checks.edn`,
-  then `... flow checks/run` and `... flow checks/report`.
+  then `... flow checks/01-run` and `... flow checks/02-report`.
 - Docs pages are checked, not generated: run `clojure -M docs/check.clj`
   after changing behaviour; it should end with "0 failing".
 - Moving namespaces: use `git mv`, then update every reference (`src`,

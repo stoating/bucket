@@ -1,5 +1,6 @@
 (ns test-helpers
   (:require [bucket.log.shape :as shape]
+            [bucket.wrap.collect.stream :as stream]
             [bucket.spouts :as spouts]
             [clojure.java.io :as io]
             [clojure.test :refer [is]]))
@@ -14,6 +15,11 @@
   "What fill collects while it runs (bucket.wrap.collect), with `m` over an empty one."
   [m]
   (merge {:logs (atom []) :opts {} :record-fn nil :seen (atom #{})} m))
+
+(defn streaming-trace
+  "A fill trace streaming into the atom `streamed`, as fill makes it from a :stream-fn."
+  [streamed]
+  (fill-trace {:stream (stream/streamer (fn [entry] (swap! streamed conj entry)))}))
 
 (defn printed-logs
   "The log entries of `sink` (a bucket or a log vector) as spill prints them

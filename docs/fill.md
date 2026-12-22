@@ -26,6 +26,8 @@ What you trace is how you choose what `fill` traces.
 - `b/fill`: the function this page is about.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
   the value.
+- `log/print`: prints log entries the way `spill` does (here, one at a
+  time, as `fill` streams them).
 
 ## Signature and options
 
@@ -50,6 +52,7 @@ them is the recording function's (`:record-fn`, see
 | `:capture-stdout?` | `true` | Record what the code prints as log lines; `false` lets it through to the terminal. |
 | `:throw-if` | none | A predicate on the exception escaping the code: when it returns truthy, the exception propagates; otherwise it becomes the error, as with every bucket operation. `any?` lets every exception through. |
 | `:record-fn` | `(record/standard)` | What is recorded of each call's arguments, printed lines and returned value: a recording function. Secrets are redacted after it, whatever it returns. |
+| `:stream-fn` | none | A function called with each log entry as soon as it is final, while the code runs: to print or send the trace as it happens rather than when `fill` returns. Every entry of the new bucket's logs is handed to it once, recorded and redacted as it is in the bucket, in the bucket's order. It runs with `*out*` as it was outside `fill`, so it can print; what it throws is ignored. |
 
 ## How `fill` works
 
@@ -218,6 +221,40 @@ exception passed through on its way out:
 ;;   ...
 ;;   === Bucket Value ===
 ;;   nil
+
+```
+
+With `:stream-fn`, each entry is handed on as soon as it is final, while
+the code still runs: a long call shows its trace as it goes rather than
+all at once at the end. An entry is final when it is recorded (`-->`,
+`args:`, a printed line), or, for what a traced function logs into the
+bucket it returns, when it returns it. The bucket is the same as without
+the option:
+
+```clojure
+(def streamed                                                 ;; the bucket, as without :stream-fn
+  (b/fill {:stream-fn (fn [entry] (log/print [entry] :out :stdout))}  ;; print each entry as soon as it is final
+          legacy/register ann))
+;; prints:
+;;   ... INFO    :--> legacy.signup/register
+;;   ... INFO    :    args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :    --> legacy.signup/check-email
+;;   ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :        email ok for Ann
+;;   ... INFO    :        returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :    <-- legacy.signup/check-email (legacy.signup/register)
+;;   ... INFO    :    --> legacy.signup/check-age
+;;   ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :        age ok for Ann
+;;   ... INFO    :        returning: {:name "Ann", :email "ann@example.com", :age 34}
+;;   ... INFO    :    <-- legacy.signup/check-age (legacy.signup/register)
+;;   ... INFO    :    --> legacy.signup/create-account
+;;   ... INFO    :        args: [{:name "Ann", :email "ann@example.com", :age 34}]
+;;   ... INFO    :        creating account for Ann
+;;   ... INFO    :        returning: {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;;   ... INFO    :    <-- legacy.signup/create-account (legacy.signup/register)
+;;   ... INFO    :    returning: (passing previous result)
+;;   ... INFO    :<-- legacy.signup/register
 
 (b/untrace!)  ;; stop recording
 ```

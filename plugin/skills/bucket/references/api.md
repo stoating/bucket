@@ -227,7 +227,11 @@ order. When `f` returns a bucket, `fill` pours it in (no bucket in a
 bucket). Exceptions propagate through the
 user's code as before (their try/catch still works). Follows `future` and
 `pmap`. Options map first: `:name`, `:meta`, `:capture-stdout?`,
-`:record-fn` (see "Recording functions"). What is printed is the log
+`:record-fn` (see "Recording functions"), `:stream-fn` (a function of
+each log entry, called as soon as it is final while `f` runs, once per
+entry of the new bucket, in its order, with `*out*` as outside `fill`:
+`(fn [entry] (log/print [entry] :out :stdout))` prints the trace as it
+happens; what it throws is ignored). What is printed is the log
 function's choice (see "Log functions"); a traced function's `:bucket/show-return` var metadata
 says what its `returning:` line shows. Like `wrap` by default, `fill` does
 **not** unwrap `secret/mark`ed arguments: traced code gets the `Secret`
@@ -374,7 +378,8 @@ Output order, whatever the vectors' order: id, name, logs, meta, errors,
 value, other keys, whole bucket, traces; each to stdout, then its file.
 `spouts/default-parts` is `[:logs :errors :value]`. Text log line format:
 `Sun Dec 20 15:58:56 2026 - INFO    :message` (level padded to 7, nested
-lines indented after the colon). Errors: `error 1/2 (thrown): <message>`,
+lines indented after the colon; a data message, a map or a vector, is
+pretty-printed, its lines under its start; JSON formats keep it as data). Errors: `error 1/2 (thrown): <message>`,
 then `from bucket: <id>` and up to 5 stack frames. EDN parts get a header
 such as `=== Bucket Value ===`.
 

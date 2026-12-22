@@ -1,0 +1,24 @@
+;; bucket's release, run by flow-bucket's release flow
+;; (stoating/flow-bucket/.github/workflows/release.yml) from
+;; .github/workflows/release.yml, by hand, with the version to release.
+;; The rest (the notes at release-notes/<version>.md, the tag v<version>,
+;; main, the checks of .github/flow/checks.edn) are flow-bucket's defaults
+;; (flow-bucket's config/release.edn).
+;; This file is the flow's starting context: each stage adds to a copy of it
+;; (target/flow/context.edn), never to this file.
+{:repo "stoating/bucket"
+ :title "bucket {version}"
+ :assets ["target/bucket-{version}.jar"]       ; built by the deploy
+ :cljdoc "io.github.stoating/bucket"
+ ;; where the version is written: each must hold one, between :before and :after
+ :version-files [{:path "build.clj" :before "(def version \"" :after "\")"}
+                 {:path "README.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}
+                 {:path "README.md" :before "[io.github.stoating/bucket \"" :after "\"]"}
+                 {:path "plugin/skills/bucket/SKILL.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}
+                 {:path "plugin/skills/bucket/SKILL.md" :before "[io.github.stoating/bucket \"" :after "\"]"}
+                 {:path "plugin/skills/bucket/references/instrumenting.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}]
+ :log {:max-frames 2
+       :fn :without-commands
+       :stages {"release/03-run-checks" {:fn [[:without ":context-changes"]
+                                   [:prefixed "[bucket] "]
+                                   [:shortened 60]]}}}}

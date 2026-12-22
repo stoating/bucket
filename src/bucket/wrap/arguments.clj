@@ -65,7 +65,7 @@
     (str (ns-name ns) "/" name)))
 
 (def ^:private fill-keys
-  #{:capture-stdout? :name :meta :record-fn :throw-if})
+  #{:capture-stdout? :name :meta :record-fn :stream-fn :throw-if})
 
 (defn- options-first?
   "Whether fill's first argument is its options map (nil counts as no options)."
@@ -106,11 +106,20 @@
                          (opts/type-name meta))
                     {:option :meta}))))
 
+(defn- check-stream-fn!
+  "Throw unless fill's :stream-fn is a function (of each log entry)."
+  {:malli/schema [:=> [:cat :string :any] :nil]}
+  [op stream-fn]
+  (when-not (fn? stream-fn)
+    (throw (ex-info (str op ": :stream-fn must be a function of each log entry, e.g. (fn [entry] ...), got "
+                         (opts/type-name stream-fn))
+                    {:option :stream-fn}))))
+
 (defn check-fill-opts!
   "Throw unless fill's options are valid."
   {:malli/schema [:=> [:cat [:maybe :map]] [:maybe :map]]}
   [opts]
-  (options/check-options! "fill" fill-keys opts {:meta check-meta-map!}))
+  (options/check-options! "fill" fill-keys opts {:meta check-meta-map! :stream-fn check-stream-fn!}))
 
 (defn check-thunk!
   "Throw unless `thunk` is a function: (with-tracing vars (report x)) fails up front."

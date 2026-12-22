@@ -3,6 +3,7 @@
    deftest per var: the standard calls first, then the edge cases. fill
    itself is tested in wrap_test."
   (:require [bucket :as bucket]
+            [bucket.log :as log]
             [bucket.log.entry :as entry]
             [bucket.wrap.collect :as collect]
             [clojure.test :refer [deftest is testing]]
@@ -60,6 +61,12 @@
     (is (= 3 (:value (collect/filled {} (fn [] 3))))))
   (testing "standard: printed lines captured as :output entries"
     (is (= ["hi"] (printed (collect/filled {} (fn [] (println "hi")))))))
+  (testing "standard: :stream-fn gets each entry as it is recorded, all of the bucket's, in its order"
+    (let [streamed (atom [])
+          b (collect/filled {:stream-fn (fn [entry] (swap! streamed conj entry))}
+                            (fn [] (println "one") (println "two") (bucket/grab 2 :logs (log/log [] "own"))))]
+      (is (= ["one" "two" "own"] (printed b)))
+      (is (= (printed b) (printed @streamed)))))
   (testing "edge: :capture-stdout? false leaves them on the console"
     (is (= "hi\n" (with-out-str (collect/filled {:capture-stdout? false} (fn [] (println "hi")))))))
   (testing "edge: an exception fails the bucket; :throw-if lets it through"

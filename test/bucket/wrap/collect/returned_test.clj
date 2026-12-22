@@ -5,8 +5,9 @@
   (:require [bucket :as bucket]
             [bucket.log :as log]
             [bucket.wrap.collect.returned :as returned]
+            [bucket.wrap.collect.stream :as stream]
             [clojure.test :refer [deftest is testing]]
-            [test-helpers :refer [fill-trace place printed]]))
+            [test-helpers :refer [fill-trace place printed streaming-trace]]))
 
 (deftest earlier-part
   (let [earlier-part @#'returned/earlier-part
@@ -46,6 +47,15 @@
           ret (bucket/grab 2 :logs (log/log [] "inside"))
           b (returned/bucket-returned trace (place {:entered-at 0}) "f" nil [] ret)]
       (is (= ["inside" "returning: 2" "<-- f"] (printed b)))))
+  (testing "standard: streamed: the bucket's own entries, then the closing ones; not what the args held"
+    (let [streamed (atom [])
+          trace (streaming-trace streamed)
+          arg (bucket/grab 1 :logs (log/log [] "before"))
+          ret (log/log arg "inside")
+          b (returned/bucket-returned trace (place {:entered-at 0}) "f" nil [arg] ret)]
+      (stream/stream! trace (:logs arg))
+      (is (= ["before" "inside" "returning: 1" "<-- f"] (printed b)))
+      (is (= ["before" "inside" "returning: 1" "<-- f"] (printed @streamed)))))
   (testing "edge: new errors: no returning: line, the <-- entry names them"
     (let [ret (bucket/grab nil :errors ["refused"])
           b (returned/bucket-returned (fill-trace {}) (place {:entered-at 0}) "f" nil [] ret)]

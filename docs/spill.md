@@ -62,7 +62,8 @@ keys, whole bucket, traces. Each part goes to stdout, then to its file,
 as `:stdout` and `:file` list it; then `spill` returns the value.
 
 What each part looks like on stdout:
-- **logs**: one line per entry, `<time> - <LEVEL> :<text>`, indented to
+- **logs**: one line per entry, `<time> - <LEVEL> :<text>` (a data
+  message, a map or a vector, pretty-printed, its lines under its start), indented to
   show nesting. An entry holds its nesting level (`:depth`; a traced
   call's body is one level deeper than its `-->` line), and each level is
   printed as 4 spaces, or `(log/standard :spacing n)`'s `n`;

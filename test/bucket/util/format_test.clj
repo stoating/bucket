@@ -27,8 +27,17 @@
   (testing "edge: :indent wins over depth; a nil message prints nothing after the colon"
     (is (= (str (at 0) " - WARNING :") (format/log-text {:depth 0 :time 0 :level :warning :value nil})))
     (is (str/ends-with? (format/log-text {:indent 0 :depth 5 :time 0 :level :info :value "x"}) ":x")))
-  (testing "edge: a non-string message is printed as its str"
-    (is (str/ends-with? (format/log-text {:depth 0 :time 0 :level :info :value {:a 1}}) ":{:a 1}")))
+  (testing "standard: a data message is pretty-printed, its lines under its start"
+    (let [value (into (sorted-map) (map (fn [i] [(keyword (str "key-" i)) (vec (range 12))]) (range 3)))
+          prefix (str (at 0) " - INFO    :")
+          pad (str/join (repeat (count prefix) " "))]
+      (is (= (str prefix "{:key-0 [0 1 2 3 4 5 6 7 8 9 10 11],\n"
+                  pad " :key-1 [0 1 2 3 4 5 6 7 8 9 10 11],\n"
+                  pad " :key-2 [0 1 2 3 4 5 6 7 8 9 10 11]}")
+             (format/log-text {:depth 0 :time 0 :level :info :value value})))))
+  (testing "edge: short data stays on one line; any other message is printed as its str"
+    (is (str/ends-with? (format/log-text {:depth 0 :time 0 :level :info :value {:a 1}}) ":{:a 1}"))
+    (is (str/ends-with? (format/log-text {:depth 0 :time 0 :level :info :value :done}) "::done")))
   (testing "edge: any integer or inst :time prints, as the same moment"
     (let [line (format/log-text {:depth 0 :time 0 :level :info :value "m"})]
       (is (= line (format/log-text {:depth 0 :time (int 0) :level :info :value "m"})))

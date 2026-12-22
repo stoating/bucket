@@ -1117,6 +1117,13 @@
       (finally (bucket/untrace! #'total))))
   (testing "standard: options first name the bucket"
     (is (= "nightly" (:name (bucket/fill {:name "nightly"} inc 1)))))
+  (testing "standard: :stream-fn gets each entry while f runs: the bucket's logs, in order"
+    (try
+      (bucket/trace! #'total)
+      (let [streamed (atom [])
+            b (bucket/fill {:stream-fn (fn [entry] (swap! streamed conj entry))} report [1 2])]
+        (is (= (printed b) (printed @streamed))))
+      (finally (bucket/untrace! #'total))))
   (testing "edge: an exception escaping f becomes its error"
     (is (= ["boom"] (map :message (:errors (bucket/fill (fn [] (throw (ex-info "boom" {}))))))))))
 

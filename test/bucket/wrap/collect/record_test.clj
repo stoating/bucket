@@ -6,7 +6,7 @@
             [bucket.wrap.collect.record :as record]
             [bucket.wrap.entries :as entries]
             [clojure.test :refer [deftest is testing]]
-            [test-helpers :refer [fill-trace place printed-logs]]))
+            [test-helpers :refer [fill-trace place printed-logs streaming-trace]]))
 
 (deftest first-sighting!
   (testing "standard: true the first time, false for the same throwable after"
@@ -28,6 +28,11 @@
       (record/record! trace {:depth 4 :value "x" :kind :output :fn "f"})
       (is (= [[4 :info "x" :output "f"]]
              (map (juxt :depth :level :value :kind :fn) @(:logs trace))))))
+  (testing "standard: and streamed, as it is in the trace"
+    (let [streamed (atom [])
+          trace (streaming-trace streamed)]
+      (record/record! trace {:depth 4 :value "x"})
+      (is (identical? (first @(:logs trace)) (first @streamed)))))
   (testing "edge: nil records nothing"
     (let [trace (fill-trace {})]
       (record/record! trace nil)

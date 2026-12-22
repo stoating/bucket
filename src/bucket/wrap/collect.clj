@@ -13,6 +13,7 @@
             [bucket.log.entry :as entry]
             [bucket.wrap.capture :as capture]
             [bucket.wrap.collect.record :as record]
+            [bucket.wrap.collect.stream :as stream]
             [bucket.wrap.collect.returned :as returned]
             [bucket.wrap.entries :as entries]
             [bucket.wrap.returning :as returning]))
@@ -55,6 +56,8 @@
   [opts trace value failure]
   (let [poured (when (and (nil? failure) (type/bucket? value)) value)
         bucket-name (or (:name opts) (:name poured))]
+    (when poured
+      (stream/stream! trace (:logs poured)))
     (type/make "fill"
                (cond-> {:value (if poured (:value poured) value)
                         :logs (into @(:logs trace) (:logs poured))
@@ -69,7 +72,9 @@
   "Call `call` (no arguments) while collecting a trace per fill's `opts`; the bucket made of it."
   {:malli/schema [:=> [:cat FillOptions Thunk] Bucket]}
   [opts call]
-  (let [trace {:logs (atom []) :opts opts :record-fn (:record-fn opts) :seen (atom #{})}
+  (let [trace (cond-> {:logs (atom []) :opts opts :record-fn (:record-fn opts) :seen (atom #{})}
+                ;; made here, outside the capture: the streamer keeps this *out* for the stream-fn
+                (:stream-fn opts) (assoc :stream (stream/streamer (:stream-fn opts))))
         out (when (:capture-stdout? opts true)
               (capture/line-writer (partial printed-line! trace)))
         [value failure] (binding [*trace* trace

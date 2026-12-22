@@ -1,0 +1,52 @@
+# Release bucket: set the version in its files, run the checks, commit and tag
+# v<version>, deploy to Clojars, push, and publish the GitHub release with
+# release-notes/<version>.md (write it first). Where the version is written is
+# in .github/flow/release.edn; flow-bucket's release flow does the rest.
+#
+# Run by hand only (Actions > Release > Run workflow), from main, with the
+# version, e.g. 0.2.0. It takes no overrides: what a release does is only
+# what the committed config says.
+#
+# Auth: CLOJARS_USERNAME and CLOJARS_TOKEN (a Clojars deploy token scoped to
+# io.github.stoating/bucket) are secrets of the `release` environment, which
+# requires the maintainer's approval and allows only main: the publish job
+# waits for that approval, and only its deploy step sees them. The tests run
+# in an earlier job with no secrets and a read-only token. The run's own
+# token pushes the commit and the tag and creates the release, so main must
+# accept pushes from GitHub Actions.
+#
+# flow-bucket, and the bucket and fun-bucket it runs with, are pinned to
+# commits: a later push to those repositories never reaches the token. Move
+# the pins on purpose, all of them together.
+#
+# A push made by a workflow starts no other workflow: run Sync skill by hand
+# afterwards, so the skill's install instructions name the new version.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, e.g. 0.2.0
+        type: string
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: stoating/flow-bucket/.github/workflows/release.yml@main
+    with:
+      config: .github/flow/release.edn
+      version: ${{ inputs.version }}
+      flow-bucket-ref: main
+      bucket-ref: main
+      fun-bucket-ref: main

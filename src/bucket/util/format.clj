@@ -29,8 +29,11 @@
   (-> (DateTimeFormatter/ofPattern "EEE MMM dd HH:mm:ss yyyy")
       (.withZone (ZoneId/systemDefault))))
 
+(declare pretty-text)
+
 (defn log-text
-  "A log entry as one printed line: time, level, indent, message; continuation lines aligned."
+  "A log entry as one printed line: time, level, indent, message (data pretty-printed); continuation lines
+   aligned."
   {:malli/schema [:=> [:cat LogEntry] :string]}
   [{:keys [depth time level value indent]}]
   (let [timestamp (.format date-text (time->instant time))
@@ -42,7 +45,7 @@
                           (repeat (count prefix))
                           str/join
                           (str "\n"))]
-    (->> (str/replace (str value) #"\r?\n" continuation)
+    (->> (str/replace (if (coll? value) (str/trimr (pretty-text value)) (str value)) #"\r?\n" continuation)
          (str prefix))))
 
 (def file-date

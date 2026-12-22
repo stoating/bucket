@@ -1750,12 +1750,55 @@
    ```"
   [:=> [:cat RawEntry] [:maybe :map]])
 
+(def Streamer
+  "fill's streaming (bucket.wrap.collect.stream/streamer): called with log
+   entries, it hands each one not handed on yet to fill's :stream-fn; with
+   entries and their copies, it counts the copies of those handed on as
+   handed on.
+
+   Type:
+   ```clojure
+   [:=> [:cat [:sequential LogEntry] [:? [:sequential LogEntry]]] :nil]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
+   ```"
+  [:=> [:cat [:sequential LogEntry] [:? [:sequential LogEntry]]] :nil])
+
 (def FillTrace
   "What fill collects while its call runs (bucket.wrap.collect):
    - :logs       an atom holding the log entries recorded so far
    - :opts       fill's options (FillOptions)
    - :record-fn  what is kept of each recorded value (RecordFn), or nil
    - :seen       an atom holding the exceptions already logged
+   - :stream     when fill was given a :stream-fn, the streamer made from it
+                 (Streamer)
 
    Type:
    ```clojure
@@ -1763,10 +1806,14 @@
     [:logs :any]
     [:opts :map]
     [:record-fn [:maybe RecordFn]]
-    [:seen :any]]
+    [:seen :any]
+    [:stream {:optional true} Streamer]]
 
    ;; RecordFn
    [:=> [:cat RawEntry] [:maybe :map]]
+
+   ;; Streamer
+   [:=> [:cat [:sequential LogEntry] [:? [:sequential LogEntry]]] :nil]
 
    ;; RawEntry
    [:map
@@ -1774,12 +1821,42 @@
     [:fn [:maybe :string]]
     [:depth nat-int?]
     [:value :any]]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
    ```"
   [:map
    [:logs :any]
    [:opts :map]
    [:record-fn [:maybe RecordFn]]
-   [:seen :any]])
+   [:seen :any]
+   [:stream {:optional true} Streamer]])
 
 (def UnwrapSecrets
   "Whether a step's function gets the real text of its marked arguments
@@ -2420,6 +2497,7 @@
    - :capture-stdout?  record what is printed as log lines (default true)
    - :throw-if         which exceptions propagate (ThrowIf)
    - :record-fn        what is kept of each recorded value (RecordFn)
+   - :stream-fn        called with each log entry as soon as it is final
    - :name             the new bucket's name
    - :meta             the new bucket's metadata (Meta)
 
@@ -2429,6 +2507,7 @@
     [:capture-stdout? {:optional true} :boolean]
     [:throw-if {:optional true} ThrowIf]
     [:record-fn {:optional true} RecordFn]
+    [:stream-fn {:optional true} [:=> [:cat LogEntry] :any]]
     [:name {:optional true} :string]
     [:meta {:optional true} Meta]]
 
@@ -2437,6 +2516,17 @@
 
    ;; RecordFn
    [:=> [:cat RawEntry] [:maybe :map]]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
 
    ;; Meta
    :map
@@ -2450,11 +2540,30 @@
     [:fn [:maybe :string]]
     [:depth nat-int?]
     [:value :any]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
    ```"
   [:map
    [:capture-stdout? {:optional true} :boolean]
    [:throw-if {:optional true} ThrowIf]
    [:record-fn {:optional true} RecordFn]
+   [:stream-fn {:optional true} [:=> [:cat LogEntry] :any]]
    [:name {:optional true} :string]
    [:meta {:optional true} Meta]])
 

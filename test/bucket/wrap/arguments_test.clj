@@ -74,7 +74,7 @@
 
 (deftest fill-keys
   (testing "standard: fill's options"
-    (is (= #{:capture-stdout? :name :meta :record-fn :throw-if} @#'arguments/fill-keys))))
+    (is (= #{:capture-stdout? :name :meta :record-fn :stream-fn :throw-if} @#'arguments/fill-keys))))
 
 (deftest options-first?
   (let [options-first? @#'arguments/options-first?]
@@ -120,6 +120,14 @@
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: :meta must be a map, the meta of the new bucket, got clojure.lang.Keyword"
                             (check-meta-map! "fill" :merge))))))
 
+(deftest check-stream-fn!
+  (let [check-stream-fn! @#'arguments/check-stream-fn!]
+    (testing "standard: a function passes"
+      (is (nil? (check-stream-fn! "fill" println))))
+    (testing "edge: anything else throws"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: :stream-fn must be a function of each log entry, e.g. \(fn \[entry\] ...\), got clojure.lang.Keyword"
+                            (check-stream-fn! "fill" :print))))))
+
 (deftest check-fill-opts!
   (testing "standard: valid options are returned"
     (is (= {:name "job" :meta {:a 1}} (arguments/check-fill-opts! {:name "job" :meta {:a 1}}))))
@@ -127,7 +135,9 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"did you mean :capture-stdout\?"
                           (arguments/check-fill-opts! {:capture-stdot? false})))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: :meta must be a map"
-                          (arguments/check-fill-opts! {:meta :merge})))))
+                          (arguments/check-fill-opts! {:meta :merge})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fill: :stream-fn must be a function"
+                          (arguments/check-fill-opts! {:stream-fn "print"})))))
 
 (deftest check-thunk!
   (testing "standard: a function passes"
