@@ -4,7 +4,7 @@
    (`note-passed`), size limits (`limited`), and rendering (`render`,
    `indented`). bucket.log.shape's `standard` puts them together; the text
    of each line is made in bucket.log.line."
-  (:require [bucket.types :refer [FilterCriteria LimitsOverride LogFn RecordedKind keyword-options]]
+  (:require [bucket.types :refer [FilterCriteria keyword-options LimitsOverride LineFns LogFn RecordedKind]]
             [bucket.log.filter :as filter]
             [bucket.log.limit :as limit]
             [bucket.log.line :as line]
@@ -60,10 +60,17 @@
                (update entry :limits limit/layer limits)
                entry))))))
 
-(def render
-  "bucket.log/render: every entry's message as the text printed (bucket.log.line). Run it after the parts reading recorded data."
+(defn rendered
+  "Every entry's message as the text printed (bucket.log.line), the --> and <-- lines made by `line-fns`'
+   :enter-fn and :exit-fn when given. Run it after the parts reading recorded data."
+  {:malli/schema [:=> [:cat LineFns] LogFn]}
+  [line-fns]
   (each (fn [entry]
-          (assoc entry :value (line/line entry)))))
+          (assoc entry :value (line/line line-fns entry)))))
+
+(def render
+  "bucket.log/render: `rendered` with the standard --> and <-- lines."
+  (rendered {}))
 
 (defn check-spacing!
   "Throw unless `spacing`, given to `fn-name`, is a non-negative integer."

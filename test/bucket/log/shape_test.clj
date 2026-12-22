@@ -30,7 +30,9 @@
     (testing "edge: an unknown option, a non-boolean switch, bad spacing"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown option :limit" (check! {:limit {}})))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #":note-passed\? must be true or false" (check! {:note-passed? :no})))
-      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":spacing must be a non-negative integer" (check! {:spacing -1}))))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":spacing must be a non-negative integer" (check! {:spacing -1})))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #":enter-fn must be a function of a traced call's log entry"
+                            (check! {:enter-fn "-> "}))))
     (testing "edge: limits per kind are checked kind by kind"
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/standard :args: unknown option :max-itemz"
                             (check! {:limits {:args {:max-itemz 1}}}))))))
@@ -55,6 +57,11 @@
     (is (= "args: [1 #]" (nth (messages (shape/standard :limits {:args {:max-depth 1}})) 1))))
   (testing "standard: :spacing"
     (is (= [0 2] (map :indent ((shape/standard :spacing 2) [(at-depth 0 "a") (at-depth 1 "b")])))))
+  (testing "standard: :enter-fn and :exit-fn make the --> and <-- lines, the other lines as before"
+    (is (= ["> f" "args: [1 [0 1 2 3 4 5 6 7 8 9]]"
+            "a line" "returning: (passing previous result)" "< f" "your own"]
+           (messages (shape/standard :enter-fn (fn [entry] (str "> " (:fn entry)))
+                                     :exit-fn (fn [entry] (str "< " (:fn entry))))))))
   (testing "edge: :spacing 0 puts every level at the margin"
     (is (= [0 0] (map :indent ((shape/standard :spacing 0) [(at-depth 0 "a") (at-depth 3 "b")])))))
   (testing "edge: the options as a map"

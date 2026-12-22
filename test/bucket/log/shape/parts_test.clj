@@ -65,6 +65,16 @@
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"log/limited :limits: unknown option :max-itemz"
                           (parts/limited {:max-itemz 2})))))
 
+(deftest rendered
+  (testing "standard: the --> and <-- lines by the functions given"
+    (let [lines (map :value ((parts/rendered {:enter-fn (fn [entry] (str "> " (:fn entry)))
+                                              :exit-fn (fn [entry] (str "< " (:fn entry)))})
+                             call))]
+      (is (= "> f" (first lines)))
+      (is (some #{"< f"} lines))))
+  (testing "edge: none given, the standard ones"
+    (is (= "--> f" (:value (first ((parts/rendered {}) call)))))))
+
 (deftest render
   (testing "standard: every message as its line, the rest of the entry kept"
     (let [rendered (parts/render call)]

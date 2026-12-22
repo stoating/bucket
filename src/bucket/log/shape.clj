@@ -22,7 +22,10 @@
   "Throw unless standard's options are valid."
   {:malli/schema [:=> [:cat :map] :map]}
   [options]
-  (opts/check! "log/standard" #{:limits :note-passed? :spacing} options)
+  (opts/check! "log/standard" #{:limits :note-passed? :spacing :enter-fn :exit-fn} options)
+  (doseq [option [:enter-fn :exit-fn]]
+    (when (contains? options option)
+      (opts/check-fn! "log/standard" option "a traced call's log entry" (get options option))))
   (when (contains? options :spacing)
     (parts/check-spacing! "log/standard" (:spacing options)))
   (opts/check-booleans! "log/standard" [:note-passed?] options)
@@ -38,7 +41,7 @@
     [(parts/limited limits)]))
 
 (defn standard
-  "bucket.log/standard: note-passed, limited, render, indented."
+  "bucket.log/standard: note-passed, limited, rendered (with :enter-fn, :exit-fn), indented."
   {:malli/schema [:=> [:cat (keyword-options LogStandardOptions)] LogFn]}
   [& args]
   (let [{:keys [limits note-passed? spacing] :or {note-passed? true spacing format/spacing} :as options}
@@ -47,7 +50,8 @@
     (apply pipeline (cond-> []
                       note-passed?                   (conj parts/note-passed)
                       (contains? options :limits)    (into (limit-parts limits))
-                      true                           (conj parts/render (parts/indented spacing))))))
+                      true                           (conj (parts/rendered (select-keys options [:enter-fn :exit-fn]))
+                                                           (parts/indented spacing))))))
 
 (def default-log-fn
   "What spill and bucket.log/print run when given no log function."

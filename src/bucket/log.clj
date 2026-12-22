@@ -30,6 +30,7 @@
             [bucket.log.combine :as combine]
             [bucket.log.entry :as entry]
             [bucket.log.filter :as filter]
+            [bucket.log.line :as line]
             [bucket.log.print :as print]
             [bucket.log.shape :as shape]
             [bucket.log.shape.parts :as shape-parts]
@@ -222,9 +223,14 @@
                     call only hands up what its last nested traced call
                     returned, shown just above (default true)
    - :spacing       spaces per nesting level in text lines (default 4)
+   - :enter-fn      the text of a traced call's --> line, a function of its
+                    :enter entry (default `enter-line`: --> f)
+   - :exit-fn       the text of its <-- line, a function of its :exit entry
+                    (default `exit-line`: <-- f (caller, threw))
 
    ```clojure
    (spouts/spill b :log-fn (log/standard :limits {:max-lines 8}))
+   (log/standard :enter-fn (fn [entry] (str \"> \" (:fn entry))))
    ```"
   {:malli/schema [:=> [:cat (keyword-options LogStandardOptions)] LogFn]}
   [& args]
@@ -279,6 +285,17 @@
    --> f, args: [...], returning: ..., <-- f (caller). Put it after the
    parts that look at the recorded data."
   shape-parts/render)
+
+(def enter-line
+  "The standard text of a traced call's --> line, from its :enter entry: --> f.
+   standard's :enter-fn replaces it."
+  line/enter-line)
+
+(def exit-line
+  "The standard text of a traced call's <-- line, from its :exit entry (:fn,
+   :caller, :threw?): <-- f, <-- f (caller), <-- f (caller, threw).
+   standard's :exit-fn replaces it."
+  line/exit-line)
 
 (defn indented
   "A log function giving each entry's text line `spacing` spaces per nesting

@@ -2,8 +2,9 @@
   "The text printed for one log entry: a recorded entry's data as its line
    (--> f, args: [...], returning: ..., <-- f (caller)), any other entry's
    message. Values are pretty-printed within their limits
-   (bucket.log.limit). Used by bucket.log.shape.parts/render."
-  (:require [bucket.types :refer [LogEntry]]
+   (bucket.log.limit); the --> and <-- lines can be made by functions of
+   your own. Used by bucket.log.shape.parts/rendered."
+  (:require [bucket.types :refer [LineFns LogEntry]]
             [bucket.core.type :as type]
             [bucket.log.entry :as entry]
             [bucket.log.limit :as limit]
@@ -61,13 +62,26 @@
     (:unloggable entry) (unloggable label (:unloggable entry))
     :else               (value-line label entry)))
 
+(defn enter-line
+  "The standard --> line of a traced call's :enter entry: --> f."
+  {:malli/schema [:=> [:cat LogEntry] :string]}
+  [entry]
+  (str "--> " (:fn entry)))
+
+(defn exit-line
+  "The standard <-- line of a traced call's :exit entry: <-- f, <-- f (caller), <-- f (caller, threw)."
+  {:malli/schema [:=> [:cat LogEntry] :string]}
+  [{:keys [caller threw?] :as entry}]
+  (entry/exit-message (:fn entry) caller threw?))
+
 (defn line
-  "The text printed for `entry`: its recorded data as a line, or its message."
-  {:malli/schema [:=> [:cat LogEntry] :any]}
-  [{:keys [kind caller threw? value] :as entry}]
+  "The text printed for `entry`: its recorded data as a line, or its message. The --> and <-- lines are
+   made by `enter-fn` and `exit-fn` (default `enter-line`, `exit-line`)."
+  {:malli/schema [:=> [:cat LineFns LogEntry] :any]}
+  [{:keys [enter-fn exit-fn] :or {enter-fn enter-line exit-fn exit-line}} {:keys [kind value] :as entry}]
   (case kind
-    :enter  (str "--> " (:fn entry))
-    :exit   (entry/exit-message (:fn entry) caller threw?)
+    :enter  (enter-fn entry)
+    :exit   (exit-fn entry)
     :args   (labeled-line args-label entry)
     :return (labeled-line return-label entry)
     value))

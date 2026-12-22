@@ -56,12 +56,27 @@
   (testing "edge: a value that could not be recorded"
     (is (= "args: <could not be logged: ArithmeticException>" (@#'line/labeled-line line/args-label (entry {:unloggable "ArithmeticException"}))))))
 
+(deftest enter-line
+  (is (= "--> f" (line/enter-line (first call)))))
+
+(deftest exit-line
+  (testing "standard: the caller noted"
+    (is (= "<-- f (g)" (line/exit-line (nth call 4)))))
+  (testing "edge: no caller, and a call that threw"
+    (is (= "<-- f" (line/exit-line (dissoc (nth call 4) :caller))))
+    (is (= "<-- f (g, threw)" (line/exit-line (assoc (nth call 4) :threw? true))))))
+
 (deftest line
   (testing "standard: each recorded kind as its line, your own entry's message as it is"
     (is (= ["--> f" "args: [1 [0 1 2 3 4 5 6 7 8 9]]"
             "a line" "returning: {:a 1}" "<-- f (g)" "your own"]
-           (mapv line/line call))))
+           (mapv (partial line/line {}) call))))
+  (testing "standard: the --> and <-- lines by functions of your own"
+    (is (= ["start f" "args: [1 [0 1 2 3 4 5 6 7 8 9]]" "a line" "returning: {:a 1}" "end f, back in g" "your own"]
+           (mapv (partial line/line {:enter-fn (fn [entry] (str "start " (:fn entry)))
+                                     :exit-fn (fn [entry] (str "end " (:fn entry) ", back in " (:caller entry)))})
+                 call))))
   (testing "edge: a call that threw"
-    (is (= "<-- f (g, threw)" (line/line (assoc (nth call 4) :threw? true)))))
+    (is (= "<-- f (g, threw)" (line/line {} (assoc (nth call 4) :threw? true)))))
   (testing "edge: a message that isn't text is returned as it is"
-    (is (= {:a 1} (line/line (entry {:value {:a 1}}))))))
+    (is (= {:a 1} (line/line {} (entry {:value {:a 1}}))))))

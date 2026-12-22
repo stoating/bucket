@@ -17,6 +17,7 @@ decide what is printed of the logs.
 - `log/standard`, `log/pipeline`, `log/without`, `log/only`, `log/each`,
   `log/limited`, `log/note-passed`, `log/render`, `log/indented`: log functions and the
   parts they are made of.
+- `log/enter-line`, `log/exit-line`: the standard `-->` and `<--` lines.
 - `record/standard`: the standard recording function.
 - `wrap`: calls a function and records the call.
 - `spouts/spill`: prints a bucket's logs, errors and value, then returns
@@ -208,13 +209,15 @@ a function of the log entries returning the entries to print. `spill` and
 ;; => ("--> legacy.signup/register" "args: [{:name \"Ann\", :email \"ann@example.com\", :age 34}]" "email ok for Ann" "age ok for Ann" "creating account for Ann" "returning: {:name \"Ann\", :email \"ann@example.com\", :age 34, :active? true}" "<-- legacy.signup/register")
 ```
 
-`log/standard` has three knobs:
+`log/standard` has five knobs:
 
 | Option | Default | What it does |
 |---|---|---|
 | `:limits` | the defaults | How far the `args:` and `returning:` values are cut, over the defaults: a map of some of `:max-items` 25, `:max-depth` 6, `:max-string` 200, `:max-lines` 40, `:max-chars` 4000 (`nil` turns one off), or `false` for no limits. `{:args {...} :return {...}}` sets each line's apart. |
 | `:note-passed?` | `true` | Show `returning: (passing previous result)` when a call only hands up the collection its last nested traced call returned, printed just above. |
 | `:spacing` | `4` | Spaces per nesting level in text lines (a traced call's body is one level deeper than its `-->` line). |
+| `:enter-fn` | `log/enter-line` | The text of a traced call's `-->` line: a function of its `:enter` entry (`:fn` is the call's name), returning the text. |
+| `:exit-fn` | `log/exit-line` | The text of its `<--` line: a function of its `:exit` entry (`:fn`, `:caller`, the traced call it returns to, and `:threw?`), returning the text. |
 
 ```clojure
 (-> registered
@@ -252,6 +255,25 @@ keeps those that meet `log/filter`'s criteria:
 
 Only the printed logs change: the bucket keeps every entry, so the same
 logs can be printed one way to the console and another to a file.
+
+`:enter-fn` and `:exit-fn` change how a call's start and end read; the
+defaults, `log/enter-line` and `log/exit-line`, can be called from your own
+to keep part of them:
+
+```clojure
+(-> registered
+    (spouts/spill :stdout [:logs]
+                  :log-fn (log/pipeline (log/without :args :return)
+                                        (log/standard :enter-fn (fn [entry] (str "start " (:fn entry)))
+                                                      :exit-fn (fn [entry] (str (log/exit-line entry) " done"))))))
+;; => {:name "Ann", :email "ann@example.com", :age 34, :active? true}
+;; prints:
+;;   ... INFO    :start legacy.signup/register
+;;   ... INFO    :    email ok for Ann
+;;   ... INFO    :    age ok for Ann
+;;   ... INFO    :    creating account for Ann
+;;   ... INFO    :<-- legacy.signup/register done
+```
 
 `log/standard` itself is the parts `log/note-passed`, `log/limited`,
 `log/render` (entries to lines) and `log/indented` joined by

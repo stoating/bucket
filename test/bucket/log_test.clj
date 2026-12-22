@@ -298,6 +298,12 @@
     (is (= ["--> f" "args: [1 [0 1 2 3 4 5 6 7 8 9]]" "returning: {:a 1}" "<-- f (g)"]
            (messages (log/render call))))))
 
+(deftest enter-line
+  (is (= "--> f" (log/enter-line (first call)))))
+
+(deftest exit-line
+  (is (= "<-- f (g)" (log/exit-line (last call)))))
+
 (deftest indented
   (testing "standard: spacing spaces per nesting level"
     (is (= [0 2 2 0] (map :indent ((log/indented 2) call)))))

@@ -2648,6 +2648,51 @@
    [:format {:optional true} Format]
    [:error-fn {:optional true} [:maybe ErrorFn]]])
 
+(def LineFns
+  "How the --> and <-- lines of a traced call are made (bucket.log.line):
+   - :enter-fn  the text of the --> line, from the :enter entry
+   - :exit-fn   the text of the <-- line, from the :exit entry
+   Each defaults to bucket.log's enter-line or exit-line.
+
+   Type:
+   ```clojure
+   [:map
+    [:enter-fn {:optional true} [:=> [:cat LogEntry] :string]]
+    [:exit-fn {:optional true} [:=> [:cat LogEntry] :string]]]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
+   ```"
+  [:map
+   [:enter-fn {:optional true} [:=> [:cat LogEntry] :string]]
+   [:exit-fn {:optional true} [:=> [:cat LogEntry] :string]]])
+
 (def LogStandardOptions
   "bucket.log/standard's options:
    - :limits        size limits for the args: and returning: lines
@@ -2655,6 +2700,10 @@
    - :note-passed?  show \"(passing previous result)\" for a value a call only
                     hands up (default true)
    - :spacing       spaces per nesting level in text lines (default 4)
+   - :enter-fn      the text of a traced call's --> line, from its :enter
+                    entry (default bucket.log/enter-line: --> f)
+   - :exit-fn       the text of its <-- line, from its :exit entry (default
+                    bucket.log/exit-line: <-- f (caller, threw))
 
    Type:
    ```clojure
@@ -2665,10 +2714,23 @@
                                 [:args {:optional true} LimitsOverride]
                                 [:return {:optional true} LimitsOverride]]]]
     [:note-passed? {:optional true} :boolean]
-    [:spacing {:optional true} nat-int?]]
+    [:spacing {:optional true} nat-int?]
+    [:enter-fn {:optional true} [:=> [:cat LogEntry] :string]]
+    [:exit-fn {:optional true} [:=> [:cat LogEntry] :string]]]
 
    ;; LimitsOverride
    [:or [:= false] Limits]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
 
    ;; Limits
    [:map
@@ -2678,6 +2740,24 @@
     [:max-lines {:optional true} [:maybe pos-int?]]
     [:max-chars {:optional true} [:maybe pos-int?]]
     [:realize {:optional true} [:enum :never :shown :all]]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; Id
+   :string
    ```"
   [:map
    [:limits {:optional true} [:or
@@ -2686,7 +2766,9 @@
                                [:args {:optional true} LimitsOverride]
                                [:return {:optional true} LimitsOverride]]]]
    [:note-passed? {:optional true} :boolean]
-   [:spacing {:optional true} nat-int?]])
+   [:spacing {:optional true} nat-int?]
+   [:enter-fn {:optional true} [:=> [:cat LogEntry] :string]]
+   [:exit-fn {:optional true} [:=> [:cat LogEntry] :string]]])
 
 (def LogPrintOptions
   "bucket.log/print's options, after the sink:

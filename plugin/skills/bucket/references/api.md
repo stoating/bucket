@@ -300,7 +300,9 @@ A log function takes the log entries and returns the entries to print.
   for none, or `{:args {...} :return {...}}`), `:note-passed?` (default true:
   `returning: (passing previous result)` when a call only hands up the
   collection a nested traced call just returned), `:spacing` (default 4,
-  spaces per nesting level in text lines).
+  spaces per nesting level in text lines), `:enter-fn` / `:exit-fn` (the text
+  of the `-->` / `<--` line, a function of the `:enter` / `:exit` entry; default
+  `log/enter-line` / `log/exit-line`, callable from your own).
 - Parts, to build your own: `(log/pipeline & parts)` left to right;
   `(log/without & kinds)` (kinds `:enter :args :output :return :exit :skip`);
   `(log/only & criteria)` (as `log/filter`); `(log/each f)` (`f` of one entry,
