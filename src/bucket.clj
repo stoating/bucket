@@ -174,6 +174,10 @@
    written for bucket, or on a plain function made a step:
    (trace (step legacy/check-email)), which is what `wrap` does.
 
+   Inside `fill`, its calls are recorded as a traced var's are: the -->
+   line as the call starts (so fill's :stream-fn has it then), the rest as
+   it returns.
+
    Options:
    - :record-fn  what is recorded of the arguments and the returned value
                  (default bucket.record/standard; secrets are redacted

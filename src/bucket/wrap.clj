@@ -42,6 +42,7 @@
             [bucket.wrap.arguments :as arguments]
             [bucket.wrap.call :as call]
             [bucket.wrap.collect :as collect]
+            [bucket.wrap.returning :as returning]
             [bucket.wrap.trace :as trace]))
 
 (defn step
@@ -75,7 +76,14 @@
     (options/check-options! "trace" arguments/trace-keys (or given {}))
     (let [fname (or fn-name (format/fn-name f))]
       (call/named (fn [& xs]
-                    (apply (instrument/traced call/trace-monad f (call/traced-options f fname record-fn throw-if)) xs))
+                    (if-let [filling collect/*trace*]
+                      ;; inside fill, recorded as a traced var's call is: --> as it starts, so :stream-fn has it then
+                      (let [[ret failure] ((type/attempt-fn throw-if)
+                                           (fn [] (collect/traced-call (cond-> filling
+                                                                         record-fn (assoc :record-fn record-fn))
+                                                                       fname (returning/show-return-of f) f xs)))]
+                        (if failure (type/caught-failure failure) ret))
+                      (apply (instrument/traced call/trace-monad f (call/traced-options f fname record-fn throw-if)) xs)))
                   fname f))))
 
 (defn- wrapped-fn

@@ -59,6 +59,11 @@ Calling the traced step with arguments:
 The result is the step's bucket with those lines added. A step that
 returns a plain value instead has it grabbed.
 
+Inside [`fill`](fill.md), a traced step is recorded as a traced var's call
+is: the `-->` line goes into what `fill` collects as the call starts, so
+`fill`'s `:stream-fn` has it then, before the calls the step makes. A
+failed step keeps its value there, as `fill` keeps a failed bucket's.
+
 [`wrap`](wrap.md) is `(b/bucketize (b/trace (b/step f)))`: `trace` is its
 tracing, on its own.
 

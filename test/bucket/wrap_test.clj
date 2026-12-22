@@ -189,6 +189,24 @@
                 (secret/mark "hunter22"))]
       (is (true? (:value made)))
       (is (not (str/includes? (pr-str (:logs made)) "hunter22")))))
+  (testing "standard: inside fill, recorded as a traced var's call: its --> line streamed as it starts"
+    (let [streamed (atom [])
+          outer (wrap/trace (fn [xs] (log/info (bucket/grab (total xs)) "summed")) :fn-name "sum it")
+          made (bucket/with-tracing [#'total]
+                 (fn [] (bucket/fill {:stream-fn (fn [entry] (swap! streamed conj [(:kind entry) (:fn entry)]))} outer [1 2])))]
+      (is (= 3 (:value made)))
+      (is (= ["--> sum it" "args: [[1 2]]" "--> bucket.wrap-test/total" "args: [[1 2]]" "returning: 3"
+              "<-- bucket.wrap-test/total (sum it)" "summed" "returning: 3" "<-- sum it"]
+             (printed made)))
+      (is (= [[:enter "sum it"] [:args "sum it"] [:enter "bucket.wrap-test/total"]] (take 3 @streamed))
+          "its --> streamed before the calls inside it")))
+  (testing "standard: inside fill, a failed step keeps its value; one that throws fails, :throw-if as outside"
+    (let [kept (bucket/fill (wrap/trace (fn [_] (assoc (bucket/fail (bucket/grab nil) "no") :value {:kept 1}))) nil)]
+      (is (= {:kept 1} (:value kept)))
+      (is (bucket/failed? kept)))
+    (is (= [:thrown] (map :kind (:errors (bucket/fill (wrap/trace (fn [_] (throw (ex-info "out" {})))) nil)))))
+    (is (bucket/failed? (bucket/fill (wrap/trace (fn [_] (throw (ex-info "out" {}))) :throw-if any?) nil))
+        "fill catches what trace lets through"))
   (testing "edge: options are checked"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"trace: unknown option :capture-stdout\?"
                           (misusing (fn [] (wrap/trace inc :capture-stdout? true)))))))
