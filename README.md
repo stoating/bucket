@@ -552,10 +552,10 @@ the source and the changes of the version you use.
 
 ```clojure
 ;; deps.edn
-{:deps {io.github.stoating/bucket {:mvn/version "0.1.0"}}}
+{:deps {io.github.stoating/bucket {:mvn/version "0.2.0"}}}
 
 ;; Leiningen
-[io.github.stoating/bucket "0.1.0"]
+[io.github.stoating/bucket "0.2.0"]
 ```
 
 To only observe code with `trace!` and `fill`, put it in a `:dev` alias so
@@ -569,7 +569,7 @@ Bucket also runs in [babashka](https://babashka.org), as a plain dependency
 (no pod needed). Add it to `bb.edn`:
 
 ```clojure
-{:deps {io.github.stoating/bucket {:mvn/version "0.1.0"}}}
+{:deps {io.github.stoating/bucket {:mvn/version "0.2.0"}}}
 ```
 
 One difference: babashka interprets the functions you define, so the JVM's

@@ -96,8 +96,8 @@ question.
    `bb.edn` for `io.github.stoating/bucket`. If it's missing and the user
    wants to use it, add it from Clojars:
    ```clojure
-   io.github.stoating/bucket {:mvn/version "0.1.0"}   ; deps.edn, bb.edn
-   [io.github.stoating/bucket "0.1.0"]                ; project.clj
+   io.github.stoating/bucket {:mvn/version "0.2.0"}   ; deps.edn, bb.edn
+   [io.github.stoating/bucket "0.2.0"]                ; project.clj
    ```
    Check for a newer version at <https://clojars.org/io.github.stoating/bucket>.
    Bucket runs in babashka too, as the same plain dependency in `bb.edn` (no
