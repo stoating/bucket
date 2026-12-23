@@ -11,6 +11,7 @@ returns the value, so the rest of the program can use it.
 - `wrap`: calls a legacy function and returns a bucket with the call traced
   in its logs (see [`wrap`](wrap.md)).
 - `spouts/spill`: the function this page is about.
+- `spouts/throw-when`: makes a throw function, for `:throw-fn`.
 - `slurp`, `println`: read the files `spill` wrote, and show them.
 
 ## Signature and options
@@ -18,6 +19,8 @@ returns the value, so the rest of the program can use it.
 ```clojure no-run
 (spouts/spill bucket & options)   ; prints the parts asked for; => the bucket's value
 (spouts/path & options)           ; => a path function, for :file's :path
+(spouts/throw-when)               ; => the standard throw function, for :throw-fn: never throws
+(spouts/throw-when when)          ; => one throwing on :error, :nil or :error-or-nil
 ```
 
 Options come after the bucket, in pairs. Two of them say what goes
@@ -30,7 +33,7 @@ where: `:stdout` and `:file`, each a map, or just its vector of parts:
 | `:log-fn` | `(log/standard)` | A log function, `(fn [entries] entries)`: what is printed of the logs, in every format and in the traces (see [Logging](logging.md#what-is-printed-log-functions)). The standard one turns recorded calls into their lines and cuts large values. Only the printed logs change: the whole bucket keeps every entry. |
 | `:error-fn` | `(error/standard)` | An error function, `(fn [errors] errors)`: what is printed of the errors, in every format and in the traces. The standard one prints 5 frames of each stack trace (`(error/standard :max-frames 20)`, or `:all`); the rest becomes one line, `... N more frames`. |
 | `:error-exit` | `nil` | When the bucket has errors, end the process with this exit status (0 to 255) once everything is printed; `nil` keeps running. Only for scripts. |
-| `:throw-on-nil?` | `false` | Throw when the value is nil. |
+| `:throw-fn` | `(spouts/throw-when)` | A throw function, `(fn [bucket] ...)`: what is done last, once everything is printed. It throws to stop the caller, or returns so `spill` gives the value. The standard one never throws; `(spouts/throw-when :error)` throws an `ExceptionInfo` describing the errors when the bucket has any, `:nil` when the value is nil, `:error-or-nil` for either (the errors first). A script's step stops there and the process goes on (unlike `:error-exit`). |
 
 In `:stdout` and `:file`:
 
@@ -226,12 +229,39 @@ Ask for the other parts by name:
 ;;   {:name "Ann", :email "ann@example.com", :age 34}
 ```
 
-`:throw-on-nil? true` catches a chain that quietly produced `nil`:
+`:throw-fn (spouts/throw-when :error)` stops a script at a step that
+failed, after printing it, and gives the value when it didn't:
 
 ```clojure
-(-> (b/grab nil)                                    ;; a new bucket holding nil
-    (spouts/spill :stdout [] :throw-on-nil? true))  ;; a nil value is a mistake here: throws
-;; throws: ExceptionInfo: spill: the bucket's value is nil, but :throw-on-nil? is true. Pass :throw-on-nil? false to allow a nil value.
+(-> (b/grab nil)                                      ;; a new bucket holding nil
+    (b/fail "the tag v1.0.0 already exists")          ;; the same bucket, failed
+    (spouts/spill :stdout [:errors]
+                  :throw-fn (spouts/throw-when :error)))  ;; print its errors, then throw for them
+;; prints:
+;;   error 1/1 (reported): the tag v1.0.0 already exists
+;; throws: ExceptionInfo: spill: the bucket failed: the tag v1.0.0 already exists
+```
+
+`:nil` catches a chain that quietly produced `nil`; `:error-or-nil` does
+both:
+
+```clojure
+(-> (b/grab nil)                                            ;; a new bucket holding nil
+    (spouts/spill :stdout [] :throw-fn (spouts/throw-when :nil)))  ;; a nil value is a mistake here: throws
+;; throws: ExceptionInfo: spill: the bucket's value is nil
+```
+
+A throw function is any function of the bucket, so one of your own can
+throw what your program catches:
+
+```clojure
+(-> (b/grab nil)                                             ;; a new bucket holding nil
+    (b/fail "no such user")                                  ;; the same bucket, failed
+    (spouts/spill :stdout []
+                  :throw-fn (fn [bucket]
+                              (when (b/failed? bucket)
+                                (throw (ex-info "not found" {:status 404}))))))  ;; print nothing; throw for the failure
+;; throws: ExceptionInfo: not found
 ```
 
 ## See also

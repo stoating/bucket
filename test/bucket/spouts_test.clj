@@ -61,6 +61,14 @@
   (testing "standard: the logs, errors and value"
     (is (= [:logs :errors :value] spouts/default-parts))))
 
+(defn- throw-for-warnings
+  "A throw function for the tests: throws when the bucket logged a warning."
+  [bucket]
+  (when-let [warning (->> (:logs bucket)
+                          (filter (fn [entry] (= :warning (:level entry))))
+                          first)]
+    (throw (ex-info (str "a step warned: " (:value warning)) {}))))
+
 (deftest spill
   (testing "standard: by default the logs, errors and value, on stdout only; meta is off"
     (th/clean-test-temp!)
@@ -163,9 +171,55 @@
   (testing "standard: :traces writes the traces"
     (let [printed (with-out-str (spouts/spill (bucket/grab 1) :stdout [:traces]))]
       (is (contains? (json/parse-string printed) "resourceSpans"))))
-  (testing "standard: :throw-on-nil? true throws on a nil value"
-    (is (thrown-with-msg? Exception #"spill: the bucket's value is nil, but :throw-on-nil\? is true"
-                          (spouts/spill (bucket/grab nil) :stdout [] :throw-on-nil? true))))
+  (testing "standard: :throw-fn (throw-when :nil) throws on a nil value"
+    (is (thrown-with-msg? Exception #"spill: the bucket's value is nil"
+                          (spouts/spill (bucket/grab nil) :stdout [] :throw-fn (spouts/throw-when :nil)))))
+  (testing "standard: :throw-fn (throw-when :error) throws for a failed bucket, after printing it"
+    (let [failed (bucket/fail (bucket/grab 1) "the tag already exists")
+          out (with-out-str
+                (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: the bucket failed: the tag already exists"
+                                      (spouts/spill failed :stdout [:errors] :throw-fn (spouts/throw-when :error)))))]
+      (is (.contains out "the tag already exists"))))
+  (testing "standard: :throw-fn (throw-when :error) gives the value of a bucket without errors"
+    (is (= 1 (spouts/spill (bucket/grab 1) :stdout [] :throw-fn (spouts/throw-when :error)))))
+  (testing "standard: by default nothing is thrown, for errors or a nil value"
+    (is (nil? (spouts/spill (bucket/fail (bucket/grab nil) "boom") :stdout []))))
+  (testing "standard: a throw function of your own throws for what it decides: here, a negative value"
+    (let [no-overdraft (fn [bucket]
+                         (when (neg? (:value bucket))
+                           (throw (ex-info "overdrawn" {:balance (:value bucket)}))))
+          thrown (try (spouts/spill (bucket/grab -5) :stdout [] :throw-fn no-overdraft)
+                      (catch clojure.lang.ExceptionInfo e e))]
+      (is (= "overdrawn" (ex-message thrown)))
+      (is (= {:balance -5} (ex-data thrown)))
+      (is (= 5 (spouts/spill (bucket/grab 5) :stdout [] :throw-fn no-overdraft)))))
+  (testing "standard: a throw function given as a var, reading the logs: here, a warning"
+    (let [b (-> (bucket/grab 1)
+                (log/warning "retrying"))]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"a step warned: retrying"
+                            (spouts/spill b :stdout [] :throw-fn #'throw-for-warnings)))
+      (is (= 1 (spouts/spill (bucket/grab 1) :stdout [] :throw-fn #'throw-for-warnings)))))
+  (testing "standard: the throw function gets the whole bucket, after everything is printed"
+    (let [seen (atom nil)
+          out (with-out-str
+                (spouts/spill (-> (bucket/grab 1 :name "job") (log/info "working"))
+                              :stdout [:logs]
+                              :throw-fn (fn [bucket]
+                                          (reset! seen bucket)
+                                          (println "throw-fn ran"))))]
+      (is (= "job" (:name @seen)))
+      (is (= ["working"] (mapv :value (:logs @seen))))
+      (is (< (str/index-of out "working") (str/index-of out "throw-fn ran")))))
+  (testing "edge: what a throw function returns is ignored: spill gives the value"
+    (is (= 1 (spouts/spill (bucket/grab 1) :stdout [] :throw-fn (constantly :ignored)))))
+  (testing "edge: a throw function can throw for a bucket that throw-when would let through"
+    (let [failed-quietly (assoc (bucket/grab 0) :meta {:status :rejected})]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"rejected"
+                            (spouts/spill failed-quietly :stdout []
+                                          :throw-fn (fn [bucket]
+                                                      (when (= :rejected (get-in bucket [:meta :status]))
+                                                        (throw (ex-info "rejected" {})))))))
+      (is (= 0 (spouts/spill failed-quietly :stdout [] :throw-fn (spouts/throw-when :error-or-nil))))))
   (testing "standard: options as one map"
     (is (= 1 (spouts/spill (bucket/grab 1) {:stdout []}))))
   (let [job (bucket/grab 1 :logs [(log-entry/make "shown")
@@ -268,7 +322,7 @@
                              :errors [(error-entry/invalid "bad" {:api-key "D1"})])
                 (log/info {:password "L1"})
                 (log/info "url https://u:P1@x.com"))
-          out (with-out-str (spouts/spill b :stdout [:logs :errors :meta :value :bucket] :throw-on-nil? false))]
+          out (with-out-str (spouts/spill b :stdout [:logs :errors :meta :value :bucket]))]
       (is (not (re-find #"V1|M1|D1|L1|P1" out)))
       (is (str/includes? out ":password <redacted>"))
       (is (str/includes? out ":token <redacted>"))

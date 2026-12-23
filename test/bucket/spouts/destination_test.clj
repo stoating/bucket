@@ -63,12 +63,7 @@
                             (destination/check-spill-opts! job {:log-fn "x"})))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :error-fn must be a function of the error entries"
                             (destination/check-spill-opts! job {:error-fn "x"})))
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :throw-fn must be a function of the bucket"
+                            (destination/check-spill-opts! job {:throw-fn :error})))
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"spill: :error-exit must be an exit status from 0 to 255"
                             (destination/check-spill-opts! job {:error-exit :fail}))))))
-
-(deftest nil-value-error
-  (testing "standard: says what to pass instead, and carries the bucket's id"
-    (let [job (bucket/grab nil)
-          e (destination/nil-value-error job)]
-      (is (re-find #"Pass :throw-on-nil\? false" (ex-message e)))
-      (is (= (:id job) (:id (ex-data e)))))))

@@ -294,7 +294,10 @@ something behaves strangely.
   lines, the value as EDN) into the working directory, or where `:path`
   says. `:stdout []` prints nothing.
 - **`:error-exit 1` calls `System/exit`.** Use it only at the end of a script,
-  never in a REPL or test.
+  never in a REPL or test. To stop at a failed step and keep the process,
+  throw instead: `(spouts/spill b :throw-fn (spouts/throw-when :error))`
+  prints, then throws an ex-info describing the errors (`:nil`,
+  `:error-or-nil` for a nil value); by default spill never throws.
 - **`wrap` takes its options map first**: `(wrap {:fn-name "add"} f x)`.
   `bucketize` takes keyword options after `f`.
 - **wrap and fill take a recording function, not logging options.** By

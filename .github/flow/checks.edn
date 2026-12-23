@@ -8,14 +8,4 @@
           {:id :bb-scripts :name "Tests of the babashka scripts" :run ["bb" "test:bb"]}
           {:id :types      :name "Types made from the schemas"   :run ["bb" "types:check"]}
           {:id :docs       :name "Docs pages"                    :run ["clojure" "-M" "docs/check.clj"]}
-          {:id :lint       :name "Lint"                          :run ["clj-kondo" "--lint" "src" "test" "bb" "build.clj"]}]
- ;; What the stages print, over flow-bucket's default (config/_core.edn:
- ;; {:max-frames 5}). Maps merge key by key; a :fn vector replaces the one below it.
- ;; :fn names flow-bucket's built-in log functions (see its README).
- ;; Only the printing changes: the context file and its artifact keep every entry.
- :log {:max-frames 2                                         ; over the default 5
-       :fn :without-commands                                 ; every stage: no "$ ..." lines
-       :stages {"checks/01-run"                                 ; this stage: its own functions instead
-                {:fn [[:without ":context-changes"]
-                      [:prefixed "[bucket] "]
-                      [:shortened 60]]}}}}
+          {:id :lint       :name "Lint"                          :run ["clj-kondo" "--lint" "src" "test" "bb" "build.clj"]}]}

@@ -12,12 +12,15 @@
    - bucket.spouts.destination  spill's options: what goes to stdout and
                                 to files, in what order
    - bucket.spouts.path         the standard path function
+   - bucket.spouts.throwing     the standard throw function, and what it
+                                throws
    - bucket.spouts.emit         printing and writing each part
    - bucket.spouts.render       the text of one part
    - bucket.spouts.print        the whole bucket as text,
    - bucket.spouts.pour-in      the bucket pour-in returns
    - bucket.spouts.pour         how two values are poured together"
-  (:require [bucket.types :refer [Bucket Errors Id Logs Meta PathFn PathOptions PourInOptions SpillOptions keyword-options]]
+  (:require [bucket.types :refer [Bucket Errors Id Logs Meta PathFn PathOptions PourInOptions SpillOptions ThrowFn
+                                 ThrowWhen keyword-options]]
             [bucket.opts :as opts]
             [bucket.error.print :as error-print]
             [bucket.core.options :as options]
@@ -26,6 +29,7 @@
             [bucket.spouts.emit :as emit]
             [bucket.spouts.path :as path]
             [bucket.spouts.pour-in :as pour-in]
+            [bucket.spouts.throwing :as throwing]
             [clj-ulid :as ulid]))
 
 (defn path
@@ -39,6 +43,20 @@
   {:malli/schema [:=> [:cat (keyword-options PathOptions)] PathFn]}
   [& options]
   (apply path/path options))
+
+(defn throw-when
+  "The standard throw function, for spill's :throw-fn: once the bucket is
+   printed, it throws when the bucket has errors (:error: an ex-info
+   describing them), when its value is nil (:nil), when either
+   (:error-or-nil), or never (:never, and with no argument: spill's
+   default). (spill b :throw-fn (spouts/throw-when :error))"
+  {:malli/schema [:function
+                  [:=> [:cat] ThrowFn]
+                  [:=> [:cat ThrowWhen] ThrowFn]]}
+  ([]
+   (throwing/throw-when))
+  ([when-to]
+   (throwing/throw-when when-to)))
 
 (def default-parts
   "The parts spill prints to stdout unless told otherwise."
@@ -68,7 +86,12 @@
    - :error-exit    when the bucket has errors, end the process with
                     System/exit and this status (0 to 255) once everything is
                     printed; nil (default) keeps running. Only in scripts
-   - :throw-on-nil? throw when :value is nil (default false)
+   - :throw-fn      a throw function, (fn [bucket] ...): what is done last,
+                    once everything is printed; it throws to stop the caller
+                    (default (spouts/throw-when): never). (spouts/throw-when
+                    :error) throws when the bucket has errors, :nil when its
+                    value is nil, :error-or-nil for either, so a script's
+                    step stops there without ending the process
 
    The parts are the bucket's keys (:id, :name, :logs, :meta, :errors,
    :value, and any other key it has), :bucket (the whole bucket) and
@@ -90,12 +113,13 @@
                    :path (spouts/path :dir \"logs\" :name \"nightly\" :timestamp? false)})
    (spill b :log-fn (log/standard :limits {:max-lines 8}))
    (spill b :error-fn (error/standard :max-frames :all))
+   (spill b :stdout [:logs :errors] :throw-fn (spouts/throw-when :error))
 
    Unknown options and parts throw."
   {:malli/schema [:=> [:cat Bucket (keyword-options SpillOptions)] :any]}
   [bucket & args]
-  (let [{:keys [log-fn error-fn error-exit throw-on-nil?]
-         :or {throw-on-nil? false}
+  (let [{:keys [log-fn error-fn error-exit throw-fn]
+         :or {throw-fn (throwing/throw-when)}
          :as given} (opts/keyword-args "spill" args)]
     (destination/check-spill-opts! bucket given)
     (emit/emit-parts! bucket
@@ -105,8 +129,7 @@
                       error-fn)
     (when (seq (:errors bucket))
       (error-print/exit! error-exit))
-    (when (and throw-on-nil? (nil? (:value bucket)))
-      (throw (destination/nil-value-error bucket)))
+    (throw-fn bucket)
     (:value bucket)))
 
 (defn pour-in

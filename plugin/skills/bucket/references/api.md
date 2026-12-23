@@ -366,7 +366,7 @@ printed only when there are any.
 | `:stdout` | `{:parts [:logs :errors :value] :format :text}` | what is printed to stdout |
 | `:file` | `{:parts [] :format :json-lines :path (spouts/path)}` | what is written to files: none by default |
 | `:error-exit` | nil | an exit status (0-255): **System/exit** with it when the bucket has errors, after everything is printed (scripts only) |
-| `:throw-on-nil?` | false | throw when `:value` is nil |
+| `:throw-fn` | `(spouts/throw-when)` | a throw function, `(fn [bucket] ...)`, run last, after printing: it throws to stop the caller, or returns so spill gives the value. `(spouts/throw-when)` never throws; `(spouts/throw-when :error)` throws an ex-info describing the errors when there are any, `:nil` when the value is nil, `:error-or-nil` either (a script's step stops; the process goes on, unlike `:error-exit`) |
 | `:log-fn` | `(log/standard)` | a log function, entries -> entries to print, any `:format` and the traces (see "Log functions"). Only printed logs change (the `:bucket` part keeps all) |
 | `:error-fn` | `(error/standard)` | an error function, error entries -> entries to print, any `:format` and the traces (see "Error functions") |
 
@@ -375,6 +375,12 @@ printed only when there are any.
 the standard one: `<dir>/<timestamp>-<name>-<part>.<ext>`, with `:dir`
 (default `"."`, the working directory), `:name` (default the bucket's name, else id) and
 `:timestamp?` (default true). Each written file's path is printed.
+
+`:throw-fn` is a throw function, bucket -> anything, run after everything is
+printed. `(spouts/throw-when)` is the standard one and never throws;
+`(spouts/throw-when :error)` throws `spill: the bucket failed: <the errors>`
+when the bucket has errors, `:nil` throws `spill: the bucket's value is nil`,
+`:error-or-nil` checks the errors first, then the value.
 
 Output order, whatever the vectors' order: id, name, logs, meta, errors,
 value, other keys, whole bucket, traces; each to stdout, then its file.

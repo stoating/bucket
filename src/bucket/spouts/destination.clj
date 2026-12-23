@@ -3,7 +3,7 @@
    :parts and :format, :file also its :path function, by default
    bucket.spouts.path's), and the order the parts are printed in. Mistakes
    found here throw. Used by bucket.spouts."
-  (:require [bucket.types :refer [Bucket Thrown]]
+  (:require [bucket.types :refer [Bucket]]
             [bucket.opts :as opts]
             [bucket.error.print :as error-print]
             [bucket.export :as export]
@@ -56,7 +56,7 @@
     (concat first-parts others last-parts)))
 
 (def ^:private spill-options
-  #{:stdout :file :log-fn :error-fn :error-exit :throw-on-nil?})
+  #{:stdout :file :log-fn :error-fn :error-exit :throw-fn})
 
 (defn- check-destination!
   "Throw unless spill's `which` option is a vector of parts or a map of valid keys."
@@ -87,13 +87,7 @@
     (check-destination! bucket which (get given which)))
   (some->> (:log-fn given) (opts/check-fn! "spill" :log-fn "the log entries"))
   (some->> (:error-fn given) (opts/check-fn! "spill" :error-fn "the error entries"))
+  (some->> (:throw-fn given) (opts/check-fn! "spill" :throw-fn "the bucket"))
   (error-print/check-error-exit! "spill" (:error-exit given))
   given)
 
-(defn nil-value-error
-  "What spill throws for a nil value when :throw-on-nil? is true."
-  {:malli/schema [:=> [:cat Bucket] Thrown]}
-  [bucket]
-  (ex-info (str "spill: the bucket's value is nil, but :throw-on-nil? is true. "
-                "Pass :throw-on-nil? false to allow a nil value.")
-           {:op :spill :throw-on-nil? true :id (:id bucket)}))

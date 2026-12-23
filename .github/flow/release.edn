@@ -16,9 +16,4 @@
                  {:path "README.md" :before "[io.github.stoating/bucket \"" :after "\"]"}
                  {:path "plugin/skills/bucket/SKILL.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}
                  {:path "plugin/skills/bucket/SKILL.md" :before "[io.github.stoating/bucket \"" :after "\"]"}
-                 {:path "plugin/skills/bucket/references/instrumenting.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}]
- :log {:max-frames 2
-       :fn :without-commands
-       :stages {"release/03-run-checks" {:fn [[:without ":context-changes"]
-                                   [:prefixed "[bucket] "]
-                                   [:shortened 60]]}}}}
+                 {:path "plugin/skills/bucket/references/instrumenting.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}]}

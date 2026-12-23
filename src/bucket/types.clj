@@ -3041,6 +3041,89 @@
               [:time inst?]]]
    :string])
 
+(def ThrowWhen
+  "When bucket.spouts/throw-when's throw function throws: :never (the
+   standard), :error (the bucket has errors), :nil (its value is nil),
+   :error-or-nil (either).
+
+   Type:
+   ```clojure
+   [:enum :never :error :nil :error-or-nil]
+   ```"
+  [:enum :never :error :nil :error-or-nil])
+
+(def ThrowFn
+  "A throw function, what spill does last: called with the bucket once
+   everything is printed, it throws to stop the caller, or returns (anything)
+   so spill gives the value. bucket.spouts/throw-when makes one.
+
+   Type:
+   ```clojure
+   [:=> [:cat Bucket] :any]
+
+   ;; Bucket
+   [:map
+    [:id Id]
+    [:name {:optional true} :string]
+    [:meta Meta]
+    [:value :any]
+    [:logs Logs]
+    [:errors Errors]]
+
+   ;; Id
+   :string
+
+   ;; Meta
+   :map
+
+   ;; Logs
+   [:vector LogEntry]
+
+   ;; Errors
+   [:vector ErrorEntry]
+
+   ;; LogEntry
+   [:map
+    [:depth nat-int?]
+    [:time Time]
+    [:level Level]
+    [:value :any]
+    [:kind {:optional true} RecordedKind]
+    [:fn {:optional true} [:maybe :string]]
+    [:call {:optional true} CallMarker]
+    [:bucket {:optional true} Id]]
+
+   ;; ErrorEntry
+   [:map
+    [:kind ErrorKind]
+    [:message {:optional true} [:maybe :string]]
+    [:exception {:optional true} Thrown]
+    [:data {:optional true} :any]
+    [:bucket {:optional true} Id]]
+
+   ;; Time
+   [:or int? inst?]
+
+   ;; Level
+   [:enum :debug :info :warning :error :critical]
+
+   ;; RecordedKind
+   [:enum :enter :args :output :return :exit :skip]
+
+   ;; CallMarker
+   [:map
+    [:event [:enum :enter :exit]]
+    [:fn :string]
+    [:error {:optional true} :string]]
+
+   ;; ErrorKind
+   [:enum :reported :thrown :invalid :misuse]
+
+   ;; Thrown
+   [:fn {:error/message \"should be a Throwable\"} throwable?]
+   ```"
+  [:=> [:cat Bucket] :any])
+
 (def Destination
   "Where spill sends parts of a bucket, :stdout or :file: a vector of the
    parts (:id, :name, :logs, :meta, :errors, :value, any other key of the
@@ -3146,7 +3229,8 @@
    - :error-fn       what of the errors is shown (ErrorFn)
    - :error-exit     when the bucket failed, end the process with this
                      status (ExitStatus); nil (the default) keeps running
-   - :throw-on-nil?  throw when the bucket's value is nil (default false)
+   - :throw-fn       what is done last, with the bucket printed (ThrowFn,
+                     default (bucket.spouts/throw-when): never throws)
 
    Type:
    ```clojure
@@ -3156,7 +3240,7 @@
     [:log-fn {:optional true} [:maybe LogFn]]
     [:error-fn {:optional true} [:maybe ErrorFn]]
     [:error-exit {:optional true} [:maybe ExitStatus]]
-    [:throw-on-nil? {:optional true} :boolean]]
+    [:throw-fn {:optional true} [:maybe ThrowFn]]]
 
    ;; Destination
    [:or
@@ -3174,6 +3258,9 @@
 
    ;; ExitStatus
    [:int {:min 0 :max 255}]
+
+   ;; ThrowFn
+   [:=> [:cat Bucket] :any]
 
    ;; Format
    [:enum :text :json-lines :ecs :otel]
@@ -3256,7 +3343,7 @@
    [:log-fn {:optional true} [:maybe LogFn]]
    [:error-fn {:optional true} [:maybe ErrorFn]]
    [:error-exit {:optional true} [:maybe ExitStatus]]
-   [:throw-on-nil? {:optional true} :boolean]])
+   [:throw-fn {:optional true} [:maybe ThrowFn]]])
 
 (def PourType
   "How pour-in combines the two values, from's (older) and to's (newer):
