@@ -45,7 +45,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: stoating/flow-bucket/.github/workflows/release.yml@1a552f6617f535c727463e09b9d2b8ba5bf9d8e9
+    uses: stoating/flow-bucket/.github/workflows/release.yml@eaffca2603642213fb9c62f725a6c9082e823f15
     with:
       config: .github/flow/release.edn
       version: ${{ inputs.version }}
