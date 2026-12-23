@@ -35,7 +35,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: stoating/flow-bucket/.github/workflows/checks.yml@2e3b1b17b608ee76560521fc4f89bf0c0d067f55
+    uses: stoating/flow-bucket/.github/workflows/checks.yml@ae91a9252081edea8357ce320a1069ed1e252c2a
     with:
       config: .github/flow/checks.edn
       overrides: ${{ inputs.overrides || '' }}

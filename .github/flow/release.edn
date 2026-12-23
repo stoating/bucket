@@ -8,8 +8,9 @@
 ;; (target/flow/context.edn), never to this file.
 {:repo "stoating/bucket"
  :title "bucket {version}"
- :assets ["target/bucket-{version}.jar"]       ; built by the deploy
+ :assets ["target/bucket-{version}.jar"]       ; built by the deploy (or, on Clojars already, the build)
  :cljdoc "io.github.stoating/bucket"
+ :library "io.github.stoating/bucket"         ; on Clojars already: build the jar, don't deploy again
  ;; where the version is written: each must hold one, between :before and :after
  :version-files [{:path "build.clj" :before "(def version \"" :after "\")"}
                  {:path "README.md" :before "io.github.stoating/bucket {:mvn/version \"" :after "\"}"}
