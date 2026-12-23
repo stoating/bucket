@@ -8,6 +8,9 @@
 # provides (devenv.lock), so CI runs what developers run: when devenv updates
 # them, set the new versions in .github/flow/checks.edn (:tools).
 
+# flow-bucket is pinned to a commit in `uses` (it learns that commit itself,
+# hence id-token: write); move it on purpose, in all three workflows together.
+
 # Run by hand (Actions > this workflow > Run workflow), overrides change
 # anything in the context for that run; on an event there are none.
 
@@ -29,7 +32,10 @@ permissions:
 
 jobs:
   checks:
-    uses: stoating/flow-bucket/.github/workflows/checks.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    uses: stoating/flow-bucket/.github/workflows/checks.yml@4a0aa7d1b3486114a4a33dd7290080756ae353a2
     with:
       config: .github/flow/checks.edn
       overrides: ${{ inputs.overrides || '' }}

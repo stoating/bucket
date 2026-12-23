@@ -11,6 +11,9 @@
 # Auth: a write deploy key on the target repository; its private half is the
 # SKILL_DEPLOY_KEY secret of this repository.
 
+# flow-bucket is pinned to a commit in `uses` (it learns that commit itself,
+# hence id-token: write); move it on purpose, in all three workflows together.
+
 # Run by hand (Actions > this workflow > Run workflow), overrides change
 # anything in the context for that run; on an event there are none.
 
@@ -40,7 +43,10 @@ permissions:
 
 jobs:
   sync:
-    uses: stoating/flow-bucket/.github/workflows/mirror.yml@main
+    permissions:
+      contents: read
+      id-token: write
+    uses: stoating/flow-bucket/.github/workflows/mirror.yml@4a0aa7d1b3486114a4a33dd7290080756ae353a2
     with:
       config: .github/flow/sync-skill.edn
       overrides: ${{ inputs.overrides || '' }}
