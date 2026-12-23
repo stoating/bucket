@@ -45,7 +45,13 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: stoating/flow-bucket/.github/workflows/release.yml@eaffca2603642213fb9c62f725a6c9082e823f15
+    uses: stoating/flow-bucket/.github/workflows/release.yml@2e3b1b17b608ee76560521fc4f89bf0c0d067f55
     with:
       config: .github/flow/release.edn
       version: ${{ inputs.version }}
+    # Named here though they exist only in the release environment: a called
+    # workflow gets only the secrets passed to it, and its publish job, in that
+    # environment, gets their values there.
+    secrets:
+      clojars-username: ${{ secrets.CLOJARS_USERNAME }}
+      clojars-token: ${{ secrets.CLOJARS_TOKEN }}
